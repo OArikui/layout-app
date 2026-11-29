@@ -1,0 +1,166 @@
+// M2: データ保存(ポータブル対応)・別ウィンドウ・終了時保存
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// データ保存先。優先順: 環境変数 LAYOUTAPP_DATA > exe と同じ場所の portable.txt があれば exe\data > OS の AppData
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = if let Ok(p) = std::env::var("LAYOUTAPP_DATA") {
+        PathBuf::from(p)
+    } else if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .filter(|d| d.join("portable.txt").exists())
+    {
+        exe_dir.join("data")
+    } else {
+        app.path().app_data_dir().map_err(|e| e.to_string())?
+    };
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// 保存名の検証(パス区切りや予約文字を禁止して、データフォルダの外へ出られないようにする)
+fn safe_name(name: &str) -> Result<String, String> {
+    let bad = |c: char| c.is_control() || "\\/:*?\"<>|".contains(c);
+    if name.is_empty() || name.chars().count() > 120 || name.starts_with('.') || name.contains("..") || name.chars().any(bad) {
+        return Err(format!("invalid name: {name}"));
+    }
+    Ok(name.to_string())
+}
+
+fn file_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    Ok(data_dir(app)?.join(format!("{}.json", safe_name(name)?)))
+}
+
+#[tauri::command]
+fn data_load(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    match fs::read_to_string(file_path(&app, &name)?) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn data_save(app: AppHandle, name: String, text: String) -> Result<(), String> {
+    let path = file_path(&app, &name)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string()) // 書き込み途中で落ちても元のファイルは壊れない
+}
+
+#[tauri::command]
+fn data_delete(app: AppHandle, name: String) -> Result<(), String> {
+    match fs::remove_file(file_path(&app, &name)?) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn data_list(app: AppHandle, prefix: String) -> Result<Vec<String>, String> {
+    let dir = data_dir(&app)?;
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file = entry.file_name().to_string_lossy().to_string();
+        if let Some(stem) = file.strip_suffix(".json") {
+            if stem.starts_with(&prefix) {
+                out.push(stem.to_string());
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[tauri::command]
+fn data_path(app: AppHandle) -> Result<String, String> {
+    Ok(data_dir(&app)?.to_string_lossy().to_string())
+}
+
+/// 前回終了時に開いていた追加ウィンドウ(layout.win-* ファイルが残っているもの)
+#[tauri::command]
+fn windows_list(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(data_list(app, "layout.win-".to_string())?
+        .into_iter()
+        .filter_map(|n| n.strip_prefix("layout.").map(|s| s.to_string()))
+        .collect())
+}
+
+fn valid_window_label(label: &str) -> bool {
+    label.starts_with("win-")
+        && label.len() <= 40
+        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+// ウィンドウ生成は async コマンドで行う(同期コマンドだと Windows でデッドロックしうる)
+#[tauri::command]
+async fn window_open(app: AppHandle, label: String, title: String) -> Result<(), String> {
+    if !valid_window_label(&label) {
+        return Err(format!("invalid window label: {label}"));
+    }
+    if let Some(w) = app.get_webview_window(&label) {
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(1000.0, 700.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            data_load,
+            data_save,
+            data_delete,
+            data_list,
+            data_path,
+            windows_list,
+            window_open,
+            quit_app
+        ])
+        .on_window_event(|window, event| match event {
+            // メインウィンドウを閉じる = アプリ終了。各ウィンドウに保存を促してから終了する
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                if !QUITTING.swap(true, Ordering::SeqCst) {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let _ = app.emit("app-before-quit", ());
+                    // フロントが応答しなくても終了できるように保険を置く
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        app.exit(0);
+                    });
+                }
+            }
+            // 追加ウィンドウを単独で閉じたら、そのレイアウトは破棄(次回起動で復元されない)
+            WindowEvent::Destroyed if window.label() != "main" && !QUITTING.load(Ordering::SeqCst) => {
+                if let Ok(path) = file_path(window.app_handle(), &format!("layout.{}", window.label())) {
+                    let _ = fs::remove_file(path);
+                }
+            }
+            _ => {}
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

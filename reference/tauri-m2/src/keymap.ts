@@ -1,0 +1,185 @@
+// キーマップ:既定 + エディタ宣言 + ユーザー上書き(keymap.json)
+import { listEditors } from './editors';
+import type { HostAPI } from './host';
+
+export interface Binding {
+  key: string;
+  /** null = 割り当て解除(ユーザー上書き用) */
+  command: string | null;
+  args?: Record<string, unknown>;
+  /** 'global'(既定) または 'editor:<エディタID>' */
+  scope?: string;
+}
+
+const MODS = ['ctrl', 'alt', 'shift', 'meta'] as const;
+const ALIASES: Record<string, string> = {
+  esc: 'escape',
+  del: 'delete',
+  pgup: 'pageup',
+  pgdn: 'pagedown',
+  pgdown: 'pagedown',
+  spacebar: 'space',
+  ' ': 'space',
+  return: 'enter',
+  arrowleft: 'left',
+  arrowright: 'right',
+  arrowup: 'up',
+  arrowdown: 'down',
+  control: 'ctrl',
+  cmd: 'meta',
+  command: 'meta',
+  option: 'alt',
+};
+
+/** 'Shift+F1' や 'ctrl+Space' を正規化('ctrl+alt+shift+meta+<key>' の順) */
+export function normalizeCombo(s: string): string {
+  const mods = new Set<string>();
+  let key = '';
+  for (const raw of s.toLowerCase().split('+')) {
+    const p = raw.trim();
+    if (!p) continue;
+    const q = ALIASES[p] ?? p;
+    if ((MODS as readonly string[]).includes(q)) mods.add(q);
+    else key = q;
+  }
+  return [...MODS.filter((m) => mods.has(m)), key].filter(Boolean).join('+');
+}
+
+const CODE_MAP: Record<string, string> = {
+  Space: 'space',
+  Escape: 'escape',
+  Enter: 'enter',
+  Tab: 'tab',
+  Backspace: 'backspace',
+  Delete: 'delete',
+  PageUp: 'pageup',
+  PageDown: 'pagedown',
+  Home: 'home',
+  End: 'end',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  Slash: '/',
+  Period: '.',
+  Comma: ',',
+};
+
+function keyName(e: { code: string; key: string }): string | null {
+  const { code, key } = e;
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code.toLowerCase();
+  const mapped = CODE_MAP[code];
+  if (mapped) return mapped;
+  const k = key.toLowerCase();
+  if (['control', 'shift', 'alt', 'meta', 'os', 'process', 'dead', 'unidentified'].includes(k)) return null;
+  return ALIASES[k] ?? k;
+}
+
+export function comboFromEvent(e: {
+  code: string;
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+}): string | null {
+  const key = keyName(e);
+  if (!key) return null;
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push('ctrl');
+  if (e.altKey) parts.push('alt');
+  if (e.shiftKey) parts.push('shift');
+  if (e.metaKey) parts.push('meta');
+  parts.push(key);
+  return parts.join('+');
+}
+
+const GLOBAL_DEFAULTS: Binding[] = [
+  { key: 'ctrl+space', command: 'screen.maximizeArea' },
+  { key: 'ctrl+shift+m', command: 'screen.maximizeArea' },
+  { key: 'ctrl+alt+space', command: 'screen.fullscreenArea' },
+  { key: 'f11', command: 'app.toggleWindowFullscreen' },
+  { key: 'ctrl+z', command: 'app.undo' },
+  { key: 'ctrl+shift+z', command: 'app.redo' },
+  { key: 'ctrl+y', command: 'app.redo' },
+  { key: 'ctrl+pageup', command: 'app.workspacePrev' },
+  { key: 'ctrl+pagedown', command: 'app.workspaceNext' },
+  { key: 'ctrl+shift+a', command: 'screen.areaMenu' },
+  { key: 'ctrl+alt+h', command: 'screen.headerToggle' },
+  { key: 'ctrl+alt+j', command: 'screen.headerFlip' },
+  { key: 'ctrl+alt+n', command: 'screen.areaToWindow' },
+  { key: 'ctrl+shift+s', command: 'app.layoutDialog' },
+];
+
+export class Keymap {
+  private defaults = new Map<string, Binding>();
+  private user = new Map<string, Binding>();
+
+  private static k(scope: string, combo: string): string {
+    return `${scope}|${normalizeCombo(combo)}`;
+  }
+
+  /** 既定を再構築する(エディタ/プラグインの登録後に呼ぶ) */
+  rebuildDefaults(): void {
+    this.defaults.clear();
+    for (const b of GLOBAL_DEFAULTS) this.defaults.set(Keymap.k('global', b.key), b);
+    for (const def of listEditors()) {
+      if (def.shortcut) {
+        this.defaults.set(Keymap.k('global', def.shortcut), {
+          key: def.shortcut,
+          command: 'screen.setEditor',
+          args: { editor: def.id },
+        });
+      }
+      for (const b of def.keymap ?? []) {
+        this.defaults.set(Keymap.k(`editor:${def.id}`, b.key), { ...b, scope: `editor:${def.id}` });
+      }
+    }
+  }
+
+  setUser(bindings: Binding[]): void {
+    this.user.clear();
+    for (const b of bindings) this.user.set(Keymap.k(b.scope ?? 'global', b.key), b);
+  }
+
+  /** ユーザー上書き → 既定 の順に探す。command が null なら未割り当て */
+  lookup(scope: string, combo: string): Binding | undefined {
+    const key = Keymap.k(scope, combo);
+    const u = this.user.get(key);
+    if (u) return u.command === null ? undefined : u;
+    return this.defaults.get(key);
+  }
+
+  /** 既定のバインド一覧(設定画面や keymap.json の雛形用) */
+  allDefaults(): Binding[] {
+    return [...this.defaults.values()];
+  }
+
+  async load(host: HostAPI): Promise<void> {
+    this.rebuildDefaults();
+    try {
+      const text = await host.load('keymap');
+      if (!text) return;
+      const parsed: unknown = JSON.parse(text);
+      const list = (parsed as { bindings?: unknown }).bindings;
+      if (!Array.isArray(list)) return;
+      const ok: Binding[] = [];
+      for (const b of list as unknown[]) {
+        const o = b as Record<string, unknown>;
+        if (typeof o?.key !== 'string') continue;
+        if (o.command !== null && typeof o.command !== 'string') continue;
+        ok.push({
+          key: o.key,
+          command: o.command as string | null,
+          args: typeof o.args === 'object' && o.args !== null ? (o.args as Record<string, unknown>) : undefined,
+          scope: typeof o.scope === 'string' ? o.scope : undefined,
+        });
+      }
+      this.setUser(ok);
+    } catch {
+      /* 壊れた keymap.json は無視して既定で動く */
+    }
+  }
+}

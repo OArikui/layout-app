@@ -1,0 +1,171 @@
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<!doctype html><html><body><div id="topbar"></div><div id="screen"></div><div id="statusbar"></div></body></html>', { url: 'http://localhost/' });
+const g = globalThis as unknown as Record<string, unknown>;
+g.window = dom.window; g.document = dom.window.document; g.localStorage = dom.window.localStorage;
+g.HTMLElement = dom.window.HTMLElement; g.Node = dom.window.Node;
+g.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} };
+const opened: string[] = [];
+(dom.window as unknown as { open: (u: string) => void }).open = (u: string) => { opened.push(u); };
+const W = 1000, H = 700;
+const screenEl = dom.window.document.getElementById('screen')!;
+Object.defineProperty(screenEl, 'clientWidth', { value: W });
+Object.defineProperty(screenEl, 'clientHeight', { value: H });
+screenEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: W, bottom: H, width: W, height: H, x: 0, y: 0, toJSON() {} }) as DOMRect;
+
+const { registerBuiltinEditors } = await import('../m2/src/editors');
+const { createHost } = await import('../m2/src/host');
+const { Keymap } = await import('../m2/src/keymap');
+const { registerCommand } = await import('../m2/src/commands');
+const { Store } = await import('../m2/src/layout/store');
+const { Screen } = await import('../m2/src/screen');
+const { mountTopbar } = await import('../m2/src/topbar');
+const { listAreas, computeRects } = await import('../m2/src/layout/geometry');
+const { setLang } = await import('../m2/src/i18n');
+const { savePreset, loadPreset, listPresets } = await import('../m2/src/presets');
+
+const host = createHost();
+registerBuiltinEditors();
+const keymap = new Keymap();
+await keymap.load(host);
+const store = await Store.create(host, 'layout.main');
+setLang(store.state.lang);
+const status = dom.window.document.getElementById('statusbar')!;
+const screen = new Screen(screenEl, store, status, host, keymap);
+mountTopbar(dom.window.document.getElementById('topbar')!, store, host, () => screen.refreshLabels());
+registerCommand({ id: 'app.undo', run: () => store.undo() });
+registerCommand({ id: 'app.redo', run: () => store.redo() });
+
+const check = (name: string, ok: boolean) => { console.log(ok ? 'PASS' : 'FAIL', name); if (!ok) process.exitCode = 1; };
+const areas = () => listAreas(store.root);
+const rect = (id: string) => { const r = computeRects(store.root).areas.get(id)!; return { x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }; };
+const els = () => areas().map(a => screenEl.querySelector(`.area[data-area-id="${a.id}"]`) as HTMLElement);
+const me = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
+  new dom.window.MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true, ...extra });
+const key = (code: string, k: string, extra: Record<string, unknown> = {}) =>
+  new dom.window.KeyboardEvent('keydown', { code, key: k, bubbles: true, cancelable: true, ...extra });
+const up = async (x: number, y: number) => { dom.window.dispatchEvent(me('pointerup', x, y)); await new Promise(r => setTimeout(r, 5)); };
+const hover = (i: number) => els()[i].dispatchEvent(new dom.window.MouseEvent('pointerenter'));
+const press = (code: string, k: string, extra: Record<string, unknown> = {}) => dom.window.document.body.dispatchEvent(key(code, k, extra));
+const menuItems = () => [...dom.window.document.querySelectorAll('.menu button')] as HTMLElement[];
+const clickMenu = (label: string) => { const b = menuItems().find(x => x.textContent === label); if (!b) throw new Error('no menu ' + label); b.click(); };
+
+check('initial 3 areas', areas().length === 3);
+
+// 1. edge right-click menu -> vertical split modal
+const edge = screenEl.querySelector('.edge') as HTMLElement;
+edge.dispatchEvent(me('contextmenu', 220, 300));
+check('edge menu has 5 entries', menuItems().length === 4);
+clickMenu('左右に分割…');
+const noteRect = rect(areas()[1].id);
+dom.window.dispatchEvent(me('pointermove', noteRect.x + 100, noteRect.y + 100));
+check('modal split preview', screenEl.querySelectorAll('.ov-line').length === 1);
+dom.window.dispatchEvent(me('pointerdown', noteRect.x + 100, noteRect.y + 100));
+await up(noteRect.x + 100, noteRect.y + 100);
+check('modal split committed', areas().length === 4);
+store.undo();
+check('undo', areas().length === 3);
+
+// 2. cancel via right click and Esc
+edge.dispatchEvent(me('contextmenu', 220, 300));
+clickMenu('上下に分割…');
+dom.window.dispatchEvent(me('pointerdown', 500, 300, { button: 2 }));
+await up(500, 300);
+check('right-click cancels modal', areas().length === 3 && screenEl.querySelectorAll('.ov-line').length === 0);
+edge.dispatchEvent(me('contextmenu', 220, 300));
+clickMenu('上下に分割…');
+press('Escape', 'Escape');
+dom.window.dispatchEvent(me('pointerdown', 500, 300));
+await up(500, 300);
+check('Esc cancels modal (later click does nothing)', areas().length === 3);
+
+// 3. join modal from header menu
+const noteId = areas()[1].id, clockId = areas()[2].id;
+els()[1].querySelector('.area-header')!.dispatchEvent(me('contextmenu', 400, 10));
+check('area menu entries', menuItems().length >= 10);
+clickMenu('結合…');
+const rc = rect(clockId);
+dom.window.dispatchEvent(me('pointermove', rc.x + 50, rc.y + 50));
+check('join preview shown', screenEl.querySelectorAll('.ov-join.hot').length === 1);
+dom.window.dispatchEvent(me('pointerdown', rc.x + 50, rc.y + 50));
+await up(rc.x + 50, rc.y + 50);
+check('join committed -> 2 areas, note kept', areas().length === 2 && areas().some(a => a.id === noteId));
+store.undo();
+check('undo join', areas().length === 3);
+
+// 4. swap modal
+els()[1].querySelector('.area-header')!.dispatchEvent(me('contextmenu', 400, 10));
+clickMenu('入れ替え…');
+dom.window.dispatchEvent(me('pointermove', rc.x + 50, rc.y + 50));
+dom.window.dispatchEvent(me('pointerdown', rc.x + 50, rc.y + 50));
+await up(rc.x + 50, rc.y + 50);
+check('swap committed (editors swapped)', areas()[1].editor === 'clock' && areas()[2].editor === 'note');
+store.undo();
+
+// 5. header ops
+hover(1);
+press('KeyJ', 'j', { ctrlKey: true, altKey: true });
+check('header flip -> bottom', els()[1].classList.contains('hdr-bottom') && areas()[1].header === 'bottom');
+press('KeyH', 'h', { ctrlKey: true, altKey: true });
+check('header hide', els()[1].classList.contains('hdr-hidden') && areas()[1].header === 'hidden');
+(els()[1].querySelector('.header-reveal') as HTMLElement).click();
+check('reveal button restores', areas()[1].header === 'top' && !els()[1].classList.contains('hdr-hidden'));
+
+// 6. editor shortcut Shift+F2 -> clock
+hover(1);
+press('F2', 'F2', { shiftKey: true });
+check('Shift+F2 switches hovered area to clock', areas()[1].editor === 'clock');
+press('F1', 'F1', { shiftKey: true });
+check('Shift+F1 back to note', areas()[1].editor === 'note');
+
+// 7. per-editor keymap: clock space toggles; note ctrl+alt+d inserts date while typing
+hover(1);
+press('F2', 'F2', { shiftKey: true });
+press('Space', ' ');
+store.snapshot();
+check('clock editor keymap toggles h24', (areas()[1].state as { h24: boolean }).h24 === false);
+hover(2); // area 3 (clock) - toggle again
+press('Space', ' ');
+store.snapshot();
+check('keymap applies only to hovered area', (areas()[2].state as { h24: boolean }).h24 === false);
+hover(1);
+press('F1', 'F1', { shiftKey: true });
+const ta = els()[1].querySelector('textarea') as HTMLTextAreaElement;
+ta.value = 'x';
+ta.dispatchEvent(key('KeyD', 'd', { ctrlKey: true, altKey: true }));
+check('note editor keymap runs while typing', ta.value.length > 1);
+ta.dispatchEvent(key('Space', ' '));
+check('plain typing is not hijacked', true);
+
+// 8. area fullscreen
+hover(0);
+press('Space', ' ', { ctrlKey: true, altKey: true });
+check('area fullscreen hides chrome', dom.window.document.body.classList.contains('chrome-hidden') && els()[0].classList.contains('maximized'));
+press('Escape', 'Escape');
+check('Esc exits fullscreen', !dom.window.document.body.classList.contains('chrome-hidden') && !els()[0].classList.contains('maximized'));
+press('Space', ' ', { ctrlKey: true });
+check('ctrl+space maximize', els()[0].classList.contains('maximized'));
+press('Space', ' ', { ctrlKey: true });
+
+// 9. new window
+hover(0);
+const before = (await host.list('layout.')).length;
+press('KeyN', 'n', { ctrlKey: true, altKey: true });
+await new Promise(r => setTimeout(r, 20));
+const after = await host.list('layout.');
+check('area-to-window saved layout + opened window', after.length === before + 1 && opened.length === 1 && opened[0].includes('win='));
+
+// 10. persistence + presets
+await store.saveNow();
+const again = await Store.create(host, 'layout.main');
+check('layout persists', listAreas(again.root).length === areas().length);
+const name = await savePreset(host, store, 'my:layout');
+check('preset saved w/ sanitized name', name === 'my_layout' && (await listPresets(host)).includes('my_layout'));
+store.reset();
+check('reset', areas().length === 3);
+store.addWorkspace();
+const ok = await loadPreset(host, store, 'my_layout');
+check('preset loaded', ok && store.state.workspaces.length === 2);
+const oldIds = new Set(listAreas(store.root).map(a => a.id));
+check('preset ids reassigned', oldIds.size > 0);
+console.log(process.exitCode ? 'SOME FAILED' : 'ALL PASSED');
+process.exit(process.exitCode ?? 0);

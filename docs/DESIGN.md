@@ -1,0 +1,162 @@
+# レイアウトアプリ 設計書(Electron 版)
+
+最終更新: 2026-11-29 / 前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
+
+---
+
+## 1. 目的と要件
+
+| 項目 | 内容 |
+|---|---|
+| 初期用途 | タスク管理と AI への委任。将来的にオールマイティなソフトにする(自由度は高く保つ) |
+| 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のエディタ(窓)を割り当てられる |
+| 拡張 | 形式に沿ったモジュール(プラグイン)を追加すると新しい窓が使え、設定画面からその窓の設定も変更できる |
+| 言語 | 日本語 / English。フォント等のカスタマイズ。将来 Markdown / LaTeX |
+| プラグイン | 当面は自分用 |
+| OS | Windows が主。Linux 版を将来作るときに大変にならないこと |
+| 品質 | 最優先。Blender の質感(操作感・密度・一貫した見た目)を目指す |
+| 開発体制 | 利用者の PC にリポジトリを置き GitHub へ push。実装は主に opencode CLI、Claude は設計・評価(小規模は実装も可) |
+
+## 2. 技術スタック
+
+| 層 | 採用 | 備考 |
+|---|---|---|
+| 基盤 | **Electron** | ADR-0001。Windows/Linux で同一の Chromium |
+| 言語 | TypeScript(strict) | main / preload / renderer すべて TS |
+| ビルド | Vite(renderer)+ electron-vite または同等 | 開発サーバは HMR |
+| UI | 素の DOM + 自前部品(当面) | Blender 風の自前ウィジェット。フレームワーク導入は v0.2 で再評価 |
+| テスト | vitest(ロジック)、Playwright(Electron の E2E) | E2E は分割/結合/別窓/キー操作まで実アプリで検証 |
+| 配布 | electron-builder | Windows: portable exe / Linux: AppImage |
+| CI | GitHub Actions | Windows + Ubuntu のマトリクス |
+
+開発に必要なのは Node のみ(Rust / MinGW は不要)。
+
+## 3. アーキテクチャ
+
+```
+┌─ main プロセス(Node) ────────────────────────────┐
+│ app.ts       起動・終了制御                        │
+│ windows.ts   BrowserWindow の生成/復元/閉じる処理   │
+│ data.ts      データフォルダの読み書き(原子的)       │
+│ ipc.ts       IPC ハンドラ(入力検証つき)             │
+│ plugins.ts   プラグインの走査(v0.2〜)              │
+└───────────────┬───────────────────────────────────┘
+        contextBridge(preload.ts:HostAPI を公開)
+┌───────────────┴───────────────────────────────────┐
+│ renderer(sandbox)                                  │
+│ main.ts → Store / Screen / Keymap / Commands       │
+│ layout/ (純関数の二分木)  editors.ts  presets.ts    │
+│ ui/ (自前ウィジェット・テーマ)  i18n.ts              │
+└────────────────────────────────────────────────────┘
+```
+
+### 3.1 レイアウトモデル(M2 から変更なし)
+
+- 二分木 `Split{dir:'row'|'col', ratio, a, b}` / `Area{id, editor, state, header?}`。座標は 0..1 に正規化。
+- 操作は純関数: `splitArea` / `joinAreas` / `swapAreas` / `setEditor` / `resizeSplit` / `setHeader` / `cloneWithNewIds` / `singleAreaRoot`。
+- 結合は幾何的に判定(辺を完全に共有する場合のみ)。Undo/Redo はワークスペース全体の JSON スナップショット(最大 100)。
+
+### 3.2 HostAPI(Host 層。差し替えの境界)
+
+`load / save / remove / list / dataPath / listWindows / openWindow / setFullscreen / isFullscreen / onBeforeQuit / quit`
+
+- `ElectronHost`: preload が `contextBridge` で公開し、IPC で main に渡す。
+- `BrowserHost`: `vite` 単体のブラウザ実行用(localStorage)。UI 開発とテストで使う。
+- 型定義は renderer と preload で共有する。Tauri 版の `lib.rs` の機能は `main/data.ts`・`windows.ts` に対応する。
+
+### 3.3 コマンドとキーマップ(M2 から変更なし)
+
+- 操作はすべてコマンドとして登録する(`screen.maximizeArea` など)。
+- スコープは `global` と `editor:<エディタID>`。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「エディタ固有 → グローバル」。
+- 文字入力中・IME 変換中は、Ctrl/Alt/Meta 付きと F キーのみ受け付ける(コマンドに `whileTyping` が必要)。
+- ユーザー上書きはデータフォルダの `keymap.json`(`command: null` で解除)。
+
+## 4. 操作仕様(Blender 風)
+
+挙動の根拠は Blender のソースを読んで `docs/blender-behavior.md` に記録する(ADR-0002)。コードはコピーしない。
+
+| 操作 | 動作 |
+|---|---|
+| 角ドラッグ | 分割(方向と角の位置で新エリアの側が決まる) |
+| 角から隣へドラッグ | 結合(ドラッグ元が広がり、カーソル下が消える) |
+| Ctrl+角ドラッグ | 入れ替え |
+| 境界ドラッグ | リサイズ。1/4・1/3・1/2・2/3・3/4 にスナップ(Alt で無効)、最小 90px |
+| 境界/ヘッダー右クリック | メニュー。分割・結合・入れ替えはモーダル(プレビュー追従、クリック確定、Esc/右クリック取消) |
+
+既定キー: Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、Ctrl+Alt+H / J(ヘッダー表示/上下反転)、Shift+F1〜F4(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z。
+
+## 5. UI 品質基準(Blender の質感)
+
+1. **自前部品**: OS ネイティブの `select` 等は使わない。ドロップダウン、メニュー、ボタン、トグル、数値フィールド、スライダー、リスト、タブを自前で作り、キーボード操作とフォーカス表示を統一する。
+2. **密度**: 小さな文字(12〜13px 相当)、狭い余白、低い角丸、細い境界線。情報量を優先する。
+3. **フォント**: Noto Sans JP などを同梱し、OS 差をなくす。等幅は別途同梱。
+4. **テーマ**: すべての色・寸法を CSS 変数(デザイントークン)で定義。標準はダーク。将来テーマ切替・ユーザー上書き。
+5. **性能**: ドラッグ中は 60fps。配置は `transform`/絶対配置で行い、レイアウト再計算とレンダラの書き換えを最小化。`ResizeObserver` で通知。
+6. **入力**: IME 変換中にショートカットを発火させない。ホバーフォーカスとキーボードフォーカスの区別を明確にする。
+7. **高 DPI**: 1px 線やアイコンが高 DPI でぼやけない。
+8. **フィードバック**: モーダル操作は常にプレビューとステータス表示を出し、Esc でいつでも取消できる。
+
+## 6. 永続化とマルチウィンドウ
+
+保存先の優先順: ① 環境変数 `LAYOUTAPP_DATA` ② ポータブル実行時は exe 隣の `data`(electron-builder の `PORTABLE_EXECUTABLE_DIR`)③ `app.getPath('userData')`。
+
+| ファイル | 内容 |
+|---|---|
+| `layout.main.json` | メインウィンドウのレイアウト |
+| `layout.win-*.json` | 追加ウィンドウ(次回起動時に復元) |
+| `preset.<名前>.json` | 保存したプリセット |
+| `keymap.json` | ユーザーのキー上書き |
+
+- 書き込みは一時ファイル → rename。保存名は検証し、データフォルダの外へ出さない。
+- 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
+- メインを閉じる = アプリ終了。`before-quit` で全ウィンドウに保存を要求し、完了を待って(上限 1.5 秒)終了する。
+
+## 7. セキュリティ方針
+
+- renderer: `contextIsolation: true` / `nodeIntegration: false` / `sandbox: true`、CSP を設定、外部ナビゲーションを禁止。
+- preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
+- プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
+
+## 8. プラグイン設計(v0.2 の方針)
+
+- 配置: `plugins/<id>/plugin.json` + エントリのモジュール。main が走査し、renderer が `import()` で読み込む(専用プロトコル経由)。
+- マニフェスト: `id` / `name` / `version` / `apiVersion` / `main` / `editors[]`(ID・タイトル(ja/en)・ショートカット・キーマップ)/ `settings`(JSON スキーマ)。
+- エディタは現在のビルトインと同じ `EditorDef` 形式で登録する。設定はスキーマから画面を自動生成し、エディタごとに保存する。
+- 未登録のエディタ ID を含むレイアウトも壊さず、代替表示にする(実装済み)。
+
+## 9. リポジトリ構成(案)
+
+```
+/ .github/workflows/ci.yml
+  docs/ (DESIGN.md, adr/, requirements-*.md, blender-behavior.md)
+  src/main/ src/preload/ src/renderer/ (layout/, ui/, editors/ ...)
+  tests/ (unit/ e2e/)
+  AGENT.md  README.md
+```
+
+## 10. Tauri 版(M2)からの移行
+
+| M2 | Electron 版 |
+|---|---|
+| `src/layout/*`, `keymap.ts`, `commands.ts`, `screen.ts`, `store.ts`, `presets.ts`, `dialog.ts`, `topbar.ts` | そのまま `src/renderer/` へ(import 先のみ調整) |
+| `host.ts`(TauriHost) | `ElectronHost` に置き換え(IPC)。BrowserHost は維持 |
+| `src-tauri/src/lib.rs` | `src/main/{data,windows,ipc,app}.ts` |
+| `capabilities/default.json` | 不要(代わりに IPC の入力検証と preload の最小公開) |
+| jsdom スモークテスト | vitest(jsdom)で継続し、実アプリは Playwright E2E に移す |
+| bat/PowerShell の環境構築 | 不要(Node のみ)。必要なら `README` の手順 |
+
+## 11. ロードマップ
+
+| 版 | 内容 |
+|---|---|
+| v0.1.0 | M2 相当を Electron へ移行 + 品質基準 + CI + E2E(`docs/requirements-v0.1.0.md`) |
+| v0.2 | プラグインの読み込みとスキーマ駆動の設定画面、ワークスペースの削除/並べ替え、ツールバー/サイドバー領域 |
+| v0.3 | キーマップ編集 UI、フォント/テーマ設定、Markdown/LaTeX エディタ |
+| 以降 | タスク管理エディタ、AI 委任、Linux 版の配布 |
+
+## 12. 未決事項
+
+- UI フレームワーク(Svelte / Solid / React / 素の DOM)をエディタ側で採用するか(v0.2 で決める)。
+- タスクデータの保存形式(JSON ファイル / SQLite)。
+- Blender のアイコン等の素材を使うか(ライセンス確認後)。
+- ライセンスの選択(Blender コードを写さないため自由)。
