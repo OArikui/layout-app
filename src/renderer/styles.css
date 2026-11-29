@@ -1,0 +1,82 @@
+/*
+ * Design tokens. Every color and size used by components must come from here
+ * (docs/DESIGN.md section 5). T07 expands this into the full theme + bundled fonts.
+ */
+:root {
+  color-scheme: dark;
+
+  --color-bg: #1d1d1d;
+  --color-surface: #262626;
+  --color-surface-raised: #303030;
+  --color-border: #3a3a3a;
+  --color-text: #d8d8d8;
+  --color-text-dim: #9a9a9a;
+  --color-accent: #4f8fd8;
+
+  --font-ui: 'Segoe UI', system-ui, -apple-system, 'Noto Sans JP', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', monospace;
+  --font-size-ui: 13px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+
+  --topbar-height: 28px;
+  --statusbar-height: 22px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-ui);
+  user-select: none;
+}
+
+#app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+}
+
+#topbar {
+  display: flex;
+  align-items: center;
+  height: var(--topbar-height);
+  padding: 0 var(--space-2);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+#topbar .brand {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+#screen {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+#statusbar {
+  display: flex;
+  align-items: center;
+  height: var(--statusbar-height);
+  padding: 0 var(--space-2);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-dim);
+  font-variant-numeric: tabular-nums;
+}

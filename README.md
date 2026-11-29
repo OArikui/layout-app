@@ -19,13 +19,13 @@ A Blender-style desktop app: the screen is a freely splittable/joinable layout, 
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Behavior spec for area operations |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents (opencode) |
 
-## Development (after task T01)
-Requires Node.js 22 LTS.
+## Development
+Requires Node.js 22 LTS or newer (see `engines` in `package.json`).
 ```
 npm install
 npm run dev
 npm run typecheck && npm run lint && npm run test
-npm run test:e2e
+npm run test:e2e   # builds first, then runs Playwright against Electron
 npm run dist
 ```
 Data (layouts, presets, `keymap.json`) is stored in `LAYOUTAPP_DATA`, or next to the portable exe in `data/`,
