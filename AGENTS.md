@@ -29,6 +29,18 @@ npm run dist         # electron-builder
 Before every commit: `typecheck`, `lint`, `test` must pass. Before finishing a task that touches
 UI/operations: `test:e2e` must pass too.
 
+## Where to run what (local vs GitHub Actions)
+Light work runs locally; heavy work runs on GitHub Actions. Do not run heavy jobs on the owner's PC.
+
+| Local (fast, run freely) | GitHub Actions (heavy — do not run locally) |
+|---|---|
+| `npm run dev`, `typecheck`, `lint`, `test` (unit/jsdom) | `npm run dist` (electron-builder packaging, installers/portable exe/AppImage) |
+| `npm run build` (compile only) | Linux build and Linux smoke E2E (xvfb) |
+| A single targeted E2E: `npx playwright test <file>` | Full E2E suite across the matrix, performance/idle-CPU tests |
+| | Release artifacts on tags (`v*`) or manual `workflow_dispatch` |
+
+Push the branch and read the Actions result instead of building packages locally. If CI fails, fix and push again.
+
 ## Architecture rules
 - Three layers: `src/main` (Node, Electron main), `src/preload` (contextBridge only), `src/renderer`
   (UI, sandboxed). Shared types in `src/shared`.
