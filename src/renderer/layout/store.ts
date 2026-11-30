@@ -258,6 +258,9 @@ export class Store {
     if (this.saveInFlight) {
       this.savePending = true;
       await this.saveInFlight;
+      if (this.savePending) {
+        return this.saveNow();
+      }
       return;
     }
     this.saveInFlight = this.runSaveLoop();
@@ -278,6 +281,9 @@ export class Store {
         console.warn('layout save failed', err);
       }
     } while (this.savePending);
+    // Clear while still in the final synchronous step so a call arriving
+    // in the same microtask window starts a fresh save instead of being lost.
+    this.saveInFlight = null;
   }
 
   private scheduleSave(): void {
