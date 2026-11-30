@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { vi } from 'vitest';
 import {
   assertValidDataName,
   createDataStore,
@@ -11,6 +12,7 @@ import {
   isValidDataName,
   listData,
   readData,
+  renameWithRetry,
   resolveDataDir,
   writeData,
 } from '../../../src/main/data';
@@ -119,6 +121,53 @@ describe('data files', () => {
     await store.save('layout.main', 'saved');
     expect(await store.load('layout.main')).toBe('saved');
     expect(await store.list('layout.')).toEqual(['layout.main']);
+  });
+});
+
+describe('concurrent writes', () => {
+  it('50 parallel writeData calls resolve and leave no tmp files', async () => {
+    const promises: Promise<void>[] = [];
+    for (let i = 0; i < 50; i += 1) {
+      promises.push(writeData(dir, 'layout.main', `value-${i}`));
+    }
+    await Promise.all(promises);
+    expect(await readData(dir, 'layout.main')).toBe('value-49');
+    const entries = await readdir(dir);
+    expect(entries).toEqual(['layout.main.json']);
+  });
+});
+
+describe('renameWithRetry', () => {
+  it('retries on EPERM then succeeds', async () => {
+    let calls = 0;
+    const renameFn = vi.fn(async () => {
+      calls += 1;
+      if (calls <= 3) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    });
+    const sleep = vi.fn(async () => undefined);
+    await renameWithRetry('a', 'b', { rename: renameFn, sleep });
+    expect(renameFn).toHaveBeenCalledTimes(4);
+    expect(sleep).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up after max attempts on EPERM', async () => {
+    const renameFn = vi.fn(async () => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    });
+    const sleep = vi.fn(async () => undefined);
+    await expect(renameWithRetry('a', 'b', { rename: renameFn, sleep })).rejects.toThrow('EPERM');
+    expect(renameFn).toHaveBeenCalledTimes(6);
+    expect(sleep).toHaveBeenCalledTimes(5);
+  });
+
+  it('throws immediately on non-retryable error', async () => {
+    const renameFn = vi.fn(async () => {
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    });
+    const sleep = vi.fn(async () => undefined);
+    await expect(renameWithRetry('a', 'b', { rename: renameFn, sleep })).rejects.toThrow('ENOENT');
+    expect(renameFn).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledTimes(0);
   });
 });
 

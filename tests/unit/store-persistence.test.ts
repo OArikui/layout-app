@@ -1,5 +1,5 @@
 // Store 永続化テスト(fake HostAPI使用)
-import { expect, it, describe, beforeEach } from 'vitest';
+import { expect, it, describe, beforeEach, vi } from 'vitest';
 import { Store, defaultState, parseState } from '../../src/renderer/layout/store';
 import { createFakeHost } from './fake-host';
 import type { HostAPI } from '../../src/shared/host';
@@ -82,5 +82,33 @@ describe('Store persistence with fake host', () => {
     expect(store.state.lang).toBe('en');
     store.setLang('ja');
     expect(store.state.lang).toBe('ja');
+  });
+
+  it('coalesces concurrent saveNow calls', async () => {
+    (globalThis as { window?: unknown }).window = {
+      clearTimeout: () => undefined,
+      setTimeout: () => 0,
+    } as unknown;
+    let resolveSave: () => void;
+    const savePromise = new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    });
+    host.save = vi.fn(() => savePromise) as unknown as typeof host.save;
+    store.state.lang = 'en';
+    const p1 = store.saveNow();
+    store.state.lang = 'ja';
+    const p2 = store.saveNow();
+    store.state.lang = 'en';
+    const p3 = store.saveNow();
+    store.state.lang = 'ja';
+    const p4 = store.saveNow();
+    store.state.lang = 'en';
+    const p5 = store.saveNow();
+    resolveSave!();
+    await Promise.all([p1, p2, p3, p4, p5]);
+    expect(host.save).toHaveBeenCalledTimes(2);
+    const mock = (host.save as unknown as { mock: { calls: unknown[][] } }).mock;
+    const lastCall = mock.calls[mock.calls.length - 1]!;
+    expect(lastCall[1]).toContain('"lang":"en"');
   });
 });
