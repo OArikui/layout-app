@@ -14,6 +14,7 @@
 - T05: Ported Screen, topbar, dialog, styles and boot sequence; jsdom scenario test ported and passing.
   Store uses injectable id factory (default `genId`); preset names validated via shared `data-name.ts`.
   Keymap/presets use `HostAPI` from shared layer. i18n key parity and `setLang`/`onLangChange` tested.
-
+- Fix: atomic writes on Windows. Serialized per-file writes, retry rename on EPERM/EACCES/EBUSY,
+  coalesced Store.saveNow, listWindows returns [] in Electron host.
 ## [0.1.0] - planned
 See `docs/requirements-v0.1.0.md`.
