@@ -89,18 +89,10 @@ function defaultSleep(ms: number): Promise<void> {
 export async function renameWithRetry(
   from: string,
   to: string,
-  renameFnOrOptions?: RenameFn | { rename?: RenameFn; sleep?: SleepFn },
-  sleepArg?: SleepFn,
+  options?: { rename?: RenameFn; sleep?: SleepFn },
 ): Promise<void> {
-  let renameFn: RenameFn = rename;
-  let sleep: SleepFn = defaultSleep;
-  if (typeof renameFnOrOptions === 'function') {
-    renameFn = renameFnOrOptions;
-    if (sleepArg) sleep = sleepArg;
-  } else if (renameFnOrOptions && typeof renameFnOrOptions === 'object') {
-    if (renameFnOrOptions.rename) renameFn = renameFnOrOptions.rename;
-    if (renameFnOrOptions.sleep) sleep = renameFnOrOptions.sleep;
-  }
+  const renameFn: RenameFn = options?.rename ?? rename;
+  const sleep: SleepFn = options?.sleep ?? defaultSleep;
   let lastError: unknown;
   for (let attempt = 0; attempt < RETRY_DELAYS_MS.length; attempt += 1) {
     try {
@@ -116,11 +108,6 @@ export async function renameWithRetry(
   }
   throw lastError;
 }
-
-// Backwards/alternative names for callers/tests.
-export const retryRename = renameWithRetry;
-export const renameRetry = renameWithRetry;
-export const atomicRename = renameWithRetry;
 
 /** Serializes writes per target file. */
 const writeChains = new Map<string, Promise<void>>();
