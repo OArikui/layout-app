@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, session } from 'electron';
+import { createDataStore, resolveDataDir } from './data';
+import { registerIpcHandlers } from './ipc';
 
 const APP_TITLE = 'Layout App';
 
@@ -21,6 +23,8 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      // T06 will pass other labels; the preload reads this to set HostAPI.windowLabel.
+      additionalArguments: ['--layoutapp-window=main'],
     },
   });
 
@@ -49,10 +53,19 @@ app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
     callback(false);
   });
+
+  const dataStore = createDataStore(resolveDataDir(process.env, app.getPath('userData')));
+  try {
+    await dataStore.ensure();
+  } catch (error) {
+    // The window still opens; saving will report the real error to the renderer.
+    console.error('could not create the data directory', error);
+  }
+  registerIpcHandlers(dataStore);
 
   createMainWindow();
 
