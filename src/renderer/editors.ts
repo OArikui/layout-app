@@ -2,10 +2,15 @@
 import { t } from './i18n';
 import type { Lang } from './layout/types';
 import type { Palette } from './theme/palette';
+import type { TimerScheduler } from './timers';
 
 export interface EditorContext {
   areaId: string;
   state: unknown;
+  /** Visibility-linked timers: paused while hidden, cleared when the editor is disposed. */
+  timers: TimerScheduler;
+  /** Current visibility of this editor's area (false for maximized-away/unmounted/hidden window). */
+  isVisible(): boolean;
 }
 
 export interface EditorInstance {
@@ -13,6 +18,8 @@ export interface EditorInstance {
   dispose?: () => void;
   saveState?: () => unknown;
   onResize?: (w: number, h: number) => void;
+  /** Called only on real visibility transitions (also with the initial state if mounted hidden). */
+  onVisibilityChange?: (visible: boolean) => void;
   /** このエディタ固有のコマンド(キーマップから呼ばれる) */
   commands?: Record<string, () => void>;
 }
@@ -99,10 +106,10 @@ export function registerBuiltinEditors(): void {
         box.textContent = new Date().toLocaleTimeString([], { hour12: !h24 });
       };
       tick();
-      const timer = window.setInterval(tick, 1000);
+      const timer = ctx.timers.setInterval(tick, 1000);
       return {
         el: box,
-        dispose: () => window.clearInterval(timer),
+        dispose: () => ctx.timers.clear(timer),
         saveState: () => ({ h24 }),
         commands: {
           toggle24h: () => {
