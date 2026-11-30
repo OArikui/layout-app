@@ -1,7 +1,7 @@
 // Store 永続化テスト(fake HostAPI使用)
-import { expect, it, describe, beforeEach, vi } from 'vitest';
-import { Store, defaultState } from '../../src/renderer/layout/store';
-import { createFakeHost } from '../fake-host';
+import { expect, it, describe, beforeEach } from 'vitest';
+import { Store, defaultState, parseState } from '../../src/renderer/layout/store';
+import { createFakeHost } from './fake-host';
 import type { HostAPI } from '../../src/shared/host';
 
 describe('Store persistence with fake host', () => {
@@ -33,12 +33,15 @@ describe('Store persistence with fake host', () => {
 
   it('parseState rejects duplicate-id data', () => {
     const s = defaultState(() => 'test-id');
-    const dup = JSON.stringify({ ...s, workspaces: [s.workspaces[0], s.workspaces[0]] });
+    const ws = s.workspaces[0];
+    if (!ws) throw new Error('no workspace');
+    const dup = JSON.stringify({ ...s, workspaces: [ws, ws] });
     expect(parseState(dup)).toBeNull();
   });
 
   it('parseState accepts valid data', () => {
-    const s = defaultState(() => 'test-id');
+    let counter = 0;
+    const s = defaultState((prefix) => `${prefix}${++counter}`);
     expect(parseState(JSON.stringify(s))).not.toBeNull();
   });
 
@@ -46,15 +49,14 @@ describe('Store persistence with fake host', () => {
     // Add a workspace (adds to undo stack)
     store.addWorkspace();
     expect(store.canUndo).toBe(true);
-    expect(store.undoStack.length).toBe(1);
     // Undo
     store.undo();
-    expect(store.undoStack.length).toBe(0);
+    expect(store.canUndo).toBe(false);
     expect(store.canRedo).toBe(true);
     // Redo
     store.redo();
     expect(store.canUndo).toBe(true);
-    expect(store.undoStack.length).toBe(1);
+    expect(store.canRedo).toBe(false);
   });
 
   it('cycleWorkspace loops workspaces', () => {
@@ -67,17 +69,18 @@ describe('Store persistence with fake host', () => {
   });
 
   it('renameWorkspace works', () => {
-    const wsId = store.state.workspaces[0].id;
+    const ws = store.state.workspaces[0];
+    if (!ws) throw new Error('no workspace');
+    const wsId = ws.id;
     store.renameWorkspace(wsId, 'New Name');
-    const ws = store.state.workspaces.find((w) => w.id === wsId);
-    expect(ws?.name).toBe('New Name');
+    const updated = store.state.workspaces.find((w) => w.id === wsId);
+    expect(updated?.name).toBe('New Name');
   });
 
   it('setLang changes language', () => {
-    const langBefore = store.state.lang;
-    store.setLang('en' as const);
+    store.setLang('en');
     expect(store.state.lang).toBe('en');
-    store.setLang('ja' as const);
+    store.setLang('ja');
     expect(store.state.lang).toBe('ja');
   });
 });

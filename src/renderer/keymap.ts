@@ -1,6 +1,6 @@
 // キーマップ:既定 + エディタ宣言 + ユーザー上書き(keymap.json)
+import { listEditors } from './editors';
 import type { HostAPI } from '../shared/host';
-import { assertValidDataName } from '../shared/data-name';
 
 export interface Binding {
   key: string;
@@ -125,6 +125,18 @@ export class Keymap {
   rebuildDefaults(): void {
     this.defaults.clear();
     for (const b of GLOBAL_DEFAULTS) this.defaults.set(Keymap.k('global', b.key), b);
+    for (const def of listEditors()) {
+      if (def.shortcut) {
+        this.defaults.set(Keymap.k('global', def.shortcut), {
+          key: def.shortcut,
+          command: 'screen.setEditor',
+          args: { editor: def.id },
+        });
+      }
+      for (const b of def.keymap ?? []) {
+        this.defaults.set(Keymap.k(`editor:${def.id}`, b.key), { ...b, scope: `editor:${def.id}` });
+      }
+    }
   }
 
   setUser(bindings: Binding[]): void {
@@ -158,18 +170,17 @@ export class Keymap {
         const o = b as Record<string, unknown>;
         if (typeof o?.key !== 'string') continue;
         if (o.command !== null && typeof o.command !== 'string') continue;
-        // Validate key name using data-name rules
-        try {
-          assertValidDataName(o.key);
-        } catch {
-          continue; // skip invalid key names
-        }
-        ok.push({
+        const binding: Binding = {
           key: o.key,
           command: o.command as string | null,
-          args: typeof o.args === 'object' && o.args !== null ? (o.args as Record<string, unknown>) : undefined,
-          scope: typeof o.scope === 'string' ? o.scope : undefined,
-        });
+        };
+        if (typeof o.args === 'object' && o.args !== null) {
+          binding.args = o.args as Record<string, unknown>;
+        }
+        if (typeof o.scope === 'string') {
+          binding.scope = o.scope;
+        }
+        ok.push(binding);
       }
       this.setUser(ok);
     } catch {

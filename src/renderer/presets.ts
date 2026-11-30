@@ -9,6 +9,7 @@ import type { Workspace } from './layout/types';
 const PREFIX = 'preset.';
 
 export function sanitizePresetName(raw: string): string | null {
+  // eslint-disable-next-line no-control-regex
   const name = raw.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '');
   return name.length > 0 && name.length <= 80 ? name : null;
 }

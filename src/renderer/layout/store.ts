@@ -1,28 +1,29 @@
-import type { HostAPI } from '../shared/host';
+import type { HostAPI } from '../../shared/host';
 import type { AppState, AreaNode, Dir, HeaderMode, Lang, LNode, SplitNode, Workspace } from './types';
-import { assertValidDataName } from '../shared/data-name';
 import { genId, cloneWithNewIds } from './ops';
 
 const MAX_HISTORY = 100;
 const HEADER_MODES: HeaderMode[] = ['top', 'bottom', 'hidden'];
 
-function area(editor: string, idFactory: () => string): AreaNode {
-  return { kind: 'area', id: idFactory(), editor, state: undefined };
+export type IdFactory = (prefix: string) => string;
+
+function area(editor: string, idFactory: IdFactory): AreaNode {
+  return { kind: 'area', id: idFactory('a'), editor, state: undefined };
 }
-function split(dir: Dir, ratio: number, a: LNode, b: LNode, idFactory: () => string): SplitNode {
-  return { kind: 'split', id: idFactory(), dir, ratio, a, b };
+function split(dir: Dir, ratio: number, a: LNode, b: LNode, idFactory: IdFactory): SplitNode {
+  return { kind: 'split', id: idFactory('s'), dir, ratio, a, b };
 }
 
-export function defaultState(idFactory: () => string = genId): AppState {
+export function defaultState(idFactory: IdFactory = genId): AppState {
   const layout: Workspace = {
     id: idFactory('w'),
     name: 'Layout',
-    root: split('row', 0.22, area('info', idFactory), split('col', 0.7, area('note', idFactory), area('clock', idFactory)),
+    root: split('row', 0.22, area('info', idFactory), split('col', 0.7, area('note', idFactory), area('clock', idFactory), idFactory), idFactory),
   };
   const debug: Workspace = {
     id: idFactory('w'),
     name: 'Debug',
-    root: split('col', 0.5, split('row', 0.5, area('note', idFactory), area('info', idFactory)), area('clock', idFactory)),
+    root: split('col', 0.5, split('row', 0.5, area('note', idFactory), area('info', idFactory), idFactory), area('clock', idFactory), idFactory),
   };
   return { version: 1, activeId: layout.id, workspaces: [layout, debug], lang: 'ja' };
 }
@@ -79,8 +80,7 @@ export function parseState(text: string): AppState | null {
 export interface StoreConstructorOptions {
   host: HostAPI;
   key: string;
-  idFactory?: () => string;
-  initialState?: AppState;
+  idFactory?: IdFactory;
 }
 
 /** Store takes an injectable id factory (default genId) so tests can use deterministic ids. */
@@ -95,9 +95,9 @@ export class Store {
   private redoStack: string[] = [];
   private listeners = new Set<() => void>();
   private saveTimer: number | undefined;
-  private idFactory: () => string;
+  private idFactory: IdFactory;
 
-  private constructor(host: HostAPI, key: string, idFactory: () => string, initialState: AppState) {
+  private constructor(host: HostAPI, key: string, idFactory: IdFactory, initialState: AppState) {
     this.host = host;
     this.key = key;
     this.idFactory = idFactory;
@@ -105,8 +105,8 @@ export class Store {
   }
 
   /** 保存済みレイアウトを読み込んで Store を作る(なければ既定) */
-  static async create(host: HostAPI, key: string, options: StoreConstructorOptions = {}): Promise<Store> {
-    const { idFactory: defaultIdFactory = genId, initialState: defaultInitialState } = options;
+  static async create(host: HostAPI, key: string, options: { idFactory?: IdFactory } = {}): Promise<Store> {
+    const { idFactory: defaultIdFactory = genId } = options;
     let state: AppState | null = null;
     try {
       const text = await host.load(key);
@@ -114,14 +114,14 @@ export class Store {
     } catch {
       /* 読めなければ既定 */
     }
-    // Use saved state if available, otherwise default state;
-    // if defaultInitialState is provided use that instead
-    const initial: AppState = defaultInitialState ?? (state ?? defaultState(defaultIdFactory));
+    const initial: AppState = state ?? defaultState(defaultIdFactory);
     return new Store(host, key, defaultIdFactory, initial);
   }
 
   get active(): Workspace {
-    return this.state.workspaces.find((w) => w.id === this.state.activeId) ?? this.state.workspaces[0];
+    const found = this.state.workspaces.find((w) => w.id === this.state.activeId);
+    if (found) return found;
+    return this.state.workspaces[0]!;
   }
 
   get root(): LNode {
@@ -173,7 +173,7 @@ export class Store {
   private restore(json: string): void {
     this.state.workspaces = JSON.parse(json) as Workspace[];
     if (!this.state.workspaces.some((w) => w.id === this.state.activeId)) {
-      this.state.activeId = this.state.workspaces[0].id;
+      this.state.activeId = this.state.workspaces[0]!.id;
     }
   }
 
@@ -205,7 +205,7 @@ export class Store {
     const list = this.state.workspaces;
     const i = list.findIndex((w) => w.id === this.state.activeId);
     const next = list[(i + delta + list.length) % list.length];
-    this.switchWorkspace(next.id);
+    this.switchWorkspace(next!.id);
   }
 
   addWorkspace(): void {
@@ -234,7 +234,7 @@ export class Store {
     if (workspaces.length === 0) return;
     const before = this.snapshot();
     this.state.workspaces = workspaces;
-    this.state.activeId = workspaces[0].id;
+    this.state.activeId = workspaces[0]!.id;
     this.pushUndo(before);
   }
 

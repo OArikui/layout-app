@@ -1,5 +1,4 @@
 // コマンドレジストリ。キーマップ・メニュー・プラグインから共通で呼ぶ入口。
-import type { HostAPI } from '../shared/host';
 
 export interface CommandContext {
   /** カーソル下のエリア(なければ null) */
