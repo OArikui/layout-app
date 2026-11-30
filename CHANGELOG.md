@@ -10,6 +10,9 @@
 - T02: Port the layout engine to `src/renderer/layout/`.
 - T03: HostAPI shared type, data dir priority, atomic writes, name validation, IPC handlers,
   BrowserHost, eslint no-restricted-imports, and unit/e2e tests.
+- T04: Ported store, commands, keymap, presets, editors, i18n to `src/renderer/` with no behavior change.
+  Store uses injectable id factory (default `genId`); preset names validated via shared `data-name.ts`.
+  Keymap/presets use `HostAPI` from shared layer. i18n key parity and `setLang`/`onLangChange` tested.
 
 ## [0.1.0] - planned
 See `docs/requirements-v0.1.0.md`.
