@@ -6,6 +6,5 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.ts'],
     exclude: ['node_modules/**', 'out/**', 'dist/**', 'release/**', 'reference/**', 'tests/e2e/**'],
     restoreMocks: true,
-    testTimeout: 30000,
   },
 });

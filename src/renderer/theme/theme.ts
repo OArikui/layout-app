@@ -62,14 +62,20 @@ export async function listThemeNames(host: HostAPI): Promise<string[]> {
   const builtins = ['dark', 'dark-contrast'];
   const files = await host.list('theme.');
   const fromFiles: string[] = [];
-  for (const n of files) {
-    if (!n.startsWith('theme.') || !n.endsWith('.json')) continue;
-    const stem = n.slice('theme.'.length, -'.json'.length);
-    if (stem.length === 0) continue;
-    fromFiles.push(stem);
+  for (const stem of files) {
+    // HostAPI.list() returns data-name stems without the ".json" extension.
+    if (!stem.startsWith('theme.')) continue;
+    try {
+      assertValidDataName(stem);
+    } catch {
+      continue;
+    }
+    const name = stem.slice('theme.'.length);
+    if (name.length === 0 || builtins.includes(name)) continue;
+    fromFiles.push(name);
   }
-  const set = new Set<string>([...builtins, ...fromFiles]);
-  return [...set];
+  fromFiles.sort((a, b) => a.localeCompare(b));
+  return [...builtins, ...fromFiles];
 }
 
 export async function loadTheme(host: HostAPI, name: string): Promise<ParsedTheme> {

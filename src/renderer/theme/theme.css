@@ -15,6 +15,25 @@
   --p-warning: #e0a030;
   --p-success: #5aa469;
 
+  /* Spacing / radius / font */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --radius: 3px;
+  --font-size: 12px;
+  --row-height: 22px;
+  --topbar-height: 26px;
+  --statusbar-height: 22px;
+
+  --font-ui: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+}
+
+/* Derived tokens are recomputed on any editor that opts into a local palette. */
+:root,
+[data-theme-scope] {
   /* Semantic (--c-*) derived */
   --c-bg: var(--p-base);
   --c-surface: var(--p-surface);
@@ -35,21 +54,6 @@
   --c-field-bg: var(--p-base);
   --c-menu-bg: var(--p-surface);
   --c-tab-active-bg: var(--p-base);
-
-  /* Spacing / radius / font */
-  --sp-1: 2px;
-  --sp-2: 4px;
-  --sp-3: 6px;
-  --sp-4: 8px;
-  --sp-5: 12px;
-  --radius: 3px;
-  --font-size: 12px;
-  --row-height: 22px;
-  --topbar-height: 26px;
-  --statusbar-height: 22px;
-
-  --font-ui: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
 }
 
 @font-face {

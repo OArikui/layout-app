@@ -329,6 +329,8 @@ export class Screen {
     v.editorId = editorId;
     v.body.append(inst.el);
     if (def?.theme === 'custom' && def.themeOverrides) {
+      // The scoped selector in theme.css recomputes --c-* from the local --p-* values.
+      inst.el.setAttribute('data-theme-scope', '');
       for (const [role, color] of Object.entries(def.themeOverrides)) {
         if (typeof color === 'string') inst.el.style.setProperty(`--p-${role}`, color);
       }
