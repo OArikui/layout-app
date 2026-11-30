@@ -10,5 +10,7 @@ export const IPC_CHANNELS = {
   setFullscreen: 'host:set-fullscreen',
   isFullscreen: 'host:is-fullscreen',
   beforeQuit: 'host:before-quit',
+  /** Renderer -> main acknowledgement after all onBeforeQuit handlers settle. */
+  beforeQuitDone: 'host:before-quit-done',
   quit: 'host:quit',
 } as const;
