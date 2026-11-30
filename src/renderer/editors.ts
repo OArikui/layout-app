@@ -1,6 +1,7 @@
 // エディタ(窓の種類)のレジストリ。将来はプラグインがここに登録する。
 import { t } from './i18n';
 import type { Lang } from './layout/types';
+import type { Palette } from './theme/palette';
 
 export interface EditorContext {
   areaId: string;
@@ -28,6 +29,8 @@ export interface EditorDef {
   shortcut?: string;
   /** エディタ固有のキーマップ。カーソルが乗っているエリアにだけ効く */
   keymap?: EditorKeyBinding[];
+  theme?: 'inherit' | 'custom' | 'none';
+  themeOverrides?: Partial<Palette>;
   create: (ctx: EditorContext) => EditorInstance;
 }
 

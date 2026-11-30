@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- T07a: theme foundation: token layers, built-in dark/dark-contrast themes, theme.<name>.json loading via HostAPI, live switching (app.cycleTheme, ctrl+alt+t), contrast warning, bundled fonts, editor theme property.
 - T01: Electron + TypeScript (strict) scaffold with electron-vite, ESLint/Prettier, vitest (jsdom),
   Playwright smoke test, secure BrowserWindow defaults, and electron-builder config.
 - T02: Ported the layout engine (`types.ts`, `geometry.ts`, `ops.ts`) to `src/renderer/layout/` with

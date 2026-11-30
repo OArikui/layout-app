@@ -328,6 +328,11 @@ export class Screen {
     v.inst = inst;
     v.editorId = editorId;
     v.body.append(inst.el);
+    if (def?.theme === 'custom' && def.themeOverrides) {
+      for (const [role, color] of Object.entries(def.themeOverrides)) {
+        if (typeof color === 'string') inst.el.style.setProperty(`--p-${role}`, color);
+      }
+    }
     this.fillSelect(v, editorId);
   }
 
