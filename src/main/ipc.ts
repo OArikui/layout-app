@@ -65,7 +65,7 @@ export function registerIpcHandlers(store: DataStore): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.listWindows, () => {
-    throw new Error(WINDOWS_NOT_IMPLEMENTED);
+    return [];
   });
 
   ipcMain.handle(IPC_CHANNELS.openWindow, (_event, label: unknown, title: unknown) => {
