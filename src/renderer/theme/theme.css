@@ -1,0 +1,107 @@
+/* Built-in dark theme: palette defaults + derived tokens. T07a. */
+:root {
+  color-scheme: dark;
+
+  /* Palette (--p-*) */
+  --p-base: #303030;
+  --p-surface: #3d3d3d;
+  --p-header: #303030;
+  --p-outline: #1d1d1d;
+  --p-text: #e6e6e6;
+  --p-textDim: #9d9d9d;
+  --p-highlight: #4772b3;
+  --p-active: #5680c2;
+  --p-danger: #d4524a;
+  --p-warning: #e0a030;
+  --p-success: #5aa469;
+
+  /* Spacing / radius / font */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --radius: 3px;
+  --font-size: 12px;
+  --row-height: 22px;
+  --topbar-height: 26px;
+  --statusbar-height: 22px;
+
+  --font-ui: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+}
+
+/* Derived tokens are recomputed on any editor that opts into a local palette. */
+:root,
+[data-theme-scope] {
+  /* Semantic (--c-*) derived */
+  --c-bg: var(--p-base);
+  --c-surface: var(--p-surface);
+  --c-surface-hover: color-mix(in srgb, var(--p-surface), var(--p-text) 8%);
+  --c-header: var(--p-header);
+  --c-border: var(--p-outline);
+  --c-text: var(--p-text);
+  --c-text-dim: var(--p-textDim);
+  --c-highlight: var(--p-highlight);
+  --c-active: var(--p-active);
+  --c-danger: var(--p-danger);
+  --c-warning: var(--p-warning);
+  --c-success: var(--p-success);
+
+  /* Component tokens */
+  --c-btn-bg: var(--p-surface);
+  --c-btn-hover: color-mix(in srgb, var(--p-surface), var(--p-text) 12%);
+  --c-field-bg: var(--p-base);
+  --c-menu-bg: var(--p-surface);
+  --c-tab-active-bg: var(--p-base);
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/Inter-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/Inter-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/Inter-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans JP';
+  src: url('../assets/fonts/NotoSansJP-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans JP';
+  src: url('../assets/fonts/NotoSansJP-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/fonts/JetBrainsMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/fonts/JetBrainsMono-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

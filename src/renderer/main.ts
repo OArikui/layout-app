@@ -1,5 +1,7 @@
+import './theme/theme.css';
 import './styles.css';
 import { registerCommand } from './commands';
+import { getActiveThemeName, loadTheme, listThemeNames, setActiveThemeName } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
 import { createHost } from './host';
 import { showLayoutDialog } from './dialog';
@@ -16,14 +18,17 @@ async function boot(): Promise<void> {
   const keymap = new Keymap();
   await keymap.load(host);
 
-  const label = host.windowLabel;
-  const store = await Store.create(host, `layout.${label}`);
-  setLang(store.state.lang);
-
   const topbar = document.getElementById('topbar');
   const screenEl = document.getElementById('screen');
   const statusEl = document.getElementById('statusbar');
   if (!topbar || !screenEl || !statusEl) throw new Error('missing root elements');
+
+  const label = host.windowLabel;
+  const store = await Store.create(host, `layout.${label}`);
+  setLang(store.state.lang);
+  let currentTheme = await getActiveThemeName(host);
+  const initialThemeResult = await loadTheme(host, currentTheme);
+  if (initialThemeResult.warnings.length) statusEl.textContent = initialThemeResult.warnings.join('; ');
   document.title = label === 'main' ? 'Layout App' : `Layout App - ${label}`;
 
   const screen = new Screen(screenEl, store, statusEl, host, keymap);
@@ -36,6 +41,18 @@ async function boot(): Promise<void> {
   registerCommand({ id: 'app.workspacePrev', whileTyping: true, run: () => store.cycleWorkspace(-1) });
   registerCommand({ id: 'app.workspaceNext', whileTyping: true, run: () => store.cycleWorkspace(1) });
   registerCommand({ id: 'app.layoutDialog', whileTyping: true, run: () => void showLayoutDialog(host, store) });
+  registerCommand({
+    id: 'app.cycleTheme',
+    whileTyping: true,
+    run: async () => {
+      const names = await listThemeNames(host);
+      const idx = names.indexOf(currentTheme);
+      currentTheme = names[(idx + 1) % names.length] ?? 'dark';
+      const res = await loadTheme(host, currentTheme);
+      await setActiveThemeName(host, currentTheme);
+      if (statusEl) statusEl.textContent = res.warnings.length ? res.warnings.join('; ') : `Theme: ${currentTheme}`;
+    },
+  });
   registerCommand({
     id: 'app.toggleWindowFullscreen',
     whileTyping: true,

@@ -110,6 +110,7 @@ const GLOBAL_DEFAULTS: Binding[] = [
   { key: 'ctrl+alt+h', command: 'screen.headerToggle' },
   { key: 'ctrl+alt+j', command: 'screen.headerFlip' },
   { key: 'ctrl+alt+n', command: 'screen.areaToWindow' },
+  { key: 'ctrl+alt+t', command: 'app.cycleTheme' },
   { key: 'ctrl+shift+s', command: 'app.layoutDialog' },
 ];
 
