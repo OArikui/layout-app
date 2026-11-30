@@ -32,3 +32,6 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
 - 2026-11-30 (owner): T02 `genId()` — keep the ported implementation for now. In T04, `Store` will accept an
   injectable id factory (defaulting to `genId`) so tests can supply deterministic ids. Resolves the two T02
   questions above.
+
+- 2026-11-30 (opencode, T05): 	opbar.ts still uses a native <select> for language switching and dialog.ts uses <input type=\"text\"> for the preset name. Kept per prototype; T07 replaces them with own widgets.
+- 2026-11-30 (opencode, T05): HostAPI.onBeforeQuit is not emitted by Electron main yet (T06). In addition to the debounced save and the onBeforeQuit registration, T05 also saves on isibilitychange (hidden) and pagehide so layout changes are not lost on close.

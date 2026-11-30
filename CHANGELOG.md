@@ -11,6 +11,7 @@
 - T03: HostAPI shared type, data dir priority, atomic writes, name validation, IPC handlers,
   BrowserHost, eslint no-restricted-imports, and unit/e2e tests.
 - T04: Ported store, commands, keymap, presets, editors, i18n to `src/renderer/` with no behavior change.
+- T05: Ported Screen, topbar, dialog, styles and boot sequence; jsdom scenario test ported and passing.
   Store uses injectable id factory (default `genId`); preset names validated via shared `data-name.ts`.
   Keymap/presets use `HostAPI` from shared layer. i18n key parity and `setLang`/`onLangChange` tested.
 
