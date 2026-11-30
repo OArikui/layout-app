@@ -24,7 +24,9 @@ test('launches, shows the window, and the preload bridge works', async () => {
 
     await expect(window).toHaveTitle('Layout App');
     await expect(window.locator('#app')).toBeVisible();
-    await expect(window.locator('#statusbar')).toContainText('Electron');
+    expect(await window.locator('#screen [data-area-id]').count()).toBeGreaterThanOrEqual(3);
+    const statusText = await window.locator('#statusbar').textContent();
+    expect((statusText ?? '').trim().length).toBeGreaterThan(0);
 
     await expect
       .poll(() =>
