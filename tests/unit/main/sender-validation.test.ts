@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createSenderPolicy,
   isTrustedSender,
   requireTrustedSender,
+  runIfTrustedSender,
 } from '../../../src/main/sender';
 import type { IpcSenderEventLike } from '../../../src/main/sender';
 
@@ -61,5 +62,22 @@ describe('IPC sender validation', () => {
     const broken = createSenderPolicy({ devServerUrl: 'not a url', fileUrl: FILE_URL });
     expect(isTrustedSender(event(FILE_URL), broken)).toBe(true);
     expect(isTrustedSender(event('http://localhost:5173/'), broken)).toBe(false);
+  });
+});
+
+describe('ipcMain.on sender decision', () => {
+  const policy = createSenderPolicy({ fileUrl: FILE_URL });
+
+  it('runs the listener for the app page', () => {
+    const listener = vi.fn();
+    runIfTrustedSender(event(FILE_URL), policy, listener);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('silently ignores an untrusted sender without throwing or calling the listener', () => {
+    const listener = vi.fn();
+    expect(() => runIfTrustedSender(event('http://evil.example/'), policy, listener)).not.toThrow();
+    expect(() => runIfTrustedSender(event(null), policy, listener)).not.toThrow();
+    expect(listener).not.toHaveBeenCalled();
   });
 });

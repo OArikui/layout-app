@@ -51,3 +51,17 @@ export function isTrustedSender(event: IpcSenderEventLike, policy: SenderPolicy)
 export function requireTrustedSender(event: IpcSenderEventLike, policy: SenderPolicy): void {
   if (!isTrustedSender(event, policy)) throw new Error('IPC sender is not the app page');
 }
+
+/**
+ * For `ipcMain.on` listeners. A throw there is an uncaught main-process exception
+ * (Electron may show an error dialog), so an untrusted event is ignored instead;
+ * rejections are only useful for `ipcMain.handle`, which uses the function above.
+ */
+export function runIfTrustedSender<E extends IpcSenderEventLike>(
+  event: E,
+  policy: SenderPolicy,
+  fn: (event: E) => void,
+): void {
+  if (!isTrustedSender(event, policy)) return;
+  fn(event);
+}

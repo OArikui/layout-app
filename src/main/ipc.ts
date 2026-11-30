@@ -9,7 +9,7 @@ import { assertValidDataName } from '../shared/data-name';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { requireExtraWindowLabel } from '../shared/window-label';
 import type { DataStore } from './data';
-import { requireTrustedSender } from './sender';
+import { requireTrustedSender, runIfTrustedSender } from './sender';
 import type { SenderPolicy } from './sender';
 
 function requireString(value: unknown, what: string): string {
@@ -50,8 +50,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   function on(channel: string, fn: (event: IpcMainEvent) => void): void {
     ipcMain.on(channel, (event) => {
-      requireTrustedSender(event, deps.senderPolicy);
-      fn(event);
+      // Never throw here: ipcMain.on has no promise to reject, and an uncaught
+      // exception in main can pop up an Electron error dialog.
+      runIfTrustedSender(event, deps.senderPolicy, fn);
     });
   }
 
