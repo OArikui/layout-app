@@ -1,0 +1,152 @@
+// @vitest-environment node
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve as resolvePath } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  assertValidDataName,
+  createDataStore,
+  deleteData,
+  isValidDataName,
+  listData,
+  readData,
+  resolveDataDir,
+  writeData,
+} from '../../../src/main/data';
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'layoutapp-data-'));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+describe('data name validation', () => {
+  it('rejects traversal, separators, empty, hidden, control and reserved names', () => {
+    const invalid = [
+      '',
+      '../x',
+      '..',
+      'a/b',
+      'a\\b',
+      '.hidden',
+      'a..b',
+      'a\u0000b',
+      'a\nb',
+      'a\tb',
+      'a\u007fb',
+      'a:b',
+      'a*b',
+      'a?b',
+      'a"b',
+      'a<b',
+      'a>b',
+      'a|b',
+      'x'.repeat(121),
+    ];
+
+    for (const name of invalid) {
+      expect(isValidDataName(name), JSON.stringify(name)).toBe(false);
+      expect(() => assertValidDataName(name), JSON.stringify(name)).toThrow('invalid name');
+    }
+  });
+
+  it('rejects non-string input', () => {
+    for (const value of [undefined, null, 42, {}, []]) {
+      expect(isValidDataName(value)).toBe(false);
+      expect(() => assertValidDataName(value)).toThrow('invalid name');
+    }
+  });
+
+  it('accepts ordinary names and names up to 120 characters', () => {
+    const valid = ['layout.main', 'preset.one', 'a-b_c', 'x'.repeat(120)];
+    for (const name of valid) {
+      expect(isValidDataName(name)).toBe(true);
+      expect(assertValidDataName(name)).toBe(name);
+    }
+  });
+});
+
+describe('data files', () => {
+  it('writes atomically and leaves no temporary file behind', async () => {
+    await writeData(dir, 'layout.main', 'version 1');
+    expect(await readData(dir, 'layout.main')).toBe('version 1');
+
+    await writeData(dir, 'layout.main', 'version 2');
+    expect(await readData(dir, 'layout.main')).toBe('version 2');
+
+    expect(await readdir(dir)).toEqual(['layout.main.json']);
+    expect(await readFile(join(dir, 'layout.main.json'), 'utf8')).toBe('version 2');
+  });
+
+  it('never writes outside the data directory', async () => {
+    await expect(writeData(dir, '../escape', 'x')).rejects.toThrow('invalid name');
+    expect(existsSync(join(dir, '..', 'escape.json'))).toBe(false);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('returns null for missing names and ignores removing them', async () => {
+    expect(await readData(dir, 'missing')).toBeNull();
+    await expect(deleteData(dir, 'missing')).resolves.toBeUndefined();
+
+    await writeData(dir, 'layout.main', 'x');
+    await deleteData(dir, 'layout.main');
+    expect(await readData(dir, 'layout.main')).toBeNull();
+  });
+
+  it('lists names by prefix, sorted, ignoring non-JSON entries and directories', async () => {
+    await writeData(dir, 'preset.two', '2');
+    await writeData(dir, 'preset.one', '1');
+    await writeData(dir, 'layout.main', 'm');
+    await writeFile(join(dir, 'notes.txt'), 'ignored');
+    await mkdir(join(dir, 'folder.json'));
+
+    expect(await listData(dir, 'preset.')).toEqual(['preset.one', 'preset.two']);
+    expect(await listData(dir, '')).toEqual(['layout.main', 'preset.one', 'preset.two']);
+    expect(await listData(dir, 'nothing.')).toEqual([]);
+  });
+
+  it('creates the data directory on demand through the store', async () => {
+    const nested = join(dir, 'nested', 'data');
+    const store = createDataStore(nested);
+
+    expect(store.dir).toBe(nested);
+    await store.ensure();
+    await store.save('layout.main', 'saved');
+    expect(await store.load('layout.main')).toBe('saved');
+    expect(await store.list('layout.')).toEqual(['layout.main']);
+  });
+});
+
+describe('resolveDataDir', () => {
+  const userData = join(tmpdir(), 'layoutapp-user-data');
+
+  it('prefers LAYOUTAPP_DATA', () => {
+    const explicit = join(tmpdir(), 'layoutapp-explicit');
+    const portable = join(tmpdir(), 'layoutapp-portable');
+    expect(
+      resolveDataDir({ LAYOUTAPP_DATA: explicit, PORTABLE_EXECUTABLE_DIR: portable }, userData),
+    ).toBe(resolvePath(explicit));
+  });
+
+  it('uses PORTABLE_EXECUTABLE_DIR/data next', () => {
+    const portable = join(tmpdir(), 'layoutapp-portable');
+    expect(resolveDataDir({ PORTABLE_EXECUTABLE_DIR: portable }, userData)).toBe(
+      resolvePath(portable, 'data'),
+    );
+  });
+
+  it('falls back to the userData directory', () => {
+    expect(resolveDataDir({}, userData)).toBe(resolvePath(userData));
+  });
+
+  it('treats empty environment variables as unset', () => {
+    expect(resolveDataDir({ LAYOUTAPP_DATA: '', PORTABLE_EXECUTABLE_DIR: '' }, userData)).toBe(
+      resolvePath(userData),
+    );
+  });
+});

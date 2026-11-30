@@ -1,8 +1,9 @@
-import type { LayoutAppBridge } from '../shared/app';
+import type { HostAPI } from '../shared/host';
 
 declare global {
   interface Window {
-    layoutApp?: LayoutAppBridge;
+    /** Injected by the preload bridge; absent in a plain browser. */
+    layoutHost?: HostAPI;
   }
 }
 

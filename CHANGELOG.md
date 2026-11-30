@@ -7,6 +7,9 @@
   no behavior change, plus 13 vitest tests (10 from `layout.test.ts`, 3 layout-related cases from
   `m2.test.ts`). `store.ts` and the keymap/parseState tests remain for T04.
 - Initial repository: design docs, ADRs, v0.1.0 requirements, task list, agent instructions, reference prototype.
+- T02: Port the layout engine to `src/renderer/layout/`.
+- T03: HostAPI shared type, data dir priority, atomic writes, name validation, IPC handlers,
+  BrowserHost, eslint no-restricted-imports, and unit/e2e tests.
 
 ## [0.1.0] - planned
 See `docs/requirements-v0.1.0.md`.

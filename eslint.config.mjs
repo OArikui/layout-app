@@ -27,5 +27,28 @@ export default tseslint.config(
       eqeqeq: ['error', 'always'],
     },
   },
+  {
+    // The renderer is sandboxed: all host features go through HostAPI (src/shared/host.ts).
+    files: ['src/renderer/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'electron',
+              message: 'The renderer must not import electron; use HostAPI from src/shared/host.ts.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['node:*'],
+              message: 'The renderer must not import Node modules; use HostAPI from src/shared/host.ts.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 );

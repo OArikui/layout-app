@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { formatStatus, mountApp } from '../../src/renderer/app';
+import { createFakeHost } from './fake-host';
 
 describe('mountApp', () => {
-  it('shows the runtime information from the preload bridge', () => {
+  it('shows the host runtime in the status bar', () => {
     document.body.innerHTML = '<div id="app"><footer id="statusbar"></footer></div>';
 
-    mountApp(document, {
-      getInfo: () => ({ electron: '45.0.0', chrome: '140.0.0', platform: 'win32' }),
-    });
+    mountApp(document, createFakeHost({ kind: 'electron', windowLabel: 'main' }));
 
     const status = document.querySelector('#statusbar');
-    expect(status?.textContent).toBe('Electron 45.0.0 · win32');
+    expect(status?.textContent).toBe('Electron · main');
     expect(status?.getAttribute('data-ready')).toBe('true');
   });
 
@@ -21,7 +20,13 @@ describe('mountApp', () => {
 });
 
 describe('formatStatus', () => {
-  it('renders nothing when the bridge is unavailable (plain browser)', () => {
+  it('renders nothing when the host is unavailable', () => {
     expect(formatStatus(undefined)).toBe('');
+  });
+
+  it('labels the browser host and its window', () => {
+    expect(formatStatus(createFakeHost({ kind: 'browser', windowLabel: 'win-1' }))).toBe(
+      'Browser · win-1',
+    );
   });
 });
