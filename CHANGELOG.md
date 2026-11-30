@@ -3,6 +3,9 @@
 ## [Unreleased]
 - T01: Electron + TypeScript (strict) scaffold with electron-vite, ESLint/Prettier, vitest (jsdom),
   Playwright smoke test, secure BrowserWindow defaults, and electron-builder config.
+- T02: Ported the layout engine (`types.ts`, `geometry.ts`, `ops.ts`) to `src/renderer/layout/` with
+  no behavior change, plus 13 vitest tests (10 from `layout.test.ts`, 3 layout-related cases from
+  `m2.test.ts`). `store.ts` and the keymap/parseState tests remain for T04.
 - Initial repository: design docs, ADRs, v0.1.0 requirements, task list, agent instructions, reference prototype.
 
 ## [0.1.0] - planned
