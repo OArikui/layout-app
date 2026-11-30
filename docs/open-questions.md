@@ -37,3 +37,22 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
 - 2026-11-30 (opencode, T05): HostAPI.onBeforeQuit is not emitted by Electron main yet (T06). In addition to the debounced save and the onBeforeQuit registration, T05 also saves on visibilitychange (hidden) and pagehide so layout changes are not lost on close.
 - 2026-11-30 (opencode, T06): resolved — the 2026-11-30 T03 question about `onBeforeQuit`: Electron main now sends `host:before-quit` to every window on quit, the preload acknowledges with `host:before-quit-done` after all handlers settle, and main waits up to 1.5 s before the real quit.
 - 2026-11-30 (opencode, T06): resolved — the 2026-11-30 T05 note about the missing quit event: quit-time saving now goes through that event; the visibilitychange/pagehide saves remain as a safety net. Extra windows restore from `layout.win-*` files and are discarded when closed on their own.
+
+- 2026-11-30 (opencode, T08): `design-module-runtime.md` is a future design draft; v0.1.0 adds only
+  its section-6 interfaces. Implementation differences to record there (no ADR is reversed):
+  `EditorContext` exposes `isVisible()` (method, not the draft's `visible` property) and `timers`;
+  the scheduler is per editor with exact requested intervals (the 1 s minimum, timer coalescing
+  and jitter from section 5.4 stay in v0.2+); hidden editors are paused, not destroyed after a
+  timeout (section 5.2's saveState-and-destroy is a later feature); section 5.8's idle CPU budget is
+  checked as a 30 s **median** < 1% per T08 instead of a 60 s average. Assumption: these are
+  additive interfaces, so the draft only needs small "v0.1.0" notes.
+- 2026-11-30 (opencode, T08): non-active workspaces are still not mounted at all (T05 behavior), so
+  the pure visibility function treats "unmounted" as hidden. State is preserved because
+  `Store.switchWorkspace` calls `beforeSerialize()` (→ `Screen.syncStates()` → editor `saveState`)
+  before switching, and non-active workspace trees keep their stored `state` fields. Assumption:
+  no separate unmount bookkeeping is needed in v0.1.0.
+- 2026-11-30 (opencode, T08): drag audit result. Resize no longer writes to the store per move and
+  throttles `layout()`/`onResize` to one rAF per frame, committing once on pointerup. Split/join/swap
+  still replace only a few lightweight overlay preview nodes per move (never area/editor nodes) and
+  confirm on pointerdown by design. Assumption: the overlay nodes are cheap enough for 60 fps; no
+  area/editor DOM is rebuilt during any drag.
