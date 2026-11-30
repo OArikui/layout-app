@@ -77,3 +77,7 @@ void app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+
+// TODO(T06): intercept 'before-quit', send IPC_CHANNELS.beforeQuit ('host:before-quit') to
+// every window and wait up to 1.5 s for the saves, then quit. Until then HostAPI.onBeforeQuit
+// is registered in the renderer but never fired by Electron (see docs/open-questions.md).

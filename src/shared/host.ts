@@ -33,7 +33,15 @@ export interface HostAPI {
   setFullscreen(on: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
 
-  /** Called when the app is about to quit; the handler should save its state. */
+  /**
+   * Registers a handler that should run when the app is about to quit.
+   *
+   * BrowserHost: runs on `beforeunload`.
+   * ElectronHost: the preload already listens on `host:before-quit`, but the main
+   * process does NOT emit it yet. Wiring `app.on('before-quit')` to all windows and
+   * waiting up to 1.5 s is part of T06; until then the handler is registered but
+   * never invoked in Electron. Do not rely on it for quit-time saving before T06.
+   */
   onBeforeQuit(handler: () => Promise<void> | void): void;
   quit(): Promise<void>;
 }

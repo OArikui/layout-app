@@ -32,6 +32,9 @@ const host: HostAPI = {
   isFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.isFullscreen) as Promise<boolean>,
 
   onBeforeQuit: (handler) => {
+    // NOTE: the main process does not emit this yet. T06 wires app 'before-quit'
+    // to host:before-quit and waits (max 1.5 s) before quitting. Until then this
+    // handler is registered but never called in Electron.
     ipcRenderer.on(IPC_CHANNELS.beforeQuit, () => {
       void Promise.resolve()
         .then(handler)

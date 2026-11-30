@@ -13,3 +13,8 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
 - 2026-11-30 (opencode): `BrowserHost` applies the same data-name validation as the Electron host
   (stricter than the reference prototype, which did not validate in the browser). Assumption:
   identical behavior in browser dev and Electron is worth rejecting invalid names in both.
+- 2026-11-30 (opencode): `HostAPI.onBeforeQuit` is not emitted by the Electron main
+  process in T03. The preload registers a `host:before-quit` listener, but main never sends
+  it, so quit-time saving must not depend on it yet. T06 must wire `app.on('before-quit')`
+  to send the event to every window and wait up to 1.5 s before quitting. Documented here
+  instead of leaving a silent no-op.
