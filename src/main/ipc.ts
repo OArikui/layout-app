@@ -1,16 +1,16 @@
 /**
- * IPC handlers for `HostAPI`. Every argument is validated here (never trust the
- * renderer); names are validated again by data.ts before a path is built.
+ * IPC handlers for `HostAPI`. Every call must come from the app's own page and
+ * every argument is validated here (never trust the renderer); names are
+ * validated again by data.ts before a path is built.
  */
 import { app, BrowserWindow, ipcMain } from 'electron';
-import type { IpcMainInvokeEvent } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { assertValidDataName } from '../shared/data-name';
 import { IPC_CHANNELS } from '../shared/ipc';
+import { requireExtraWindowLabel } from '../shared/window-label';
 import type { DataStore } from './data';
-
-/** Windows are implemented in T06; until then the renderer must see a clear error. */
-const WINDOWS_NOT_IMPLEMENTED =
-  'extra windows are not implemented yet (task T06); openWindow/listWindows are unavailable';
+import { requireTrustedSender } from './sender';
+import type { SenderPolicy } from './sender';
 
 function requireString(value: unknown, what: string): string {
   if (typeof value !== 'string') throw new TypeError(`${what} must be a string`);
@@ -22,66 +22,79 @@ function requireBoolean(value: unknown, what: string): boolean {
   return value;
 }
 
-function requireWindowLabel(value: unknown): string {
-  const label = requireString(value, 'label');
-  // Same rule as the Tauri prototype: only 'win-' + ASCII letters/digits/dashes.
-  if (!/^win-[A-Za-z0-9-]{1,36}$/.test(label)) {
-    throw new Error(`invalid window label: ${label}`);
+export interface IpcDependencies {
+  readonly store: DataStore;
+  readonly senderPolicy: SenderPolicy;
+  readonly listWindows: () => Promise<string[]>;
+  readonly openWindow: (label: string, title: string) => void;
+  readonly ackQuitFrom: (sender: WebContents) => void;
+  readonly isDiscardingSender: (sender: WebContents) => boolean;
+}
+
+let registered = false;
+
+export function registerIpcHandlers(deps: IpcDependencies): void {
+  if (registered) return;
+  registered = true;
+
+  /** All handlers go through the same sender check before touching arguments. */
+  function handle(
+    channel: string,
+    fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+  ): void {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      requireTrustedSender(event, deps.senderPolicy);
+      return fn(event, ...args);
+    });
   }
-  return label;
+
+  function on(channel: string, fn: (event: IpcMainEvent) => void): void {
+    ipcMain.on(channel, (event) => {
+      requireTrustedSender(event, deps.senderPolicy);
+      fn(event);
+    });
+  }
+
+  handle(IPC_CHANNELS.load, (_event, name) => deps.store.load(assertValidDataName(name)));
+
+  handle(IPC_CHANNELS.save, (event, name, text) => {
+    const validatedName = assertValidDataName(name);
+    if (deps.isDiscardingSender(event.sender)) return; // its layout is being discarded
+    return deps.store.save(validatedName, requireString(text, 'text'));
+  });
+
+  handle(IPC_CHANNELS.remove, (_event, name) => deps.store.remove(assertValidDataName(name)));
+
+  handle(IPC_CHANNELS.list, (_event, prefix) => deps.store.list(requireString(prefix, 'prefix')));
+
+  handle(IPC_CHANNELS.dataPath, async () => {
+    await deps.store.ensure();
+    return deps.store.dir;
+  });
+
+  handle(IPC_CHANNELS.listWindows, () => deps.listWindows());
+
+  handle(IPC_CHANNELS.openWindow, (_event, label, title) => {
+    deps.openWindow(requireExtraWindowLabel(label), requireString(title, 'title'));
+  });
+
+  handle(IPC_CHANNELS.setFullscreen, (event, on) => {
+    senderWindow(event).setFullScreen(requireBoolean(on, 'on'));
+  });
+
+  handle(IPC_CHANNELS.isFullscreen, (event) => senderWindow(event).isFullScreen());
+
+  handle(IPC_CHANNELS.quit, () => {
+    app.quit();
+  });
+
+  on(IPC_CHANNELS.beforeQuitDone, (event) => {
+    deps.ackQuitFrom(event.sender);
+  });
 }
 
 function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window) throw new Error('IPC sender has no BrowserWindow');
   return window;
-}
-
-let registered = false;
-
-export function registerIpcHandlers(store: DataStore): void {
-  if (registered) return;
-  registered = true;
-
-  ipcMain.handle(IPC_CHANNELS.load, (_event, name: unknown) =>
-    store.load(assertValidDataName(name)),
-  );
-
-  ipcMain.handle(IPC_CHANNELS.save, (_event, name: unknown, text: unknown) =>
-    store.save(assertValidDataName(name), requireString(text, 'text')),
-  );
-
-  ipcMain.handle(IPC_CHANNELS.remove, (_event, name: unknown) =>
-    store.remove(assertValidDataName(name)),
-  );
-
-  ipcMain.handle(IPC_CHANNELS.list, (_event, prefix: unknown) =>
-    store.list(requireString(prefix, 'prefix')),
-  );
-
-  ipcMain.handle(IPC_CHANNELS.dataPath, async () => {
-    await store.ensure();
-    return store.dir;
-  });
-
-  ipcMain.handle(IPC_CHANNELS.listWindows, () => {
-    return [];
-  });
-
-  ipcMain.handle(IPC_CHANNELS.openWindow, (_event, label: unknown, title: unknown) => {
-    requireWindowLabel(label);
-    requireString(title, 'title');
-    throw new Error(WINDOWS_NOT_IMPLEMENTED);
-  });
-
-  ipcMain.handle(IPC_CHANNELS.setFullscreen, (event, on: unknown) => {
-    senderWindow(event).setFullScreen(requireBoolean(on, 'on'));
-    return Promise.resolve();
-  });
-
-  ipcMain.handle(IPC_CHANNELS.isFullscreen, (event) => Promise.resolve(senderWindow(event).isFullScreen()));
-
-  ipcMain.handle(IPC_CHANNELS.quit, () => {
-    app.quit();
-  });
 }

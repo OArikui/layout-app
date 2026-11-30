@@ -37,10 +37,10 @@ export interface HostAPI {
    * Registers a handler that should run when the app is about to quit.
    *
    * BrowserHost: runs on `beforeunload`.
-   * ElectronHost: the preload already listens on `host:before-quit`, but the main
-   * process does NOT emit it yet. Wiring `app.on('before-quit')` to all windows and
-   * waiting up to 1.5 s is part of T06; until then the handler is registered but
-   * never invoked in Electron. Do not rely on it for quit-time saving before T06.
+   * ElectronHost: the main process sends `host:before-quit` to every window when
+   * quitting starts. The preload waits for all registered handlers to settle and
+   * replies with `host:before-quit-done`; main quits after all replies or after
+   * 1.5 s. Handlers must only save — main owns the actual quitting.
    */
   onBeforeQuit(handler: () => Promise<void> | void): void;
   quit(): Promise<void>;
