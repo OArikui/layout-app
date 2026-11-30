@@ -96,6 +96,8 @@ export class Store {
   private listeners = new Set<() => void>();
   private saveTimer: number | undefined;
   private idFactory: IdFactory;
+  private saveInFlight: Promise<void> | null = null;
+  private savePending = false;
 
   private constructor(host: HostAPI, key: string, idFactory: IdFactory, initialState: AppState) {
     this.host = host;
@@ -253,12 +255,29 @@ export class Store {
   // ---- 永続化(HostAPI 経由。Tauri ではデータフォルダのファイル、ブラウザでは localStorage) ----
   async saveNow(): Promise<void> {
     window.clearTimeout(this.saveTimer);
-    try {
-      this.beforeSerialize();
-      await this.host.save(this.key, JSON.stringify(this.state));
-    } catch (err) {
-      console.warn('layout save failed', err);
+    if (this.saveInFlight) {
+      this.savePending = true;
+      await this.saveInFlight;
+      return;
     }
+    this.saveInFlight = this.runSaveLoop();
+    try {
+      await this.saveInFlight;
+    } finally {
+      this.saveInFlight = null;
+    }
+  }
+
+  private async runSaveLoop(): Promise<void> {
+    do {
+      this.savePending = false;
+      try {
+        this.beforeSerialize();
+        await this.host.save(this.key, JSON.stringify(this.state));
+      } catch (err) {
+        console.warn('layout save failed', err);
+      }
+    } while (this.savePending);
   }
 
   private scheduleSave(): void {
