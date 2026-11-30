@@ -51,21 +51,16 @@ test('window.layoutHost saves data that survives an app restart', async () => {
       });
       expect(names).toEqual(['e2e.host']);
 
-      // T06 owns windows; until then the main process must answer with a clear error.
-      const windowError = await page.evaluate(async () => {
+      // T06 owns windows: with no layout.win-* files, none are restored.
+      const windows = await page.evaluate(async () => {
         const host = (
           globalThis as unknown as {
-            layoutHost: { openWindow(label: string, title: string): Promise<void> };
+            layoutHost: { listWindows(): Promise<string[]> };
           }
         ).layoutHost;
-        try {
-          await host.openWindow('win-1', 'Layout App - win-1');
-          return 'resolved';
-        } catch (error) {
-          return error instanceof Error ? error.message : String(error);
-        }
+        return host.listWindows();
       });
-      expect(windowError).toContain('T06');
+      expect(windows).toEqual([]);
     } finally {
       await first.close();
     }

@@ -35,3 +35,5 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
 
 - 2026-11-30 (opencode, T05): topbar.ts still uses a native <select> for language switching and dialog.ts uses <input type="text"> for the preset name. Kept per prototype; T07 replaces them with own widgets.
 - 2026-11-30 (opencode, T05): HostAPI.onBeforeQuit is not emitted by Electron main yet (T06). In addition to the debounced save and the onBeforeQuit registration, T05 also saves on visibilitychange (hidden) and pagehide so layout changes are not lost on close.
+- 2026-11-30 (opencode, T06): resolved — the 2026-11-30 T03 question about `onBeforeQuit`: Electron main now sends `host:before-quit` to every window on quit, the preload acknowledges with `host:before-quit-done` after all handlers settle, and main waits up to 1.5 s before the real quit.
+- 2026-11-30 (opencode, T06): resolved — the 2026-11-30 T05 note about the missing quit event: quit-time saving now goes through that event; the visibilitychange/pagehide saves remain as a safety net. Extra windows restore from `layout.win-*` files and are discarded when closed on their own.

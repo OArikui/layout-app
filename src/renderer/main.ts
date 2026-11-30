@@ -59,14 +59,12 @@ async function boot(): Promise<void> {
     run: async () => host.setFullscreen(!(await host.isFullscreen())),
   });
 
-  // 終了時の保存 (onBeforeQuit は T06 で main から emit されるまで発火しない)
+  // 終了時保存。終了処理そのものは main が担当する (ここでは保存だけして応答する)
   if (label === 'main') {
     host.onBeforeQuit(async () => {
       await store.saveNow();
-      await new Promise((r) => window.setTimeout(r, 300)); // 追加ウィンドウの保存を待つ
-      await host.quit();
     });
-    // 前回開いていた別ウィンドウを復元 (T06 未実装: openWindow が throw しても落とさない)
+    // 前回終了時に開いていた別ウィンドウを復元
     try {
       for (const w of await host.listWindows()) {
         if (w !== 'main') await host.openWindow(w, `Layout App - ${w}`);

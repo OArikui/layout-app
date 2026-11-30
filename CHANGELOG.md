@@ -1,6 +1,10 @@
 # Changelog
 
 ## [Unreleased]
+- T06: extra windows (`win-<lowercase alnum>`) with shared secure webPreferences and a 30 px
+  cascade; restore from `layout.win-*` files on startup; closing an extra window discards its
+  layout, closing main saves all windows then quits (1.5 s acknowledgement timeout). Added IPC
+  sender-page validation, a single preload quit acknowledgement, unit tests and window E2E tests.
 - T07a: theme foundation: token layers, built-in dark/dark-contrast themes, theme.<name>.json loading via HostAPI, live switching (app.cycleTheme, ctrl+alt+t), contrast warning, bundled fonts, editor theme property.
 - T01: Electron + TypeScript (strict) scaffold with electron-vite, ESLint/Prettier, vitest (jsdom),
   Playwright smoke test, secure BrowserWindow defaults, and electron-builder config.

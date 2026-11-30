@@ -1,17 +1,32 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { HostAPI } from '../shared/host';
 import { IPC_CHANNELS } from '../shared/ipc';
-
-const WINDOW_LABEL_ARG = '--layoutapp-window=';
+import { windowLabelFromArgs } from '../shared/window-label';
 
 /** The main process passes the label via `webPreferences.additionalArguments`. */
 function readWindowLabel(): string {
   const argv: readonly string[] =
     typeof process === 'undefined' || !Array.isArray(process.argv) ? [] : process.argv;
-  const arg = argv.find((value) => value.startsWith(WINDOW_LABEL_ARG));
-  const label = arg?.slice(WINDOW_LABEL_ARG.length);
-  return label !== undefined && /^[A-Za-z0-9-]{1,40}$/.test(label) ? label : 'main';
+  return windowLabelFromArgs(argv);
 }
+
+const beforeQuitHandlers: Array<() => Promise<void> | void> = [];
+
+// One listener for all registrations: main waits for a single acknowledgement
+// after every handler has settled, not one acknowledgement per handler.
+ipcRenderer.on(IPC_CHANNELS.beforeQuit, () => {
+  void Promise.all(
+    beforeQuitHandlers.map((handler) =>
+      Promise.resolve()
+        .then(handler)
+        .catch((error: unknown) => {
+          console.error('before-quit handler failed', error);
+        }),
+    ),
+  ).then(() => {
+    ipcRenderer.send(IPC_CHANNELS.beforeQuitDone);
+  });
+});
 
 const host: HostAPI = {
   kind: 'electron',
@@ -32,14 +47,7 @@ const host: HostAPI = {
   isFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.isFullscreen) as Promise<boolean>,
 
   onBeforeQuit: (handler) => {
-    // NOTE: the main process does not emit this yet. T06 wires app 'before-quit'
-    // to host:before-quit and waits (max 1.5 s) before quitting. Until then this
-    // handler is registered but never called in Electron.
-    ipcRenderer.on(IPC_CHANNELS.beforeQuit, () => {
-      void Promise.resolve()
-        .then(handler)
-        .catch((error: unknown) => console.error('before-quit handler failed', error));
-    });
+    beforeQuitHandlers.push(handler);
   },
 
   quit: () => ipcRenderer.invoke(IPC_CHANNELS.quit) as Promise<void>,
