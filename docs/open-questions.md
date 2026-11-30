@@ -15,3 +15,9 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   `Date.now()` + `Math.random()`), so tests cannot assert exact ids and output is not reproducible. It is
   ported unchanged from the reference; if `layout/` must be fully pure, id generation should move to a caller
   or take an id factory (T04/T05 decision).
+- 2026-11-30 (owner): T02 `header?: HeaderMode | undefined` — accepted as-is. Keeping
+  `exactOptionalPropertyTypes` makes this the correct shape, and JSON persistence omits the key, so runtime
+  behavior is unchanged. No code change.
+- 2026-11-30 (owner): T02 `genId()` — keep the ported implementation for now. In T04, `Store` will accept an
+  injectable id factory (defaulting to `genId`) so tests can supply deterministic ids. Resolves the two T02
+  questions above.
