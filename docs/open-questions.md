@@ -18,3 +18,17 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   it, so quit-time saving must not depend on it yet. T06 must wire `app.on('before-quit')`
   to send the event to every window and wait up to 1.5 s before quitting. Documented here
   instead of leaving a silent no-op.
+- 2026-11-29 (opencode, T02): `AreaNode.header` is typed `HeaderMode | undefined` (reference: `header?: HeaderMode`).
+  Reason: `exactOptionalPropertyTypes` rejects `header: n.header` when the value may be `undefined`
+  (split/clone/singleAreaRoot copy it through). Runtime behavior is unchanged; JSON omits the key either way.
+  If the owner prefers keeping the reference type exactly, the copies need conditional spreads instead.
+- 2026-11-29 (opencode, T02): `genId()` in `layout/ops.ts` is not a pure function (module-level counter +
+  `Date.now()` + `Math.random()`), so tests cannot assert exact ids and output is not reproducible. It is
+  ported unchanged from the reference; if `layout/` must be fully pure, id generation should move to a caller
+  or take an id factory (T04/T05 decision).
+- 2026-11-30 (owner): T02 `header?: HeaderMode | undefined` — accepted as-is. Keeping
+  `exactOptionalPropertyTypes` makes this the correct shape, and JSON persistence omits the key, so runtime
+  behavior is unchanged. No code change.
+- 2026-11-30 (owner): T02 `genId()` — keep the ported implementation for now. In T04, `Store` will accept an
+  injectable id factory (defaulting to `genId`) so tests can supply deterministic ids. Resolves the two T02
+  questions above.
