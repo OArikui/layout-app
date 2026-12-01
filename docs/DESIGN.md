@@ -124,6 +124,34 @@
 - エディタは現在のビルトインと同じ `EditorDef` 形式で登録する。設定はスキーマから画面を自動生成し、エディタごとに保存する。
 - 未登録のエディタ ID を含むレイアウトも壊さず、代替表示にする(実装済み)。
 
+### 8.1 エディタの可視性とタイマー(v0.1.0 の API)
+
+エディタは `EditorContext` 経由でだけタイマーを作る。`window.setInterval` などを直接呼ばないこと(隠れたエディタが動き続ける原因になる)。
+
+- `ctx.isVisible(): boolean` — そのエリアが現在見えているか。最大化で隠れた、非アクティブワークスペース(未マウント)、サイズ 0、ウィンドウが非表示/最小化の場合は `false`。
+- `ctx.timers.setInterval(fn, ms, options?)` / `setTimeout(fn, ms)` / `requestAnimationFrame(fn)` — 不透明な id を返す。`clear(id)` で停止。隠れている間はコールバックが止まり、表示時に再開する。
+  - `setInterval` の `catchUp` は既定 `'once'`(再開時に表示更新のため 1 回だけ即時実行)。`'none'` で無効。
+  - `setTimeout` は一時停止時の残り時間を保持する。エディタの破棄時に全タイマーが自動でクリアされる。
+- `EditorInstance.onVisibilityChange(visible)` — 状態が実際に変わったときだけ呼ばれる。隠れた状態でマウントした場合はマウント直後に `false` が渡る。破棄後は呼ばれない。
+
+```ts
+import type { EditorContext, EditorInstance } from '../editors';
+
+export function create(ctx: EditorContext): EditorInstance {
+  const box = document.createElement('div');
+  const tick = (): void => {
+    box.textContent = new Date().toLocaleTimeString();
+  };
+  tick();
+  const id = ctx.timers.setInterval(tick, 1000); // 隠れると停止、復帰時に 1 回だけ更新
+  return {
+    el: box,
+    onVisibilityChange: (visible) => box.classList.toggle('paused', !visible),
+    dispose: () => ctx.timers.clear(id),
+  };
+}
+```
+
 ## 9. リポジトリ構成(案)
 
 ```

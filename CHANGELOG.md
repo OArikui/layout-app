@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+- T08: visibility hooks for editors — `EditorContext.timers` (interval/timeout/rAF paused while
+  hidden, catch-up option, auto-clear on dispose), `ctx.isVisible()` and
+  `EditorInstance.onVisibilityChange` (transitions only, initial hidden state after mount, never
+  after dispose). Pure visibility computation and a pure, injectable timer scheduler; built-in clock
+  uses `ctx.timers`. Resize drags now update existing elements via one rAF per frame and commit to
+  the store only on pointerup. Added unit/jsdom tests and a CI-only perf E2E (idle CPU median < 1%,
+  hidden clock does not tick).
 - T06: extra windows (`win-<lowercase alnum>`) with shared secure webPreferences and a 30 px
   cascade; restore from `layout.win-*` files on startup; closing an extra window discards its
   layout, closing main saves all windows then quits (1.5 s acknowledgement timeout). Added IPC

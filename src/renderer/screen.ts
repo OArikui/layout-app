@@ -2,6 +2,10 @@
 import { getCommand, registerCommand } from './commands';
 import { createMissingEditor, getEditor, listEditors } from './editors';
 import type { EditorInstance } from './editors';
+import { createTimerScheduler } from './timers';
+import type { TimerDeps, TimerScheduler } from './timers';
+import { computeVisibleAreas } from './visibility';
+import type { AreaSize } from './visibility';
 import type { HostAPI } from '../shared/host';
 import { t, getLang } from './i18n';
 import type { Key } from './i18n';
@@ -23,7 +27,7 @@ import {
   swapAreas,
 } from './layout/ops';
 import type { Store } from './layout/store';
-import type { AppState, Dir, HeaderMode, Rect, Side } from './layout/types';
+import type { AppState, Dir, HeaderMode, LNode, Rect, Side } from './layout/types';
 
 const MIN_PX = 90; // エリアの最小サイズ
 const GAP = 4; // エリア間の隙間
@@ -41,6 +45,10 @@ interface AreaView {
   body: HTMLElement;
   editorId: string | null;
   inst: EditorInstance | null;
+  /** Scheduler for the mounted editor; disposed together with it. */
+  timers: TimerScheduler | null;
+  /** Last visibility actually delivered to onVisibilityChange (de-duplication). */
+  notifiedVisible: boolean;
 }
 
 type ModalKind = 'split' | 'join' | 'swap';
@@ -81,6 +89,8 @@ export class Screen {
   private status: HTMLElement;
   private appHost: HostAPI;
   private keymap: Keymap;
+  private visibilityUpdating = false;
+  private visibilityPending = false;
 
   constructor(host: HTMLElement, store: Store, status: HTMLElement, appHost: HostAPI, keymap: Keymap) {
     this.host = host;
@@ -107,6 +117,8 @@ export class Screen {
     window.addEventListener('pointerdown', (e) => {
       if (this.menuEl && e.target instanceof Node && !this.menuEl.contains(e.target)) this.closeMenu();
     });
+    // A minimized window reports visibilityState 'hidden' as well; pause its editors.
+    document.addEventListener('visibilitychange', () => this.updateVisibility());
     this.registerCommands();
     this.render();
   }
@@ -221,7 +233,7 @@ export class Screen {
 
     for (const [id, v] of this.views) {
       if (!ids.has(id)) {
-        v.inst?.dispose?.();
+        this.disposeEditor(v);
         v.el.remove();
         this.views.delete(id);
         if (this.hoveredId === id) this.hoveredId = null;
@@ -238,9 +250,22 @@ export class Screen {
         v = this.createView(a.id);
         this.views.set(a.id, v);
       }
-      if (v.editorId !== a.editor) this.mountEditor(v, a.editor, a.state);
+      if (v.editorId !== a.editor) {
+        const initial = this.currentVisibility().get(a.id) ?? false;
+        this.mountEditor(v, a.editor, a.state, initial);
+      }
     }
     this.layout();
+  }
+
+  /** Dispose the editor and every timer it created; keep the area element itself. */
+  private disposeEditor(v: AreaView): void {
+    const inst = v.inst;
+    const timers = v.timers;
+    v.inst = null; // never notify after dispose, even if a callback triggers a render
+    v.timers = null;
+    inst?.dispose?.();
+    timers?.dispose();
   }
 
   private createView(id: string): AreaView {
@@ -268,7 +293,17 @@ export class Screen {
       el.append(corner);
     }
 
-    const view: AreaView = { id, el, select, reveal, body, editorId: null, inst: null };
+    const view: AreaView = {
+      id,
+      el,
+      select,
+      reveal,
+      body,
+      editorId: null,
+      inst: null,
+      timers: null,
+      notifiedVisible: true,
+    };
     select.addEventListener('change', () => {
       this.store.commit(setEditor(this.store.root, id, select.value));
     });
@@ -313,13 +348,34 @@ export class Screen {
     if (editorId) v.select.value = editorId;
   }
 
-  private mountEditor(v: AreaView, editorId: string, state: unknown): void {
-    v.inst?.dispose?.();
+  /** Browser timer functions, injected into the pure scheduler (no DOM import there). */
+  private timerDeps(): TimerDeps {
+    const win = window;
+    return {
+      now: () => Date.now(),
+      setTimeout: (fn, ms) => win.setTimeout(fn, ms),
+      clearTimeout: (handle) => win.clearTimeout(handle as number),
+      requestAnimationFrame: (fn) => win.requestAnimationFrame(fn),
+      cancelAnimationFrame: (handle) => win.cancelAnimationFrame(handle as number),
+    };
+  }
+
+  private mountEditor(v: AreaView, editorId: string, state: unknown, initialVisible: boolean): void {
+    this.disposeEditor(v);
     v.body.textContent = '';
+    const timers = createTimerScheduler(this.timerDeps(), initialVisible);
+    v.timers = timers;
     const def = getEditor(editorId);
     let inst: EditorInstance;
     try {
-      inst = def ? def.create({ areaId: v.id, state }) : createMissingEditor(editorId);
+      inst = def
+        ? def.create({
+            areaId: v.id,
+            state,
+            timers,
+            isVisible: () => timers.isVisible(),
+          })
+        : createMissingEditor(editorId);
     } catch (err) {
       // 1つのエディタの失敗でアプリ全体を落とさない
       inst = createMissingEditor(editorId);
@@ -327,6 +383,7 @@ export class Screen {
     }
     v.inst = inst;
     v.editorId = editorId;
+    v.notifiedVisible = initialVisible;
     v.body.append(inst.el);
     if (def?.theme === 'custom' && def.themeOverrides) {
       // The scoped selector in theme.css recomputes --c-* from the local --p-* values.
@@ -336,13 +393,68 @@ export class Screen {
       }
     }
     this.fillSelect(v, editorId);
+    // Mounted while hidden: the initial state is a transition the editor must see.
+    if (!initialVisible) this.notifyVisibility(v, false);
   }
 
-  /** 木の矩形 → ピクセル配置 */
-  layout(): void {
+  private notifyVisibility(v: AreaView, visible: boolean): void {
+    const inst = v.inst;
+    if (!inst) return;
+    try {
+      inst.onVisibilityChange?.(visible);
+    } catch (err) {
+      console.warn('onVisibilityChange failed', err);
+    }
+  }
+
+  /** Pure visibility computation for the current store, views, maximize and window state. */
+  private currentVisibility(): ReadonlyMap<string, boolean> {
+    const { w, h } = this.size();
+    const rects = computeRects(this.store.root).areas;
+    const sizes = new Map<string, AreaSize>();
+    for (const [id, r] of rects) sizes.set(id, { w: r.w * w, h: r.h * h });
+    return computeVisibleAreas({
+      workspaceAreaIds: [...rects.keys()],
+      mountedAreaIds: [...this.views.keys()],
+      maximizedId: this.maximizedId,
+      sizes,
+      windowVisible: document.visibilityState === 'visible',
+    });
+  }
+
+  /** Called after render/layout/maximize/workspace switch/resize/window visibilitychange. */
+  private updateVisibility(): void {
+    if (this.visibilityUpdating) {
+      this.visibilityPending = true;
+      return;
+    }
+    this.visibilityUpdating = true;
+    let passes = 0;
+    try {
+      do {
+        this.visibilityPending = false;
+        const visibility = this.currentVisibility();
+        for (const v of this.views.values()) {
+          const next = visibility.get(v.id) ?? false;
+          v.timers?.setVisible(next);
+          if (v.inst && v.notifiedVisible !== next) {
+            v.notifiedVisible = next;
+            this.notifyVisibility(v, next);
+          }
+        }
+        passes += 1;
+      } while (this.visibilityPending && passes < 4);
+    } finally {
+      this.visibilityUpdating = false;
+    }
+  }
+
+  /** 木の矩形 → ピクセル配置。ドラッグ中は store を触らず previewRoot だけを使う */
+  layout(rootOverride?: LNode): void {
+    const root = rootOverride ?? this.store.root;
     const { w: W, h: H } = this.size();
-    const { areas, splits } = computeRects(this.store.root);
-    const nodes = new Map(listAreas(this.store.root).map((a) => [a.id, a]));
+    const { areas, splits } = computeRects(root);
+    const nodes = new Map(listAreas(root).map((a) => [a.id, a]));
     const max = this.maximizedId;
 
     for (const [id, v] of this.views) {
@@ -377,7 +489,6 @@ export class Screen {
         this.edges.delete(id);
       }
     }
-    const root = this.store.root;
     for (const [id, r] of splits) {
       const node = findSplit(root, id);
       if (!node) continue;
@@ -401,6 +512,7 @@ export class Screen {
       }
     }
     this.host.classList.toggle('has-max', !!max);
+    this.updateVisibility();
   }
 
   private updateStatus(): void {
@@ -473,11 +585,25 @@ export class Screen {
     const node = findSplit(startRoot, splitId);
     const rect = computeRects(startRoot).splits.get(splitId);
     if (!node || !rect) return;
-    const before = this.store.snapshot();
     const startRatio = node.ratio;
+    let previewRoot: LNode = startRoot;
     let changed = false;
+    let cancelled = false;
+    let rafId = 0;
+    let rafPending = false;
 
-    const end = this.beginOp(() => this.store.setRootLive(startRoot), node.dir === 'row' ? 'cur-col' : 'cur-row');
+    const cancelRaf = (): void => {
+      if (rafPending) window.cancelAnimationFrame(rafId);
+      rafPending = false;
+    };
+    const end = this.beginOp(
+      () => {
+        cancelled = true;
+        cancelRaf();
+        this.layout(startRoot); // cancel never writes to the store
+      },
+      node.dir === 'row' ? 'cur-col' : 'cur-row',
+    );
 
     const move = (e: PointerEvent): void => {
       const { w: W, h: H } = this.size();
@@ -489,14 +615,23 @@ export class Screen {
       }
       ratio = clampRatio(startRoot, splitId, ratio, { w: W, h: H }, MIN_PX);
       if (Math.abs(ratio - startRatio) > 1e-9) changed = true;
-      this.store.setRootLive(resizeSplit(startRoot, splitId, ratio));
+      previewRoot = resizeSplit(startRoot, splitId, ratio);
+      // Coalesce moves to one layout/onResize pass per frame; no store write until pointerup.
+      if (rafPending) return;
+      rafPending = true;
+      rafId = window.requestAnimationFrame(() => {
+        rafPending = false;
+        if (cancelled) return;
+        this.layout(previewRoot);
+      });
     };
     const up = (): void => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       this.cancelOp = null;
+      cancelRaf();
       end();
-      if (changed) this.store.pushUndo(before);
+      if (changed) this.store.commit(previewRoot);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
