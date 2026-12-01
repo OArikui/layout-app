@@ -102,6 +102,7 @@ export function createDropdown(options: DropdownOptions): Dropdown {
       const el = document.createElement('div');
       el.className = 'ui-dropdown-option';
       el.id = `${listId}-opt-${i}`;
+      el.dataset.value = item.value;
       el.setAttribute('role', 'option');
       el.setAttribute('aria-selected', String(item.value === value));
       if (item.disabled) el.setAttribute('aria-disabled', 'true');

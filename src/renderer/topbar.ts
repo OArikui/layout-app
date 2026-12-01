@@ -4,12 +4,18 @@ import type { HostAPI } from '../shared/host';
 import { getLang, onLangChange, setLang, t } from './i18n';
 import type { Store } from './layout/store';
 import type { Lang } from './layout/types';
+import { createButton } from './ui/button';
+import type { ButtonWidget } from './ui/button';
+import { createDropdown } from './ui/dropdown';
 
 export function mountTopbar(host: HTMLElement, store: Store, appHost: HostAPI, onLang: () => void): void {
   let resetArmed = false;
   let resetTimer: number | undefined;
+  let widgets: Array<{ destroy: () => void }> = [];
 
   const draw = (): void => {
+    for (const w of widgets) w.destroy();
+    widgets = [];
     host.textContent = '';
     const title = document.createElement('span');
     title.className = 'app-title';
@@ -53,18 +59,15 @@ export function mountTopbar(host: HTMLElement, store: Store, appHost: HostAPI, o
     spacer.className = 'spacer';
     host.append(spacer);
 
-    const mk = (label: string, enabled: boolean, run: () => void): HTMLButtonElement => {
-      const b = document.createElement('button');
-      b.className = 'btn';
-      b.textContent = label;
-      b.disabled = !enabled;
-      b.addEventListener('click', run);
+    const mk = (label: string, enabled: boolean, run: () => void): ButtonWidget => {
+      const b = createButton({ label, className: 'btn', disabled: !enabled, onClick: run });
+      widgets.push(b);
       return b;
     };
-    host.append(mk(t('btn.layout'), true, () => void showLayoutDialog(appHost, store)));
+    host.append(mk(t('btn.layout'), true, () => void showLayoutDialog(appHost, store)).el);
     host.append(
-      mk(`↶ ${t('btn.undo')}`, store.canUndo, () => store.undo()),
-      mk(`↷ ${t('btn.redo')}`, store.canRedo, () => store.redo()),
+      mk(`↶ ${t('btn.undo')}`, store.canUndo, () => store.undo()).el,
+      mk(`↷ ${t('btn.redo')}`, store.canRedo, () => store.redo()).el,
     );
 
     const reset = mk(resetArmed ? t('btn.resetConfirm') : t('btn.reset'), true, () => {
@@ -81,26 +84,25 @@ export function mountTopbar(host: HTMLElement, store: Store, appHost: HostAPI, o
         store.reset();
       }
     });
-    host.append(reset);
+    host.append(reset.el);
 
-    const sel = document.createElement('select');
-    sel.className = 'lang-select';
-    for (const [v, label] of [
-      ['ja', '日本語'],
-      ['en', 'English'],
-    ] as const) {
-      const o = document.createElement('option');
-      o.value = v;
-      o.textContent = label;
-      sel.append(o);
-    }
-    sel.value = getLang();
-    sel.addEventListener('change', () => {
-      const lang = sel.value as Lang;
-      setLang(lang);
-      store.setLang(lang);
+    const langSelect = createDropdown({
+      options: [
+        { value: 'ja', label: t('lang.ja') },
+        { value: 'en', label: t('lang.en') },
+      ],
+      value: getLang(),
+      ariaLabel: t('ui.languageSelect'),
+      className: 'lang-select',
+      onChange: (value) => {
+        if (value !== 'ja' && value !== 'en') return;
+        const lang: Lang = value;
+        setLang(lang);
+        store.setLang(lang);
+      },
     });
-    host.append(sel);
+    widgets.push(langSelect);
+    host.append(langSelect.el);
   };
 
   store.subscribe(draw);
