@@ -38,7 +38,7 @@ describe('screen smoke (jsdom)', () => {
     const { Screen } = await import('../../src/renderer/screen');
     const { mountTopbar } = await import('../../src/renderer/topbar');
     const { listAreas, computeRects } = await import('../../src/renderer/layout/geometry');
-    const { setLang } = await import('../../src/renderer/i18n');
+    const { setLang, t } = await import('../../src/renderer/i18n');
     const { savePreset, loadPreset, listPresets } = await import('../../src/renderer/presets');
 
     registerBuiltinEditors();
@@ -50,6 +50,9 @@ describe('screen smoke (jsdom)', () => {
     const status = document.getElementById('statusbar') as HTMLElement;
     const screen = new Screen(screenEl, store, status, host, keymap);
     mountTopbar(document.getElementById('topbar') as HTMLElement, store, host, () => screen.refreshLabels());
+    // T07b: no native select may survive Screen/topbar mount.
+    expect(document.querySelector('select')).toBeNull();
+    expect(document.querySelector('option')).toBeNull();
     registerCommand({ id: 'app.undo', run: () => store.undo() });
     registerCommand({ id: 'app.redo', run: () => store.redo() });
 
@@ -206,5 +209,42 @@ describe('screen smoke (jsdom)', () => {
     const ok = await loadPreset(host, store, 'my_layout');
     expect(ok).toBe(true);
     expect(store.state.workspaces.length).toBe(2);
+
+    // 11. keyboard-only editor change through the own Dropdown
+    const area0Id = areas()![0]!.id;
+    const trigger = els()![0]!.querySelector('.editor-select') as HTMLElement;
+    const beforeEditor = areas()![0]!.editor;
+    trigger.focus();
+    trigger.dispatchEvent(key('ArrowDown', 'ArrowDown'));
+    const editorOptions = [...document.querySelectorAll('.ui-dropdown-option')] as HTMLElement[];
+    expect(editorOptions.length).toBeGreaterThan(1);
+    const lastOption = editorOptions[editorOptions.length - 1] as HTMLElement;
+    window.dispatchEvent(key('End', 'End'));
+    window.dispatchEvent(key('Enter', 'Enter'));
+    expect(areas().find((a) => a.id === area0Id)?.editor).toBe(lastOption.dataset.value);
+    expect(lastOption.dataset.value).not.toBe(beforeEditor);
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+
+    // 12. Shift+F10 / ContextMenu open the area menu and a keyboard item runs
+    hover(0);
+    press('F10', 'F10', { shiftKey: true });
+    const menu = document.querySelector('.ui-menu') as HTMLElement | null;
+    expect(menu).not.toBeNull();
+    const keyItems = menu ? ([...menu.querySelectorAll('[role="menuitem"]')] as HTMLElement[]) : [];
+    const maxIdx = keyItems.findIndex((x) => (x.textContent ?? '').includes(t('menu.maximize')));
+    expect(maxIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < maxIdx; i += 1) window.dispatchEvent(key('ArrowDown', 'ArrowDown'));
+    window.dispatchEvent(key('Enter', 'Enter'));
+    expect(els()![0]!.classList.contains('maximized')).toBe(true);
+    expect(document.querySelector('.ui-menu')).toBeNull();
+    hover(0);
+    press('Space', ' ', { ctrlKey: true }); // restore from maximize
+    expect(els()![0]!.classList.contains('maximized')).toBe(false);
+
+    hover(0);
+    press('ContextMenu', 'ContextMenu');
+    expect(document.querySelector('.ui-menu')).not.toBeNull();
+    window.dispatchEvent(key('Escape', 'Escape'));
+    expect(document.querySelector('.ui-menu')).toBeNull();
   });
 });
