@@ -1,18 +1,35 @@
 appId: dev.layoutapp.layout-app
-productName: Layout App
+productName: layout-app
+artifactName: layout-app-${version}-portable.${ext}
+
 directories:
   output: release
   buildResources: build
+
+# Package only the electron-vite output. Bundled fonts/assets live under out/renderer/assets,
+# and there are no runtime node_modules dependencies. Tests, docs, sources and source maps stay out.
 files:
-  - out/**
+  - out/**/*
   - package.json
+  - '!**/*.map'
+  - '!**/*.ts'
+  - '!**/*.tsx'
+
 asar: true
+
 win:
   target:
     - target: portable
       arch:
         - x64
-linux:
-  target:
-    - AppImage
-  category: Utility
+  icon: build/icon.ico
+  # Unsigned on purpose: no certificate is configured. Windows SmartScreen may warn on first run.
+  # `signAndEditExecutable` is left at its default so the icon/version resources are still written.
+
+# Linux is planned for a later task. Keep the block disabled so CI never builds it yet.
+# linux:
+#   target:
+#     - AppImage
+#   icon: build/icon.png
+#   category: Utility
+#   artifactName: layout-app-${version}.${ext}
