@@ -49,9 +49,10 @@ The `package` job in `.github/workflows/ci.yml`:
 - runs on `workflow_dispatch` and on `v*` tag pushes;
 - needs the `check` and `e2e` jobs to pass;
 - runs `npm ci`, `npm run build`, `npm run dist:win`;
-- launches the portable exe with Playwright (`tests/e2e/packaged.spec.ts`) and a temporary
-  `LAYOUTAPP_DATA` directory;
-- uploads the exe as the `layout-app-portable` artifact (14 days);
+- launches the unpacked payload (`release/win-unpacked/layout-app.exe`) with Playwright
+  (`tests/e2e/packaged.spec.ts`) and a temporary `LAYOUTAPP_DATA` directory. Playwright attaches to
+  the Electron process, so it uses the unpacked build rather than the portable launcher wrapper;
+- uploads the portable exe as the `layout-app-portable` artifact (14 days);
 - uploads the Playwright report if the packaged smoke test fails;
 - on tag pushes, attaches the exe to a **draft** GitHub Release.
 

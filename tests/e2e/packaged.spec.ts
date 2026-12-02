@@ -5,7 +5,8 @@ import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
 // Smoke test for a packaged build. Normal E2E runs leave PACKAGED_EXE unset and skip this file.
-// CI sets it to release/layout-app-<version>-portable.exe after `npm run dist:win`.
+// CI sets it to release/win-unpacked/layout-app.exe (the unpacked payload of the portable build),
+// because Playwright must attach to the Electron process rather than the portable launcher wrapper.
 const packagedExe = process.env.PACKAGED_EXE;
 
 test.skip(!packagedExe, 'set PACKAGED_EXE to a packaged layout-app executable');

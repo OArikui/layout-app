@@ -81,30 +81,35 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run dist:win
-      - name: Locate portable exe
+      - name: Locate packaged exes
         id: portable
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Path release -Filter 'layout-app-*-portable.exe' -File | Select-Object -First 1
-          if (-not $exe) { throw 'portable exe not found under release/' }
-          "path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          $portable = Get-ChildItem -Path release -Filter 'layout-app-*-portable.exe' -File | Select-Object -First 1
+          if (-not $portable) { throw 'portable exe not found under release/' }
+          $unpacked = Join-Path $PWD 'release/win-unpacked/layout-app.exe'
+          if (-not (Test-Path $unpacked)) { throw 'release/win-unpacked/layout-app.exe not found' }
+          "portable=$($portable.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "unpacked=$unpacked" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
       - name: Report portable size
         shell: pwsh
         env:
-          PORTABLE_EXE: ${{ steps.portable.outputs.path }}
+          PORTABLE_EXE: ${{ steps.portable.outputs.portable }}
         run: |
           $exe = Get-Item $env:PORTABLE_EXE
           $mb = [math]::Round($exe.Length / 1MB, 1)
           Write-Host "portable exe: $($exe.Name) ($mb MB)"
       - name: Packaged smoke test
         env:
-          PACKAGED_EXE: ${{ steps.portable.outputs.path }}
+          # Playwright attaches to the Electron process; launch the unpacked payload of the
+          # portable build (the portable exe is a launcher wrapper).
+          PACKAGED_EXE: ${{ steps.portable.outputs.unpacked }}
         run: npx playwright test tests/e2e/packaged.spec.ts
       - name: Upload portable exe
         uses: actions/upload-artifact@v4
         with:
           name: layout-app-portable
-          path: ${{ steps.portable.outputs.path }}
+          path: ${{ steps.portable.outputs.portable }}
           retention-days: 14
           if-no-files-found: error
       - name: Upload packaged E2E report
@@ -122,5 +127,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: ${{ steps.portable.outputs.path }}
+          files: ${{ steps.portable.outputs.portable }}
           generate_release_notes: true
