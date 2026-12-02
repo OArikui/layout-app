@@ -57,3 +57,15 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   still replace only a few lightweight overlay preview nodes per move (never area/editor nodes) and
   confirm on pointerdown by design. Assumption: the overlay nodes are cheap enough for 60 fps; no
   area/editor DOM is rebuilt during any drag.
+- 2026-12-02 (opencode, T10): code signing is undecided. The Windows portable exe is built unsigned,
+  so SmartScreen may warn on first run. A certificate/secret and CI signing step are needed before a
+  public release; not added in T10.
+- 2026-12-02 (opencode, T10): auto-update is not implemented. The portable target has no installer
+  feed; adding auto-update later needs signing, a release feed and an update strategy (portable exe
+  replacement vs. installer).
+- 2026-12-02 (opencode, T10): the Linux `AppImage` block in `electron-builder.yml` is intentionally
+  disabled. Enabling it needs a Linux CI packaging job, a Linux packaged smoke test and an
+  AppImage-specific artifact name. The current data-dir priority already works on Linux.
+- 2026-12-02 (opencode, T10): bundled `NotoSansJP` is still TTF (about 11 MB total). Converting the
+  bundled fonts to WOFF2 is a known size reduction follow-up and is not done in T10.
+

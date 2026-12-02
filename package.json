@@ -22,7 +22,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
-    "dist": "npm run build && electron-builder"
+    "pack": "npm run build && electron-builder --dir",
+    "dist:win": "npm run build && electron-builder --win portable --x64 --publish never",
+    "dist": "npm run dist:win"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
