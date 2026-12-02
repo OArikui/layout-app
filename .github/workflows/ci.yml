@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.detect.outputs.present == 'true'
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - if: steps.detect.outputs.present == 'true'
         run: npm ci
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.detect.outputs.present == 'true'
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - if: steps.detect.outputs.present == 'true'
         run: npm ci
@@ -65,33 +65,62 @@ jobs:
             test-results
 
   package:
-    # Heavy: packaging runs only on tags or manual runs
+    # Heavy: Windows portable exe only, on version tags or manual runs.
+    # On tags the whole check + e2e pipeline must be green first.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    needs: [check, e2e]
+    runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Detect dist script
-        id: detect
-        shell: bash
-        run: |
-          if [ -f package.json ] && grep -q '"dist"' package.json; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v4
-        if: steps.detect.outputs.present == 'true'
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
-      - if: steps.detect.outputs.present == 'true'
-        run: npm ci
-      - if: steps.detect.outputs.present == 'true'
-        run: npm run dist
-      - if: steps.detect.outputs.present == 'true'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run dist:win
+      - name: Locate portable exe
+        id: portable
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path release -Filter 'layout-app-*-portable.exe' -File | Select-Object -First 1
+          if (-not $exe) { throw 'portable exe not found under release/' }
+          "path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Report portable size
+        shell: pwsh
+        env:
+          PORTABLE_EXE: ${{ steps.portable.outputs.path }}
+        run: |
+          $exe = Get-Item $env:PORTABLE_EXE
+          $mb = [math]::Round($exe.Length / 1MB, 1)
+          Write-Host "portable exe: $($exe.Name) ($mb MB)"
+      - name: Packaged smoke test
+        env:
+          PACKAGED_EXE: ${{ steps.portable.outputs.path }}
+        run: npx playwright test tests/e2e/packaged.spec.ts
+      - name: Upload portable exe
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.os }}
-          path: release/*
+          name: layout-app-portable
+          path: ${{ steps.portable.outputs.path }}
+          retention-days: 14
           if-no-files-found: error
+      - name: Upload packaged E2E report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-e2e-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Attach portable exe to draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: ${{ steps.portable.outputs.path }}
+          generate_release_notes: true
