@@ -17,6 +17,7 @@ A Blender-style desktop app: the screen is a freely splittable/joinable layout, 
 | [docs/tasks/v0.1.0-tasks.md](docs/tasks/v0.1.0-tasks.md) | Ordered implementation tasks |
 | [docs/design-module-runtime.md](docs/design-module-runtime.md) | Future: tray, local server, notifications, load control |
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Behavior spec for area operations |
+| [docs/packaging.md](docs/packaging.md) | Portable Windows build, CI packaging and release steps |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents (opencode) |
 
 ## Development
@@ -26,10 +27,11 @@ npm install
 npm run dev
 npm run typecheck && npm run lint && npm run test
 npm run test:e2e   # builds first, then runs Playwright against Electron
-npm run dist
+npm run pack       # unpacked build for a quick local check
+npm run dist:win   # portable exe (heavy; CI builds it on tags/manual runs)
 ```
 Data (layouts, presets, `keymap.json`) is stored in `LAYOUTAPP_DATA`, or next to the portable exe in `data/`,
-or in the OS user-data folder.
+or in the OS user-data folder. See [docs/packaging.md](docs/packaging.md) for release details.
 
 ## Key bindings (defaults)
 Ctrl+Space maximize · Ctrl+Alt+Space area fullscreen · F11 window fullscreen · Shift+F1..F4 switch editor ·

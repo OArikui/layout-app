@@ -1,6 +1,12 @@
 # Changelog
 
 ## [Unreleased]
+- T10: Windows packaging. `electron-builder.yml` produces a single unsigned portable exe
+  (`layout-app-<version>-portable.exe`) with a placeholder icon, asar packaging and a disabled Linux
+  AppImage block. Added `npm run pack` / `npm run dist:win`, a Windows `package` CI job on
+  `workflow_dispatch` and `v*` tags, artifact upload (14 days), draft release attachment and a
+  packaged Playwright smoke test. Documented data locations, release steps and unsigned-exe behavior
+  in `docs/packaging.md`.
 - T07b: own widgets in `src/renderer/ui/` (Button, Dropdown, Menu, TextField, Toggle) with
   theme-token styling in `ui.css`, full keyboard support and ARIA. Replaced the area editor/language
   `<select>`s with Dropdown, the ad-hoc context menu with Menu, and the dialog's input/buttons with
