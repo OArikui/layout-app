@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+- T07b: own widgets in `src/renderer/ui/` (Button, Dropdown, Menu, TextField, Toggle) with
+  theme-token styling in `ui.css`, full keyboard support and ARIA. Replaced the area editor/language
+  `<select>`s with Dropdown, the ad-hoc context menu with Menu, and the dialog's input/buttons with
+  TextField/Button (focus trap, Esc, Enter, focus restore). Added `screen.contextMenu` (Shift+F10 /
+  ContextMenu) to the keymap, i18n keys in ja/en, widget + jsdom tests and a keyboard-only E2E spec.
+  Focus restore for dialogs/menus now falls back to the owning area (tabindex -1) and then `#screen`
+  when the remembered element was removed or hidden; the E2E uses one stable area/trigger locator.
 - T08: visibility hooks for editors — `EditorContext.timers` (interval/timeout/rAF paused while
   hidden, catch-up option, auto-clear on dispose), `ctx.isVisible()` and
   `EditorInstance.onVisibilityChange` (transitions only, initial hidden state after mount, never

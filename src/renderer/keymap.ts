@@ -107,6 +107,8 @@ const GLOBAL_DEFAULTS: Binding[] = [
   { key: 'ctrl+pageup', command: 'app.workspacePrev' },
   { key: 'ctrl+pagedown', command: 'app.workspaceNext' },
   { key: 'ctrl+shift+a', command: 'screen.areaMenu' },
+  { key: 'shift+f10', command: 'screen.contextMenu' },
+  { key: 'contextmenu', command: 'screen.contextMenu' },
   { key: 'ctrl+alt+h', command: 'screen.headerToggle' },
   { key: 'ctrl+alt+j', command: 'screen.headerFlip' },
   { key: 'ctrl+alt+n', command: 'screen.areaToWindow' },

@@ -152,6 +152,10 @@ export function create(ctx: EditorContext): EditorInstance {
 }
 ```
 
+T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu / TextField / Toggle)を追加した。
+すべてテーマトークンと `:focus-visible` を使い、ポップアップは単一のオーバーレイに置く。
+`Toggle`(`role=switch`)はまだ呼び出し元がないが、v0.2 のスキーマ駆動エディタ設定で Boolean 項目に使える。
+
 ## 9. リポジトリ構成(案)
 
 ```

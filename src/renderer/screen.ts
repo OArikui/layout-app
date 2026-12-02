@@ -28,6 +28,11 @@ import {
 } from './layout/ops';
 import type { Store } from './layout/store';
 import type { AppState, Dir, HeaderMode, LNode, Rect, Side } from './layout/types';
+import { createButton } from './ui/button';
+import { createDropdown } from './ui/dropdown';
+import type { Dropdown, DropdownOption } from './ui/dropdown';
+import { openMenu } from './ui/menu';
+import type { MenuEntry } from './ui/menu';
 
 const MIN_PX = 90; // エリアの最小サイズ
 const GAP = 4; // エリア間の隙間
@@ -40,8 +45,8 @@ const SNAP_PX = 6;
 interface AreaView {
   id: string;
   el: HTMLElement;
-  select: HTMLSelectElement;
-  reveal: HTMLButtonElement;
+  editorSelect: Dropdown;
+  reveal: HTMLElement;
   body: HTMLElement;
   editorId: string | null;
   inst: EditorInstance | null;
@@ -49,6 +54,8 @@ interface AreaView {
   timers: TimerScheduler | null;
   /** Last visibility actually delivered to onVisibilityChange (de-duplication). */
   notifiedVisible: boolean;
+  /** Own widgets whose listeners must be released when the area disappears. */
+  widgets: Array<{ destroy: () => void }>;
 }
 
 type ModalKind = 'split' | 'join' | 'swap';
@@ -79,7 +86,6 @@ export class Screen {
   private maximizedId: string | null = null;
   private fullscreen = false;
   private cancelOp: (() => void) | null = null;
-  private menuEl: HTMLElement | null = null;
   private backBtn: HTMLButtonElement;
   private toastEl: HTMLElement;
   private toastTimer: number | undefined;
@@ -99,6 +105,7 @@ export class Screen {
     this.appHost = appHost;
     this.keymap = keymap;
     host.classList.add('screen');
+    host.tabIndex = -1; // focus fallback when an overlay's remembered element disappears
     this.overlay = div('overlay');
     this.backBtn = document.createElement('button');
     this.backBtn.className = 'back-btn';
@@ -113,9 +120,6 @@ export class Screen {
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('pointermove', (e) => {
       this.lastPointer = { x: e.clientX, y: e.clientY };
-    });
-    window.addEventListener('pointerdown', (e) => {
-      if (this.menuEl && e.target instanceof Node && !this.menuEl.contains(e.target)) this.closeMenu();
     });
     // A minimized window reports visibilityState 'hidden' as well; pause its editors.
     document.addEventListener('visibilitychange', () => this.updateVisibility());
@@ -148,6 +152,20 @@ export class Screen {
       needsArea: true,
       run: (c) => {
         if (c.areaId) this.showAreaMenu(c.areaId, this.lastPointer.x, this.lastPointer.y);
+      },
+    });
+    registerCommand({
+      // Shift+F10 / ContextMenu: hovered area, else keyboard-focused area, else the first one.
+      // `whileTyping` keeps it available from the layout dialog's text field.
+      id: 'screen.contextMenu',
+      whileTyping: true,
+      run: () => {
+        const id = this.hoveredId ?? this.focusedAreaId() ?? listAreas(this.store.root)[0]?.id ?? null;
+        if (!id) return;
+        const view = this.views.get(id);
+        const anchor = view?.el.querySelector('.area-header, .header-reveal') ?? view?.el;
+        const r = anchor?.getBoundingClientRect();
+        this.showAreaMenu(id, r?.left ?? this.lastPointer.x, r?.top ?? this.lastPointer.y);
       },
     });
     registerCommand({
@@ -234,6 +252,7 @@ export class Screen {
     for (const [id, v] of this.views) {
       if (!ids.has(id)) {
         this.disposeEditor(v);
+        for (const w of v.widgets) w.destroy();
         v.el.remove();
         this.views.delete(id);
         if (this.hoveredId === id) this.hoveredId = null;
@@ -271,21 +290,34 @@ export class Screen {
   private createView(id: string): AreaView {
     const el = div('area');
     el.dataset.areaId = id;
+    el.tabIndex = -1; // programmatic focus fallback (dialog/menu close)
     const header = div('area-header');
-    const select = document.createElement('select');
-    select.className = 'editor-select';
+    const editorSelect = createDropdown({
+      options: [],
+      ariaLabel: t('ui.editorSelect'),
+      className: 'editor-select',
+    });
+    editorSelect.el.dataset.areaId = id; // convenient target for keyboard-driven E2E
+    editorSelect.onChange((value) => this.store.commit(setEditor(this.store.root, id, value)));
     const spacer = div('spacer');
-    const maxBtn = document.createElement('button');
-    maxBtn.className = 'icon-btn';
-    maxBtn.textContent = '⤢';
-    maxBtn.title = t('btn.maximize');
-    const reveal = document.createElement('button');
-    reveal.className = 'header-reveal';
-    reveal.textContent = '▾';
-    reveal.title = t('menu.headerShow');
+    const maxBtn = createButton({
+      label: '⤢',
+      variant: 'icon',
+      className: 'icon-btn',
+      ariaLabel: t('btn.maximize'),
+      title: t('btn.maximize'),
+      onClick: () => this.toggleMaximize(id),
+    });
+    const reveal = createButton({
+      label: '▾',
+      className: 'header-reveal',
+      ariaLabel: t('menu.headerShow'),
+      title: t('menu.headerShow'),
+      onClick: () => this.store.commit(setHeader(this.store.root, id, 'top')),
+    });
     const body = div('area-body');
-    header.append(select, spacer, maxBtn);
-    el.append(header, body, reveal);
+    header.append(editorSelect.el, spacer, maxBtn.el);
+    el.append(header, body, reveal.el);
 
     for (const c of ['tl', 'tr', 'bl', 'br'] as const) {
       const corner = div(`corner ${c}`);
@@ -296,24 +328,20 @@ export class Screen {
     const view: AreaView = {
       id,
       el,
-      select,
-      reveal,
+      editorSelect,
+      reveal: reveal.el,
       body,
       editorId: null,
       inst: null,
       timers: null,
       notifiedVisible: true,
+      widgets: [editorSelect, maxBtn, reveal],
     };
-    select.addEventListener('change', () => {
-      this.store.commit(setEditor(this.store.root, id, select.value));
-    });
-    maxBtn.addEventListener('click', () => this.toggleMaximize(id));
-    reveal.addEventListener('click', () => this.store.commit(setHeader(this.store.root, id, 'top')));
     header.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       this.showAreaMenu(id, e.clientX, e.clientY);
     });
-    reveal.addEventListener('contextmenu', (e) => {
+    reveal.el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       this.showAreaMenu(id, e.clientX, e.clientY);
     });
@@ -331,21 +359,12 @@ export class Screen {
 
   private fillSelect(v: AreaView, editorId: string | null): void {
     const lang = getLang();
-    v.select.textContent = '';
-    const defs = listEditors();
-    for (const d of defs) {
-      const o = document.createElement('option');
-      o.value = d.id;
-      o.textContent = d.title[lang];
-      v.select.append(o);
+    const options: DropdownOption[] = listEditors().map((d) => ({ value: d.id, label: d.title[lang] }));
+    if (editorId && !options.some((o) => o.value === editorId)) {
+      options.push({ value: editorId, label: `⚠ ${editorId}` });
     }
-    if (editorId && !defs.some((d) => d.id === editorId)) {
-      const o = document.createElement('option');
-      o.value = editorId;
-      o.textContent = `⚠ ${editorId}`;
-      v.select.append(o);
-    }
-    if (editorId) v.select.value = editorId;
+    v.editorSelect.setOptions(options);
+    if (editorId) v.editorSelect.setValue(editorId);
   }
 
   /** Browser timer functions, injected into the pure scheduler (no DOM import there). */
@@ -542,6 +561,14 @@ export class Screen {
     return null;
   }
 
+  /** Area containing the keyboard focus (used by Shift+F10 when nothing is hovered). */
+  private focusedAreaId(): string | null {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return null;
+    const owner = active.closest('[data-area-id]');
+    return owner instanceof HTMLElement ? owner.dataset.areaId ?? null : null;
+  }
+
   private beginOp(cancel: () => void, cursor: string): () => void {
     this.cancelOp?.();
     document.body.classList.add(cursor);
@@ -654,7 +681,7 @@ export class Screen {
     const probe = node.dir === 'row' ? { x: p.x - EDGE * 2, y: p.y } : { x: p.x, y: p.y - EDGE * 2 };
     const areaId = this.areaAt(probe.x, probe.y) ?? this.areaAt(p.x + EDGE * 2, p.y + EDGE * 2);
     if (!areaId) return;
-    this.showMenu(
+    openMenu(
       [
         { label: t('menu.splitRow'), run: () => this.startModal('split', areaId, 'row') },
         { label: t('menu.splitCol'), run: () => this.startModal('split', areaId, 'col') },
@@ -664,6 +691,8 @@ export class Screen {
       ],
       ev.clientX,
       ev.clientY,
+      t('ui.menu'),
+      this.views.get(areaId)?.el,
     );
   }
 
@@ -673,7 +702,6 @@ export class Screen {
     if (!areaId || this.maximizedId) return;
     const root = this.store.root;
     if (!findArea(root, areaId)) return;
-    this.closeMenu();
     this.toast(t(`modal.${kind}` as Key));
     let pending: (() => void) | null = null;
 
@@ -901,45 +929,26 @@ export class Screen {
 
   // ---------------- メニュー ----------------
 
-  private closeMenu(): void {
-    this.menuEl?.remove();
-    this.menuEl = null;
-  }
-
-  private showMenu(items: Array<{ label: string; run: () => void } | null>, x: number, y: number): void {
-    this.closeMenu();
-    const menu = div('menu');
-    for (const it of items) {
-      if (!it) {
-        menu.append(div('menu-sep'));
-        continue;
-      }
-      const b = document.createElement('button');
-      b.textContent = it.label;
-      b.addEventListener('click', () => {
-        this.closeMenu();
-        it.run();
-      });
-      menu.append(b);
-    }
-    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - 230))}px`;
-    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - 30 * items.length - 16))}px`;
-    document.body.append(menu);
-    this.menuEl = menu;
-  }
-
   private showAreaMenu(areaId: string, x: number, y: number): void {
     const root = this.store.root;
     const node = findArea(root, areaId);
     const mode: HeaderMode = node?.header ?? 'top';
-    const items: Array<{ label: string; run: () => void } | null> = [
+    const items: MenuEntry[] = [
       { label: t('menu.splitRow'), run: () => this.startModal('split', areaId, 'row') },
       { label: t('menu.splitCol'), run: () => this.startModal('split', areaId, 'col') },
       { label: t('menu.join'), run: () => this.startModal('join', areaId) },
       { label: t('menu.swap'), run: () => this.startModal('swap', areaId) },
       null,
-      { label: t('menu.maximize'), run: () => this.toggleMaximize(areaId) },
-      { label: t('menu.fullscreen'), run: () => this.toggleFullscreen(areaId) },
+      {
+        label: t('menu.maximize'),
+        shortcutHint: t('shortcut.maximize'),
+        run: () => this.toggleMaximize(areaId),
+      },
+      {
+        label: t('menu.fullscreen'),
+        shortcutHint: t('shortcut.fullscreen'),
+        run: () => this.toggleFullscreen(areaId),
+      },
       null,
       {
         label: mode === 'hidden' ? t('menu.headerShow') : t('menu.headerHide'),
@@ -958,7 +967,7 @@ export class Screen {
       ['up', 'menu.joinUp'],
       ['down', 'menu.joinDown'],
     ];
-    const joins: Array<{ label: string; run: () => void }> = [];
+    const joins: MenuEntry[] = [];
     for (const [side, key] of sides) {
       const nid = neighbor(root, areaId, side);
       if (!nid) continue;
@@ -966,7 +975,7 @@ export class Screen {
       if (joined) joins.push({ label: t(key), run: () => this.store.commit(joined) });
     }
     if (joins.length) items.push(null, ...joins);
-    this.showMenu(items, x, y);
+    openMenu(items, x, y, t('ui.menu'), this.views.get(areaId)?.el);
   }
 
   // ---------------- キー ----------------
@@ -977,10 +986,6 @@ export class Screen {
         this.cancelOp();
         this.toastEl.classList.remove('show');
         e.preventDefault();
-        return;
-      }
-      if (this.menuEl) {
-        this.closeMenu();
         return;
       }
       if (this.fullscreen) {
@@ -995,7 +1000,7 @@ export class Screen {
     if (!combo) return;
     const target = e.target;
     const typing =
-      target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
     // 文字入力中は、Ctrl/Alt/Meta 付きか F キーだけをショートカットとして扱う
     if (typing && !e.ctrlKey && !e.altKey && !e.metaKey && !/^f\d+$/.test(combo.split('+').pop() ?? '')) return;
 

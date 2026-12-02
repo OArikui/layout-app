@@ -17,7 +17,7 @@ const ja = {
   'menu.joinUp': '上のエリアを閉じて広げる',
   'menu.joinDown': '下のエリアを閉じて広げる',
   'hint':
-    '角をドラッグ=分割 / 隣へドラッグ=結合 / Ctrl+角ドラッグ=入れ替え / 境界ドラッグ=リサイズ(Altでスナップ無効) / Ctrl+Space=最大化 / Ctrl+Alt+Space=フルスクリーン / Shift+F1〜F4=エディタ切替 / 境界・ヘッダー右クリック=メニュー',
+    '角をドラッグ=分割 / 隣へドラッグ=結合 / Ctrl+角ドラッグ=入れ替え / 境界ドラッグ=リサイズ(Altでスナップ無効) / Ctrl+Space=最大化 / Ctrl+Alt+Space=フルスクリーン / Shift+F1〜F4=エディタ切替 / 境界・ヘッダー右クリック・Shift+F10=メニュー',
   'status.hover': 'カーソル下のエリア',
   'editor.missing': 'エディタが見つかりません(プラグイン未導入?)',
   'editor.empty': '空のエディタ',
@@ -50,6 +50,15 @@ const ja = {
   'layout.loaded': '読み込みました',
   'layout.invalid': '読み取れないプリセットです',
   'layout.confirmDelete': 'もう一度押すと削除',
+  'ui.editorSelect': 'エディタを選択',
+  'ui.languageSelect': '表示言語',
+  'ui.menu': 'エリアメニュー',
+  'ui.presetName': 'プリセット名',
+  'lang.ja': '日本語',
+  'lang.en': 'English',
+  'shortcut.maximize': 'Ctrl+Space',
+  'shortcut.fullscreen': 'Ctrl+Alt+Space',
+  'shortcut.contextMenu': 'Shift+F10',
 } as const;
 
 export type Key = keyof typeof ja;
@@ -70,7 +79,7 @@ const en: Record<Key, string> = {
   'menu.joinUp': 'Close upper area and expand',
   'menu.joinDown': 'Close lower area and expand',
   'hint':
-    'Drag corner=split / drag into neighbor=join / Ctrl+drag corner=swap / drag edge=resize (Alt: no snap) / Ctrl+Space=maximize / Ctrl+Alt+Space=fullscreen / Shift+F1-F4=editor type / right-click edge or header=menu',
+    'Drag corner=split / drag into neighbor=join / Ctrl+drag corner=swap / drag edge=resize (Alt: no snap) / Ctrl+Space=maximize / Ctrl+Alt+Space=fullscreen / Shift+F1-F4=editor type / right-click edge or header, or Shift+F10=menu',
   'status.hover': 'Area under cursor',
   'editor.missing': 'Editor not found (plugin not installed?)',
   'editor.empty': 'Empty editor',
@@ -103,6 +112,15 @@ const en: Record<Key, string> = {
   'layout.loaded': 'Loaded',
   'layout.invalid': 'Invalid preset',
   'layout.confirmDelete': 'Click again to delete',
+  'ui.editorSelect': 'Select editor',
+  'ui.languageSelect': 'Display language',
+  'ui.menu': 'Area menu',
+  'ui.presetName': 'Preset name',
+  'lang.ja': '日本語',
+  'lang.en': 'English',
+  'shortcut.maximize': 'Ctrl+Space',
+  'shortcut.fullscreen': 'Ctrl+Alt+Space',
+  'shortcut.contextMenu': 'Shift+F10',
 };
 
 export const dicts: Record<Lang, Record<Key, string>> = { ja, en };

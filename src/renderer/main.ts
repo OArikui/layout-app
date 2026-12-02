@@ -1,5 +1,6 @@
 import './theme/theme.css';
 import './styles.css';
+import './ui/ui.css';
 import { registerCommand } from './commands';
 import { getActiveThemeName, loadTheme, listThemeNames, setActiveThemeName } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
