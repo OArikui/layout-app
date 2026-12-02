@@ -47,4 +47,66 @@ describe('layout dialog keyboard-only flow', () => {
     expect(document.querySelector('.dlg')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('falls back to the focused area when the remembered element was removed', async () => {
+    const area = document.createElement('div');
+    area.className = 'area';
+    area.dataset.areaId = 'a1';
+    area.tabIndex = -1;
+    const trigger = document.createElement('button');
+    area.append(trigger);
+    document.body.append(area);
+    trigger.focus();
+
+    const host = createFakeHost();
+    const store = await Store.create(host, 'layout.main');
+    await showLayoutDialog(host, store);
+    trigger.remove();
+    closeLayoutDialog();
+
+    expect(document.activeElement).toBe(area);
+  });
+
+  it('falls back to the focused area when the remembered element is hidden', async () => {
+    const area = document.createElement('div');
+    area.className = 'area';
+    area.dataset.areaId = 'a1';
+    area.tabIndex = -1;
+    const trigger = document.createElement('button');
+    area.append(trigger);
+    document.body.append(area);
+    trigger.focus();
+
+    const host = createFakeHost();
+    const store = await Store.create(host, 'layout.main');
+    await showLayoutDialog(host, store);
+    trigger.style.display = 'none';
+    closeLayoutDialog();
+
+    expect(document.activeElement).toBe(area);
+  });
+
+  it('falls back to #screen when both the remembered element and its area are gone', async () => {
+    const screen = document.createElement('div');
+    screen.id = 'screen';
+    screen.tabIndex = -1;
+    document.body.append(screen);
+
+    const area = document.createElement('div');
+    area.className = 'area';
+    area.dataset.areaId = 'a1';
+    area.tabIndex = -1;
+    const trigger = document.createElement('button');
+    area.append(trigger);
+    document.body.append(area);
+    trigger.focus();
+
+    const host = createFakeHost();
+    const store = await Store.create(host, 'layout.main');
+    await showLayoutDialog(host, store);
+    area.remove();
+    closeLayoutDialog();
+
+    expect(document.activeElement).toBe(screen);
+  });
 });

@@ -4,6 +4,7 @@ import { t } from './i18n';
 import type { Store } from './layout/store';
 import { deletePreset, listPresets, loadPreset, savePreset } from './presets';
 import { createButton } from './ui/button';
+import { captureFocusArea, restoreFocus } from './ui/focus-restore';
 import { createTextField } from './ui/text-field';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -15,6 +16,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 
 let openDialog: HTMLElement | null = null;
 let previousFocus: HTMLElement | null = null;
+let previousArea: HTMLElement | null = null;
 let disposeDialog: (() => void) | null = null;
 
 export function closeLayoutDialog(): void {
@@ -24,13 +26,15 @@ export function closeLayoutDialog(): void {
   dispose?.();
   openDialog.remove();
   openDialog = null;
-  if (previousFocus?.isConnected) previousFocus.focus();
+  restoreFocus(previousFocus, { area: previousArea, root: document.getElementById('screen') });
   previousFocus = null;
+  previousArea = null;
 }
 
 export async function showLayoutDialog(host: HostAPI, store: Store): Promise<void> {
   closeLayoutDialog();
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  previousArea = captureFocusArea(previousFocus);
   const owned: Array<{ destroy: () => void }> = [];
   const timers: number[] = [];
   disposeDialog = () => {

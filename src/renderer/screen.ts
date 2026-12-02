@@ -105,6 +105,7 @@ export class Screen {
     this.appHost = appHost;
     this.keymap = keymap;
     host.classList.add('screen');
+    host.tabIndex = -1; // focus fallback when an overlay's remembered element disappears
     this.overlay = div('overlay');
     this.backBtn = document.createElement('button');
     this.backBtn.className = 'back-btn';
@@ -289,6 +290,7 @@ export class Screen {
   private createView(id: string): AreaView {
     const el = div('area');
     el.dataset.areaId = id;
+    el.tabIndex = -1; // programmatic focus fallback (dialog/menu close)
     const header = div('area-header');
     const editorSelect = createDropdown({
       options: [],
@@ -690,6 +692,7 @@ export class Screen {
       ev.clientX,
       ev.clientY,
       t('ui.menu'),
+      this.views.get(areaId)?.el,
     );
   }
 
@@ -972,7 +975,7 @@ export class Screen {
       if (joined) joins.push({ label: t(key), run: () => this.store.commit(joined) });
     }
     if (joins.length) items.push(null, ...joins);
-    openMenu(items, x, y, t('ui.menu'));
+    openMenu(items, x, y, t('ui.menu'), this.views.get(areaId)?.el);
   }
 
   // ---------------- キー ----------------

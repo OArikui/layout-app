@@ -3,6 +3,7 @@
 
 import { acquireKeyboardOwner, overlayRoot, releaseKeyboardOwner } from './overlay';
 import type { PopupKeyHandler } from './overlay';
+import { captureFocusArea, restoreFocus as restoreOverlayFocus } from './focus-restore';
 import { clampToViewport } from './popup-position';
 import { findTypeAhead } from './type-ahead';
 
@@ -24,8 +25,15 @@ export interface MenuInstance {
 
 let nextMenuId = 0;
 
-export function openMenu(entries: MenuEntry[], x: number, y: number, ariaLabel?: string): MenuInstance {
+export function openMenu(
+  entries: MenuEntry[],
+  x: number,
+  y: number,
+  ariaLabel?: string,
+  focusArea?: HTMLElement | null,
+): MenuInstance {
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const previousArea = focusArea ?? captureFocusArea(previousFocus);
   const menu = document.createElement('div');
   menu.id = `ui-menu-${(nextMenuId += 1)}`;
   menu.className = 'ui-menu menu';
@@ -112,7 +120,7 @@ export function openMenu(entries: MenuEntry[], x: number, y: number, ariaLabel?:
     window.removeEventListener('resize', onResize);
     window.removeEventListener('blur', onBlur);
     releaseKeyboardOwner(owner);
-    if (restoreFocus && previousFocus?.isConnected) previousFocus.focus();
+    if (restoreFocus) restoreOverlayFocus(previousFocus, { area: previousArea, root: document.getElementById('screen') });
   }
 
   const move = (dir: number, edge: 'first' | 'last' | null): void => {

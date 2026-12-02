@@ -119,4 +119,52 @@ describe('Menu widget', () => {
       window.dispatchEvent(keyEvent('Escape')); // released owner must not throw
     }
   });
+
+  it('restores focus to the area when the remembered trigger was removed or hidden', () => {
+    const area = document.createElement('div');
+    area.className = 'area';
+    area.dataset.areaId = 'a1';
+    area.tabIndex = -1;
+    document.body.append(area);
+
+    const trigger = document.createElement('button');
+    area.append(trigger);
+    trigger.focus();
+    const removed = mount();
+    trigger.remove();
+    window.dispatchEvent(keyEvent('Escape'));
+    expect(removed.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(area);
+
+    const hiddenTrigger = document.createElement('button');
+    area.append(hiddenTrigger);
+    hiddenTrigger.focus();
+    const hidden = mount();
+    hiddenTrigger.style.display = 'none';
+    window.dispatchEvent(keyEvent('Escape'));
+    expect(hidden.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(area);
+  });
+
+  it('falls back to #screen when the remembered element and its area are gone', () => {
+    const screen = document.createElement('div');
+    screen.id = 'screen';
+    screen.tabIndex = -1;
+    document.body.append(screen);
+
+    const area = document.createElement('div');
+    area.className = 'area';
+    area.dataset.areaId = 'a1';
+    area.tabIndex = -1;
+    const trigger = document.createElement('button');
+    area.append(trigger);
+    document.body.append(area);
+    trigger.focus();
+
+    const m = mount();
+    area.remove();
+    window.dispatchEvent(keyEvent('Escape'));
+    expect(m.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(screen);
+  });
 });
