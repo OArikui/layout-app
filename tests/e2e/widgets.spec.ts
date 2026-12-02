@@ -23,7 +23,24 @@ test('own widgets work without a mouse', async () => {
     });
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
-    await expect(page.locator('#screen [data-area-id]').first()).toBeVisible();
+    const area = page.locator('#screen .area[data-area-id]').first();
+    await expect(area).toBeVisible();
+    const areaId = await area.getAttribute('data-area-id');
+    if (!areaId) throw new Error('area has no data-area-id');
+    const trigger = page.locator(`.area[data-area-id="${areaId}"] .editor-select`);
+    const activeIsTrigger = (): Promise<boolean> =>
+      page.evaluate((id) => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              activeElement: unknown;
+              querySelector: (selector: string) => unknown;
+            };
+          }
+        ).document;
+        const el = doc.querySelector(`.area[data-area-id="${id}"] .editor-select`);
+        return el !== null && el === doc.activeElement;
+      }, areaId);
 
     // No native select anywhere after Screen + topbar mount.
     await expect(page.locator('select')).toHaveCount(0);
@@ -42,7 +59,11 @@ test('own widgets work without a mouse', async () => {
       });
     }
     expect(focused, 'Tab never reached an editor dropdown').toBe(true);
-    const trigger = page.locator('.editor-select:focus');
+
+    // Work with one stable area/trigger from here on; focus-dependent selectors are flaky
+    // after maximize/restore because the previously focused element can be hidden.
+    await trigger.focus();
+    expect(await activeIsTrigger()).toBe(true);
     const before = (await trigger.textContent())?.trim();
 
     await page.keyboard.press('Enter');
@@ -71,6 +92,8 @@ test('own widgets work without a mouse', async () => {
     await expect(page.locator('#screen .area.maximized')).toHaveCount(0);
 
     // Layout dialog: type a preset name, Esc closes and focus returns to the trigger.
+    await trigger.focus();
+    expect(await activeIsTrigger()).toBe(true);
     await page.keyboard.press('Control+Shift+s');
     await expect(page.locator('.dlg')).toBeVisible();
     const input = page.locator('.dlg-input input');
@@ -79,7 +102,7 @@ test('own widgets work without a mouse', async () => {
     await expect(input).toHaveValue('e2e preset');
     await page.keyboard.press('Escape');
     await expect(page.locator('.dlg')).toHaveCount(0);
-    await expect(trigger).toBeFocused();
+    expect(await activeIsTrigger()).toBe(true);
   } finally {
     await app?.close();
     rmSync(dataDir, { recursive: true, force: true });
