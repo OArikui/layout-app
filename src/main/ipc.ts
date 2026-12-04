@@ -3,14 +3,18 @@
  * every argument is validated here (never trust the renderer); names are
  * validated again by data.ts before a path is built.
  */
-import { app, BrowserWindow, ipcMain } from 'electron';
-import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent, OpenDialogOptions, WebContents } from 'electron';
 import { assertValidDataName } from '../shared/data-name';
 import { IPC_CHANNELS } from '../shared/ipc';
+import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
+import { isStorageCategory } from '../shared/storage';
+import type { StorageCategory } from '../shared/storage';
 import { requireExtraWindowLabel } from '../shared/window-label';
 import type { DataStore } from './data';
 import { requireTrustedSender, runIfTrustedSender } from './sender';
 import type { SenderPolicy } from './sender';
+import type { StorageController } from './storage';
 
 function requireString(value: unknown, what: string): string {
   if (typeof value !== 'string') throw new TypeError(`${what} must be a string`);
@@ -22,8 +26,57 @@ function requireBoolean(value: unknown, what: string): boolean {
   return value;
 }
 
+function requireStorageRequest(value: unknown): StorageChangeRequest {
+  if (typeof value !== 'object' || value === null) {
+    throw new TypeError('storage request must be an object');
+  }
+  const raw = value as Record<string, unknown>;
+  const request: StorageChangeRequest = {};
+
+  if ('base' in raw) {
+    if (raw.base !== null && typeof raw.base !== 'string') {
+      throw new TypeError('storage base must be a string or null');
+    }
+    request.base = raw.base;
+  }
+
+  if ('overrides' in raw) {
+    if (typeof raw.overrides !== 'object' || raw.overrides === null) {
+      throw new TypeError('storage overrides must be an object');
+    }
+    const overrides: Partial<Record<StorageCategory, string | null>> = {};
+    for (const [key, item] of Object.entries(raw.overrides)) {
+      if (!isStorageCategory(key)) throw new TypeError(`unknown storage category: ${key}`);
+      if (item !== null && typeof item !== 'string') {
+        throw new TypeError(`storage override for ${key} must be a string or null`);
+      }
+      overrides[key] = item;
+    }
+    request.overrides = overrides;
+  }
+  return request;
+}
+
+function requireStorageOptions(value: unknown): StorageApplyOptions {
+  if (value === undefined) return {};
+  if (typeof value !== 'object' || value === null) {
+    throw new TypeError('storage options must be an object');
+  }
+  const raw = value as Record<string, unknown>;
+  const options: StorageApplyOptions = {};
+  if ('move' in raw) {
+    if (raw.move !== 'move' && raw.move !== 'copy' && raw.move !== 'none') {
+      throw new TypeError('storage move must be move, copy or none');
+    }
+    options.move = raw.move;
+  }
+  if ('overwrite' in raw) options.overwrite = requireBoolean(raw.overwrite, 'overwrite');
+  return options;
+}
+
 export interface IpcDependencies {
   readonly store: DataStore;
+  readonly storage: StorageController;
   readonly senderPolicy: SenderPolicy;
   readonly listWindows: () => Promise<string[]>;
   readonly openWindow: (label: string, title: string) => void;
@@ -71,6 +124,39 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle(IPC_CHANNELS.dataPath, async () => {
     await deps.store.ensure();
     return deps.store.dir;
+  });
+
+  handle(IPC_CHANNELS.storageInfo, () => deps.storage.getInfo());
+
+  handle(IPC_CHANNELS.previewStorage, (_event, request) =>
+    deps.storage.preview(requireStorageRequest(request)),
+  );
+
+  handle(IPC_CHANNELS.setStorage, (_event, request, options) =>
+    deps.storage.setStorage(requireStorageRequest(request), requireStorageOptions(options)),
+  );
+
+  handle(IPC_CHANNELS.pickFolder, async (event, defaultPath) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = {
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    if (typeof defaultPath === 'string' && defaultPath.length > 0) options.defaultPath = defaultPath;
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
+
+  handle(IPC_CHANNELS.openFolder, async (_event, path) => {
+    const target = requireString(path, 'path');
+    const error = await shell.openPath(target);
+    if (error) throw new Error(error);
+  });
+
+  handle(IPC_CHANNELS.restart, () => {
+    app.relaunch();
+    app.quit();
   });
 
   handle(IPC_CHANNELS.listWindows, () => deps.listWindows());

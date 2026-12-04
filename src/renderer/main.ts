@@ -6,6 +6,7 @@ import { getActiveThemeName, loadTheme, listThemeNames, setActiveThemeName } fro
 import { registerBuiltinEditors } from './editors';
 import { createHost } from './host';
 import { showLayoutDialog } from './dialog';
+import { showSettingsDialog } from './settings';
 import { setLang } from './i18n';
 import { Keymap } from './keymap';
 import { Store } from './layout/store';
@@ -42,6 +43,7 @@ async function boot(): Promise<void> {
   registerCommand({ id: 'app.workspacePrev', whileTyping: true, run: () => store.cycleWorkspace(-1) });
   registerCommand({ id: 'app.workspaceNext', whileTyping: true, run: () => store.cycleWorkspace(1) });
   registerCommand({ id: 'app.layoutDialog', whileTyping: true, run: () => void showLayoutDialog(host, store) });
+  registerCommand({ id: 'app.settings', whileTyping: true, run: () => void showSettingsDialog(host) });
   registerCommand({
     id: 'app.cycleTheme',
     whileTyping: true,

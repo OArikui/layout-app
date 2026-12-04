@@ -1,5 +1,6 @@
 // 上部バー:ワークスペースのタブ / 元に戻す / 初期化 / 言語
 import { showLayoutDialog } from './dialog';
+import { showSettingsDialog } from './settings';
 import type { HostAPI } from '../shared/host';
 import { getLang, onLangChange, setLang, t } from './i18n';
 import type { Store } from './layout/store';
@@ -65,6 +66,9 @@ export function mountTopbar(host: HTMLElement, store: Store, appHost: HostAPI, o
       return b;
     };
     host.append(mk(t('btn.layout'), true, () => void showLayoutDialog(appHost, store)).el);
+    host.append(
+      mk(`⚙ ${t('btn.settings')}`, true, () => void showSettingsDialog(appHost)).el,
+    );
     host.append(
       mk(`↶ ${t('btn.undo')}`, store.canUndo, () => store.undo()).el,
       mk(`↷ ${t('btn.redo')}`, store.canRedo, () => store.redo()).el,

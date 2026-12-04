@@ -1,9 +1,12 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, session } from 'electron';
-import { createDataStore, resolveDataDir } from './data';
+import { STORAGE_CATEGORIES } from '../shared/storage';
+import type { StorageCategory } from '../shared/storage';
+import { createRoutedDataStore } from './data';
 import { registerIpcHandlers } from './ipc';
 import { createSenderPolicy } from './sender';
+import { createStorageController } from './storage';
 import { createQuitMachine } from './window-logic';
 import { createWindowManager } from './windows';
 
@@ -26,7 +29,24 @@ void app.whenReady().then(async () => {
     callback(false);
   });
 
-  const dataStore = createDataStore(resolveDataDir(process.env, app.getPath('userData')));
+  const storage = createStorageController({
+    env: process.env,
+    argv: process.argv,
+    userData: app.getPath('userData'),
+    portableDir: process.env.PORTABLE_EXECUTABLE_DIR,
+    // The installer replaces the installed folder on update, so data there would be lost. A
+    // portable build is not updated in place: its `data` folder lives next to the exe on purpose.
+    installDir:
+      app.isPackaged && process.env.PORTABLE_EXECUTABLE_DIR === undefined
+        ? dirname(app.getPath('exe'))
+        : undefined,
+  });
+  const runtime = storage.getRuntime();
+  const categoryDirs = {} as Record<StorageCategory, string>;
+  for (const category of STORAGE_CATEGORIES) {
+    categoryDirs[category] = runtime.categories[category].path;
+  }
+  const dataStore = createRoutedDataStore(runtime.base, categoryDirs);
   try {
     await dataStore.ensure();
   } catch (error) {
@@ -48,6 +68,7 @@ void app.whenReady().then(async () => {
 
   registerIpcHandlers({
     store: dataStore,
+    storage,
     senderPolicy: createSenderPolicy({
       devServerUrl,
       fileUrl: pathToFileURL(rendererIndexPath).href,

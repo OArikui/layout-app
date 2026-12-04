@@ -9,6 +9,8 @@
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assertValidDataName } from '../shared/data-name';
+import { STORAGE_CATEGORIES, categoryForDataName, categoryForListPrefix } from '../shared/storage';
+import type { StorageCategory } from '../shared/storage';
 
 export {
   InvalidDataNameError,
@@ -190,3 +192,48 @@ export function createDataStore(dir: string): DataStore {
     list: (prefix) => listData(dir, prefix),
   };
 }
+
+export interface RoutedDataStore extends DataStore {
+  readonly categoryDirs: Readonly<Record<StorageCategory, string>>;
+  /** Directory used for a data name's category. */
+  dirFor(name: string): string;
+}
+
+/**
+ * Routes each data name to its category directory (T13). The `dir` property is
+ * the base data dir used by `dataPath()`; `location.json` is not part of this
+ * store (it is the fixed bootstrap file).
+ */
+export function createRoutedDataStore(
+  base: string,
+  categories: Record<StorageCategory, string>,
+): RoutedDataStore {
+  const dirFor = (name: string): string => categories[categoryForDataName(name)];
+
+  return {
+    dir: base,
+    categoryDirs: categories,
+    dirFor,
+    async ensure(): Promise<void> {
+      await Promise.all([...new Set(Object.values(categories))].map((dir) => ensureDataDir(dir)));
+    },
+    load: (name) => readData(dirFor(name), name),
+    save: (name, text) => writeData(dirFor(name), name, text),
+    remove: (name) => deleteData(dirFor(name), name),
+    async list(prefix: string): Promise<string[]> {
+      const category = categoryForListPrefix(prefix);
+      if (category !== null) return listData(categories[category], prefix);
+      if (prefix.length > 0) return listData(categories.layouts, prefix);
+
+      // Empty prefix: list every category once. A category may share its
+      // directory with another (for example after a reset), hence the Set.
+      const names = new Set<string>();
+      for (const dir of new Set(Object.values(categories))) {
+        for (const name of await listData(dir, '')) names.add(name);
+      }
+      return [...names].sort();
+    },
+  };
+}
+
+export { STORAGE_CATEGORIES };

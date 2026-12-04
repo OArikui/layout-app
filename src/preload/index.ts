@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { HostAPI } from '../shared/host';
 import { IPC_CHANNELS } from '../shared/ipc';
+import type {
+  StorageChangeResult,
+  StorageInfo,
+  StoragePreview,
+} from '../shared/storage';
 import { windowLabelFromArgs } from '../shared/window-label';
 
 /** The main process passes the label via `webPreferences.additionalArguments`. */
@@ -38,6 +43,16 @@ const host: HostAPI = {
   list: (prefix) => ipcRenderer.invoke(IPC_CHANNELS.list, prefix) as Promise<string[]>,
 
   dataPath: () => ipcRenderer.invoke(IPC_CHANNELS.dataPath) as Promise<string>,
+
+  storageInfo: () => ipcRenderer.invoke(IPC_CHANNELS.storageInfo) as Promise<StorageInfo>,
+  previewStorage: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.previewStorage, request) as Promise<StoragePreview>,
+  setStorage: (request, options) =>
+    ipcRenderer.invoke(IPC_CHANNELS.setStorage, request, options) as Promise<StorageChangeResult>,
+  pickFolder: (defaultPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.pickFolder, defaultPath) as Promise<string | null>,
+  openFolder: (path) => ipcRenderer.invoke(IPC_CHANNELS.openFolder, path) as Promise<void>,
+  restart: () => ipcRenderer.invoke(IPC_CHANNELS.restart) as Promise<void>,
 
   listWindows: () => ipcRenderer.invoke(IPC_CHANNELS.listWindows) as Promise<string[]>,
   openWindow: (label, title) =>

@@ -7,8 +7,42 @@
  */
 import { assertValidDataName } from '../shared/data-name';
 import type { HostAPI } from '../shared/host';
+import type {
+  StorageApplyOptions,
+  StorageCategory,
+  StorageCategoryInfo,
+  StorageChangeRequest,
+  StorageChangeResult,
+  StorageInfo,
+  StoragePreview,
+} from '../shared/storage';
+import { STORAGE_CATEGORIES } from '../shared/storage';
 
 const STORAGE_PREFIX = 'layoutapp.';
+const BROWSER_DATA_PATH = '(browser localStorage)';
+
+function browserCategoryInfo(category: StorageCategory): StorageCategoryInfo {
+  return {
+    path: `${BROWSER_DATA_PATH}/${category}`,
+    source: 'default',
+    defaultPath: `${BROWSER_DATA_PATH}/${category}`,
+    override: null,
+  };
+}
+
+function browserStorageInfo(): StorageInfo {
+  const categories = {} as Record<StorageCategory, StorageCategoryInfo>;
+  for (const category of STORAGE_CATEGORIES) categories[category] = browserCategoryInfo(category);
+  return {
+    locationPath: `${BROWSER_DATA_PATH}/location.json`,
+    base: BROWSER_DATA_PATH,
+    defaultBase: BROWSER_DATA_PATH,
+    baseSource: 'default',
+    categories,
+    warnings: ['storage locations are not configurable in a plain browser'],
+    restartRequired: false,
+  };
+}
 
 export class BrowserHost implements HostAPI {
   readonly kind = 'browser' as const;
@@ -62,7 +96,50 @@ export class BrowserHost implements HostAPI {
   }
 
   async dataPath(): Promise<string> {
-    return '(browser localStorage)';
+    return BROWSER_DATA_PATH;
+  }
+
+  async storageInfo(): Promise<StorageInfo> {
+    return browserStorageInfo();
+  }
+
+  async previewStorage(_request: StorageChangeRequest): Promise<StoragePreview> {
+    return {
+      ok: false,
+      error: 'storage locations are not configurable in a plain browser',
+      warnings: [],
+      changes: [],
+      conflicts: [],
+      restartRequired: false,
+      files: 0,
+    };
+  }
+
+  async setStorage(
+    _request: StorageChangeRequest,
+    _options?: StorageApplyOptions,
+  ): Promise<StorageChangeResult> {
+    return {
+      ok: false,
+      error: 'storage locations are not configurable in a plain browser',
+      warnings: [],
+      conflicts: [],
+      files: 0,
+      restartRequired: false,
+      info: browserStorageInfo(),
+    };
+  }
+
+  async pickFolder(_defaultPath?: string): Promise<string | null> {
+    return null;
+  }
+
+  async openFolder(_path: string): Promise<void> {
+    /* A plain browser cannot open local folders. */
+  }
+
+  async restart(): Promise<void> {
+    /* BrowserHost cannot relaunch itself. */
   }
 
   async listWindows(): Promise<string[]> {

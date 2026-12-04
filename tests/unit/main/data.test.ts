@@ -8,6 +8,7 @@ import { vi } from 'vitest';
 import {
   assertValidDataName,
   createDataStore,
+  createRoutedDataStore,
   deleteData,
   isValidDataName,
   listData,
@@ -16,6 +17,8 @@ import {
   resolveDataDir,
   writeData,
 } from '../../../src/main/data';
+import { STORAGE_CATEGORIES } from '../../../src/shared/storage';
+import type { StorageCategory } from '../../../src/shared/storage';
 
 let dir: string;
 
@@ -168,6 +171,39 @@ describe('renameWithRetry', () => {
     await expect(renameWithRetry('a', 'b', { rename: renameFn, sleep })).rejects.toThrow('ENOENT');
     expect(renameFn).toHaveBeenCalledTimes(1);
     expect(sleep).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe('routed data store', () => {
+  it('routes each category name to its own directory and lists across categories', async () => {
+    const base = join(dir, 'base');
+    const categories = {} as Record<StorageCategory, string>;
+    for (const category of STORAGE_CATEGORIES) categories[category] = join(base, category);
+    const store = createRoutedDataStore(base, categories);
+    await store.save('layout.main', 'layout');
+    await store.save('preset.one', 'preset');
+    await store.save('theme.custom', 'theme');
+    await store.save('keymap', 'keymap');
+    await store.save('settings', 'settings');
+    await store.save('log.app', 'log');
+
+    expect(await store.load('layout.main')).toBe('layout');
+    expect(await readFile(join(categories.layouts, 'layout.main.json'), 'utf8')).toBe('layout');
+    expect(await readFile(join(categories.presets, 'preset.one.json'), 'utf8')).toBe('preset');
+    expect(await readFile(join(categories.themes, 'theme.custom.json'), 'utf8')).toBe('theme');
+    expect(await readFile(join(categories.keymap, 'keymap.json'), 'utf8')).toBe('keymap');
+    expect(await readFile(join(categories.settings, 'settings.json'), 'utf8')).toBe('settings');
+    expect(await readFile(join(categories.logs, 'log.app.json'), 'utf8')).toBe('log');
+
+    expect(await store.list('preset.')).toEqual(['preset.one']);
+    expect(await store.list('')).toEqual([
+      'keymap',
+      'layout.main',
+      'log.app',
+      'preset.one',
+      'settings',
+      'theme.custom',
+    ]);
   });
 });
 
