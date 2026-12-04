@@ -4,8 +4,8 @@
 ; only written to location.json when it differs from the default
 ; (%APPDATA%\layout-app), so a normal install keeps a clean userData folder.
 ;
-; Silent install:
-;   Setup.exe /S /D=<install dir> /DATADIR=<data dir>
+; Silent install (/D= must be the last argument):
+;   Setup.exe /S /DATADIR=<data dir> /D=<install dir>
 ; Uninstall keeps data and location.json on purpose.
 
 !include "MUI2.nsh"
