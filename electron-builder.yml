@@ -22,9 +22,24 @@ win:
     - target: portable
       arch:
         - x64
+    - target: nsis
+      arch:
+        - x64
   icon: build/icon.ico
   # Unsigned on purpose: no certificate is configured. Windows SmartScreen may warn on first run.
   # `signAndEditExecutable` is left at its default so the icon/version resources are still written.
+
+nsis:
+  # Assisted installer: the user can choose the install folder and the T13 data folder page.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  # T13 data is user data: keep it when the app is uninstalled.
+  deleteAppDataOnUninstall: false
+  artifactName: layout-app-${version}-setup.${ext}
 
 # Linux is planned for a later task. Keep the block disabled so CI never builds it yet.
 # linux:

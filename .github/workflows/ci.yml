@@ -87,9 +87,12 @@ jobs:
         run: |
           $portable = Get-ChildItem -Path release -Filter 'layout-app-*-portable.exe' -File | Select-Object -First 1
           if (-not $portable) { throw 'portable exe not found under release/' }
+          $setup = Get-ChildItem -Path release -Filter 'layout-app-*-setup.exe' -File | Select-Object -First 1
+          if (-not $setup) { throw 'NSIS setup exe not found under release/' }
           $unpacked = Join-Path $PWD 'release/win-unpacked/layout-app.exe'
           if (-not (Test-Path $unpacked)) { throw 'release/win-unpacked/layout-app.exe not found' }
           "portable=$($portable.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "setup=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "unpacked=$unpacked" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
       - name: Report portable size
         shell: pwsh
@@ -105,11 +108,42 @@ jobs:
           # portable build (the portable exe is a launcher wrapper).
           PACKAGED_EXE: ${{ steps.portable.outputs.unpacked }}
         run: npx playwright test tests/e2e/packaged.spec.ts
+      - name: Install silently with /DATADIR
+        id: install
+        shell: pwsh
+        env:
+          SETUP_EXE: ${{ steps.portable.outputs.setup }}
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'layout-app-installed'
+          $dataDir = Join-Path $env:RUNNER_TEMP 'layout-app-data'
+          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+          if (Test-Path $dataDir) { Remove-Item -Recurse -Force $dataDir }
+          New-Item -ItemType Directory -Path $dataDir | Out-Null
+          # NSIS requires /D= to be last; /DATADIR= must come before it.
+          $arguments = @('/S', "/DATADIR=$dataDir", "/D=$installDir")
+          $process = Start-Process -FilePath $env:SETUP_EXE -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "installer failed with exit code $($process.ExitCode)" }
+          $installed = Join-Path $installDir 'layout-app.exe'
+          if (-not (Test-Path $installed)) { throw "installed exe not found: $installed" }
+          "installDir=$installDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "dataDir=$dataDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Installed app uses /DATADIR
+        env:
+          INSTALLED_EXE: ${{ steps.install.outputs.installDir }}\layout-app.exe
+          INSTALLED_DATA_DIR: ${{ steps.install.outputs.dataDir }}
+        run: npx playwright test tests/e2e/installed.spec.ts
       - name: Upload portable exe
         uses: actions/upload-artifact@v4
         with:
           name: layout-app-portable
           path: ${{ steps.portable.outputs.portable }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-app-installer
+          path: ${{ steps.portable.outputs.setup }}
           retention-days: 14
           if-no-files-found: error
       - name: Upload packaged E2E report
@@ -122,10 +156,12 @@ jobs:
             test-results
           retention-days: 14
           if-no-files-found: ignore
-      - name: Attach portable exe to draft release
+      - name: Attach artifacts to draft release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: ${{ steps.portable.outputs.portable }}
+          files: |
+            ${{ steps.portable.outputs.portable }}
+            ${{ steps.portable.outputs.setup }}
           generate_release_notes: true
