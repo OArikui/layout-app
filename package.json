@@ -23,7 +23,7 @@
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
     "pack": "npm run build && electron-builder --dir",
-    "dist:win": "npm run build && electron-builder --win portable --x64 --publish never",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never",
     "dist": "npm run dist:win"
   },
   "devDependencies": {

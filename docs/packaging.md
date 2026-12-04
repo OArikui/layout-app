@@ -1,7 +1,7 @@
 # Packaging
 
-Windows is the first supported package: a single **portable `.exe`** built by GitHub Actions.
-Linux AppImage configuration is kept disabled in `electron-builder.yml` for a later task.
+Windows is the first supported package: a **portable `.exe`** and an **NSIS installer**, both built by
+GitHub Actions. Linux AppImage configuration is kept disabled in `electron-builder.yml` for a later task.
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@ Linux AppImage configuration is kept disabled in `electron-builder.yml` for a la
 |---|---|
 | `npm run build` | Compile main, preload and renderer into `out/` (light). |
 | `npm run pack` | Build, then `electron-builder --dir` into `release/win-unpacked/` (quick unpacked check). |
-| `npm run dist:win` | Build, then create `release/layout-app-<version>-portable.exe`. Heavy; use CI. |
+| `npm run dist:win` | Build, then create the portable exe and the NSIS installer in `release/`. Heavy; use CI. |
 | `npm run dist` | Alias for `dist:win`. |
 
 For a quick local sanity check, prefer:
@@ -25,11 +25,15 @@ npm run pack
 release\win-unpacked\layout-app.exe
 ```
 
-The portable exe is produced by `npm run dist:win`:
+`npm run dist:win` produces:
 
 ```
 release\layout-app-0.1.0-portable.exe
+release\layout-app-0.1.0-setup.exe
 ```
+
+The installer is an assisted NSIS installer (`oneClick: false`), so the user can choose the install
+folder and the data folder (see below).
 
 ## What goes into the package
 
@@ -52,9 +56,13 @@ The `package` job in `.github/workflows/ci.yml`:
 - launches the unpacked payload (`release/win-unpacked/layout-app.exe`) with Playwright
   (`tests/e2e/packaged.spec.ts`) and a temporary `LAYOUTAPP_DATA` directory. Playwright attaches to
   the Electron process, so it uses the unpacked build rather than the portable launcher wrapper;
-- uploads the portable exe as the `layout-app-portable` artifact (14 days);
-- uploads the Playwright report if the packaged smoke test fails;
-- on tag pushes, attaches the exe to a **draft** GitHub Release.
+- installs the NSIS setup silently with `/S /DATADIR=<temp data> /D=<temp install>` and runs
+  `tests/e2e/installed.spec.ts` against the installed exe. That test verifies the installer's
+  `location.json`, `HostAPI.dataPath()` and that saved layouts/presets land in the chosen folder;
+- uploads the portable exe (`layout-app-portable`) and installer (`layout-app-installer`) as
+  artifacts (14 days);
+- uploads the Playwright report if a packaged smoke test fails;
+- on tag pushes, attaches both exes to a **draft** GitHub Release.
 
 To test the package job on a branch, push the branch and run the `ci` workflow manually
 (`workflow_dispatch`). The artifact appears on the workflow run page.
@@ -70,26 +78,85 @@ To test the package job on a branch, push the branch and run the `ci` workflow m
    ```
 
 3. CI runs `check` + `e2e`, then `package`, uploads the artifact and creates a draft release.
-4. Download the portable exe from the artifact or publish the draft release manually.
+4. Download the portable exe/installer from the artifacts or publish the draft release manually.
 
 ## Where data lives
 
-Data directory priority (implemented in `src/main/data.ts`):
+`location.json` is the fixed bootstrap file (ADR-0006). It is read synchronously before any data
+access and is never moved by the storage settings:
+
+- installed app: `%APPDATA%\layout-app\location.json`
+  (`app.getPath('userData')/location.json`);
+- portable app: `<folder containing the exe>\data\location.json`, when that folder is writable;
+  otherwise `userData`.
+
+Shape:
+
+```json
+{
+  "version": 1,
+  "base": "D:/layout-app-data",
+  "overrides": { "logs": "E:/layout-app-logs" }
+}
+```
+
+Base directory priority:
 
 1. `LAYOUTAPP_DATA` (explicit override)
-2. `PORTABLE_EXECUTABLE_DIR/data`
-3. Electron `app.getPath('userData')`
+2. `--data-dir=<absolute path>` (explicit override)
+3. `location.json` → `base`
+4. `PORTABLE_EXECUTABLE_DIR/data` (portable exe only)
+5. Electron `app.getPath('userData')`
 
-For the portable exe, `PORTABLE_EXECUTABLE_DIR` is the folder containing the `.exe`, so layouts,
-presets and `keymap.json` are stored in a `data` folder next to the exe. If the exe is in a
-read-only location (for example `Program Files`), set `LAYOUTAPP_DATA` to a writable folder.
+`LAYOUTAPP_DATA` and `--data-dir` apply to the whole process, so `overrides` are ignored when either
+is set. A corrupt or invalid `location.json` is ignored with one warning; the app starts with the
+next priority. Paths must be absolute, writable and outside the installed application folder.
+Network/removable drives are allowed with a warning. Missing folders are created.
+
+Each category defaults to `<base>/<category>`:
+
+| Category | Files |
+|---|---|
+| `layouts` | `layouts/layout.main.json`, `layouts/layout.win-*.json` |
+| `presets` | `presets/preset.<name>.json` |
+| `themes` | `themes/theme.<name>.json` |
+| `keymap` | `keymap/keymap.json` |
+| `settings` | `settings/settings.json` |
+| `logs` | `logs/log.*.json` (reserved) |
+
+Settings → Storage can change the base and each category, copy or move the existing files, open the
+folder and restart. Moving copies first and writes `location.json` atomically; old files are deleted
+only after the copy succeeds. Changes take effect after a restart.
+
+> T13 note: data written by builds before T13 lives directly in the data folder (for example
+> `layout.main.json`). v0.1.0 has no released users, so there is no automatic migration; the new
+> layout is `layouts/layout.main.json`. Move old files manually if you need them.
+
+For the portable exe, `PORTABLE_EXECUTABLE_DIR` is the folder containing the `.exe`. If the exe is in
+a read-only location (for example `Program Files`), use the installer or set `LAYOUTAPP_DATA` to a
+writable folder.
 
 The packaged smoke test sets `LAYOUTAPP_DATA` to a temporary directory so CI never writes next to
 the downloaded artifact.
 
+## Installer data page and `/DATADIR`
+
+The NSIS installer shows a **Data folder** page after the install-directory page
+(`build/installer.nsh`). It writes `location.json` only when the chosen folder differs from the
+default. Uninstall keeps the data folder and `location.json`.
+
+Silent install:
+
+```
+Setup.exe /S /DATADIR="D:\layout-app-data" /D=C:\path\to\layout-app
+```
+
+NSIS requires `/D=` to be the last argument, so `/DATADIR=` must come before it. The CI package job
+uses exactly this form and then checks that the installed app reads and writes the chosen folder.
+
 ## Unsigned executable
 
-The portable exe is **not code signed**. Windows SmartScreen may show a warning on first run
+The portable exe and the installer are **not code signed**. Windows SmartScreen may show a warning on first run
 ("Windows protected your PC"); choose "More info" → "Run anyway" only if you trust the build.
 No certificate or signing secret is configured in the repository. Code signing is tracked as an
 open question in `docs/open-questions.md`.
