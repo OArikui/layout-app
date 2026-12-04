@@ -114,6 +114,7 @@ const GLOBAL_DEFAULTS: Binding[] = [
   { key: 'ctrl+alt+n', command: 'screen.areaToWindow' },
   { key: 'ctrl+alt+t', command: 'app.cycleTheme' },
   { key: 'ctrl+shift+s', command: 'app.layoutDialog' },
+  { key: 'ctrl+,', command: 'app.settings' },
 ];
 
 export class Keymap {

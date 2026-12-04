@@ -65,7 +65,7 @@ test('window.layoutHost saves data that survives an app restart', async () => {
       await first.close();
     }
 
-    expect(readFileSync(join(dataDir, 'e2e.host.json'), 'utf8')).toBe('hello from e2e');
+    expect(readFileSync(join(dataDir, 'layouts', 'e2e.host.json'), 'utf8')).toBe('hello from e2e');
 
     const second = await launch();
     try {

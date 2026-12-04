@@ -6,6 +6,14 @@
  * docs/DESIGN.md 3.2.
  */
 
+import type {
+  StorageApplyOptions,
+  StorageChangeRequest,
+  StorageChangeResult,
+  StorageInfo,
+  StoragePreview,
+} from './storage';
+
 export type HostKind = 'electron' | 'browser';
 
 export interface HostAPI {
@@ -24,6 +32,19 @@ export interface HostAPI {
 
   /** Absolute path of the data directory (a placeholder in the browser). */
   dataPath(): Promise<string>;
+
+  /** Storage resolution for the settings dialog (T13). */
+  storageInfo(): Promise<StorageInfo>;
+  /** Validates a change and reports conflicts/restart without writing anything. */
+  previewStorage(request: StorageChangeRequest): Promise<StoragePreview>;
+  /** Writes location.json; moving files is optional and never overwrites by default. */
+  setStorage(request: StorageChangeRequest, options?: StorageApplyOptions): Promise<StorageChangeResult>;
+  /** Native folder picker; null when cancelled or unsupported (browser). */
+  pickFolder(defaultPath?: string): Promise<string | null>;
+  /** Opens a storage folder in the OS file manager. */
+  openFolder(path: string): Promise<void>;
+  /** Relaunches the app after flushing layouts (before-quit flow). */
+  restart(): Promise<void>;
 
   /** Labels of the extra windows that were open when the app last exited. */
   listWindows(): Promise<string[]>;

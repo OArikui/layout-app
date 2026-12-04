@@ -1,4 +1,27 @@
 import type { HostAPI } from '../../src/shared/host';
+import { STORAGE_CATEGORIES } from '../../src/shared/storage';
+import type { StorageCategory, StorageCategoryInfo, StorageInfo } from '../../src/shared/storage';
+
+function fakeStorageInfo(): StorageInfo {
+  const categories = {} as Record<StorageCategory, StorageCategoryInfo>;
+  for (const category of STORAGE_CATEGORIES) {
+    categories[category] = {
+      path: `/fake/${category}`,
+      source: 'default',
+      defaultPath: `/fake/${category}`,
+      override: null,
+    };
+  }
+  return {
+    locationPath: '/fake/location.json',
+    base: '/fake',
+    defaultBase: '/fake',
+    baseSource: 'default',
+    categories,
+    warnings: [],
+    restartRequired: false,
+  };
+}
 
 /** A no-op HostAPI for renderer unit tests; override only what the test needs. */
 export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
@@ -10,6 +33,28 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     remove: async () => undefined,
     list: async () => [],
     dataPath: async () => '(fake)',
+    storageInfo: async () => fakeStorageInfo(),
+    previewStorage: async () => ({
+      ok: true,
+      error: null,
+      warnings: [],
+      changes: [],
+      conflicts: [],
+      restartRequired: false,
+      files: 0,
+    }),
+    setStorage: async () => ({
+      ok: true,
+      error: null,
+      warnings: [],
+      conflicts: [],
+      files: 0,
+      restartRequired: false,
+      info: fakeStorageInfo(),
+    }),
+    pickFolder: async () => null,
+    openFolder: async () => undefined,
+    restart: async () => undefined,
     listWindows: async () => [],
     openWindow: async () => undefined,
     setFullscreen: async () => undefined,
