@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+- T13: configurable storage locations. Added category folders (`layouts`, `presets`, `themes`,
+  `keymap`, `settings`, `logs`) under a configurable base, a fixed `location.json` bootstrap
+  (`userData` or portable `data`) with `LAYOUTAPP_DATA` > `--data-dir` > `location.base` >
+  portable > `userData` priority, path validation, copy/move with conflict confirmation and atomic
+  writes, a Settings → Storage dialog (own widgets, ja/en, read-only env/argv sources, restart),
+  `HostAPI.storageInfo/previewStorage/setStorage/pickFolder/openFolder/restart`, a routed data
+  store, NSIS installer data-folder page with `/DATADIR` silent install, CI installed-app smoke
+  test, unit/E2E tests and ADR-0006/docs updates. See `docs/packaging.md` for the new on-disk layout.
 - T10: Windows packaging. `electron-builder.yml` produces a single unsigned portable exe
   (`layout-app-<version>-portable.exe`) with a placeholder icon, asar packaging and a disabled Linux
   AppImage block. Added `npm run pack` / `npm run dist:win`, a Windows `package` CI job on

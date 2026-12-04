@@ -68,4 +68,25 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   AppImage-specific artifact name. The current data-dir priority already works on Linux.
 - 2026-12-02 (opencode, T10): bundled `NotoSansJP` is still TTF (about 11 MB total). Converting the
   bundled fonts to WOFF2 is a known size reduction follow-up and is not done in T10.
+- 2026-12-04 (opencode, T13): the settings dialog (`src/renderer/settings.ts`) and the NSIS
+  installer page (`build/installer.nsh`) are implemented as part of T13 because the planned T12
+  settings shell and T10b installer were not present on `main` or any remote branch. The storage
+  section is a full dialog today; it can be folded into a tabbed settings shell later without
+  changing the `HostAPI` storage methods.
+- 2026-12-04 (opencode, T13): `sessionData` (cookies, cache, GPU cache) is intentionally **not** a
+  storage category and stays in Electron's `userData`. Moving it needs an Electron restart-time
+  `sessionData` setting and separate cleanup semantics; out of scope for T13. Assumption: users
+  asking for “all data” mean layouts/presets/themes/keymap/settings/logs.
+- 2026-12-04 (opencode, T13): category folders change the on-disk paths from the pre-T13 layout
+  (`layout.main.json` → `layouts/layout.main.json`). No automatic migration is added because
+  v0.1.0 has not shipped; the change is documented in `docs/packaging.md` and ADR-0006. If the owner
+  wants migration for development data, it should be a one-time main-process step before the
+  routed store is created.
+- 2026-12-04 (opencode, T13): silent installation uses `/S /DATADIR=<path> /D=<install dir>`.
+  The task wording showed `/D=` before `/DATADIR=`, but NSIS requires `/D=` to be the last argument;
+  putting them in that order makes `/DATADIR=` part of the install path. CI uses the NSIS-correct
+  order and `tests/e2e/installed.spec.ts` verifies the result.
+- 2026-12-04 (opencode, T13): `BrowserHost` (plain browser) reports a fixed fake storage location and
+  refuses `setStorage`; a browser cannot choose local folders. Assumption: this is acceptable for
+  UI development and keeps the renderer free of Node imports.
 

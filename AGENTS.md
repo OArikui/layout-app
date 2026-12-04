@@ -54,7 +54,7 @@ Push the branch and read the Actions result instead of building packages locally
 - Electron security (mandatory): `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP set,
   navigation and `window.open` denied. Validate every IPC argument in `src/main/ipc.ts`.
 - Data files: atomic write (tmp + rename); names validated (no path separators, no `..`); never write outside the data dir.
-- Data dir priority: `LAYOUTAPP_DATA` env > `PORTABLE_EXECUTABLE_DIR/data` > `app.getPath('userData')`.
+- Data dir priority: `LAYOUTAPP_DATA` > `--data-dir` > `location.json` base > `PORTABLE_EXECUTABLE_DIR/data` > `app.getPath('userData')`; categories live in `<base>/<category>` (ADR-0006).
 
 ## UI quality rules (the product's quality bar — see DESIGN.md section 5)
 - No native `<select>`, `<input type=...>` look, or OS dialogs for in-app UI. Use the project's own widgets (`src/renderer/ui/`).

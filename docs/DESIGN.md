@@ -58,7 +58,7 @@
 
 ### 3.2 HostAPI(Host 層。差し替えの境界)
 
-`load / save / remove / list / dataPath / listWindows / openWindow / setFullscreen / isFullscreen / onBeforeQuit / quit`
+`load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / setFullscreen / isFullscreen / onBeforeQuit / quit`
 
 - `ElectronHost`: preload が `contextBridge` で公開し、IPC で main に渡す。
 - `BrowserHost`: `vite` 単体のブラウザ実行用(localStorage)。UI 開発とテストで使う。
@@ -69,7 +69,7 @@
 - 操作はすべてコマンドとして登録する(`screen.maximizeArea` など)。
 - スコープは `global` と `editor:<エディタID>`。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「エディタ固有 → グローバル」。
 - 文字入力中・IME 変換中は、Ctrl/Alt/Meta 付きと F キーのみ受け付ける(コマンドに `whileTyping` が必要)。
-- ユーザー上書きはデータフォルダの `keymap.json`(`command: null` で解除)。
+- ユーザー上書きはデータフォルダの `keymap/keymap.json`(`command: null` で解除)。
 
 ## 4. 操作仕様(Blender 風)
 
@@ -98,16 +98,23 @@
 
 ## 6. 永続化とマルチウィンドウ
 
-保存先の優先順: ① 環境変数 `LAYOUTAPP_DATA` ② ポータブル実行時は exe 隣の `data`(electron-builder の `PORTABLE_EXECUTABLE_DIR`)③ `app.getPath('userData')`。
+保存先の優先順: ① 環境変数 `LAYOUTAPP_DATA` ② コマンドライン `--data-dir=<パス>` ③ `location.json` の `base` ④ ポータブル実行時の exe 隣の `data`(electron-builder の `PORTABLE_EXECUTABLE_DIR`)⑤ `app.getPath('userData')`。① と ② はプロセス全体の指定なので、カテゴリ別の `overrides` は無視する(ADR-0006)。
+
+`location.json` は保存先より前に同期で読む固定の設定ファイルで、`userData`(ポータブルの `data` が書き込める場合はその中)に置く。壊れていても警告 1 回で既定に戻り、起動は止めない。型は `{ version: 1, base?, overrides? }`。
+
+カテゴリは `layouts / presets / themes / keymap / settings / logs` で、既定は `<base>/<カテゴリ>`。設定 → 保存先でフォルダを変更でき、既存データの移動・コピーはコピー成功後に `location.json` を原子的に書き、移動を選んだ場合だけ元ファイルを消す。変更は次回起動から有効。
 
 | ファイル | 内容 |
 |---|---|
-| `layout.main.json` | メインウィンドウのレイアウト |
-| `layout.win-*.json` | 追加ウィンドウ(次回起動時に復元) |
-| `preset.<名前>.json` | 保存したプリセット |
-| `keymap.json` | ユーザーのキー上書き |
+| `layouts/layout.main.json` | メインウィンドウのレイアウト |
+| `layouts/layout.win-*.json` | 追加ウィンドウ(次回起動時に復元) |
+| `presets/preset.<名前>.json` | 保存したプリセット |
+| `themes/theme.<名前>.json` | ユーザーテーマ |
+| `keymap/keymap.json` | ユーザーのキー上書き |
+| `settings/settings.json` | 言語・テーマなどの設定 |
+| `logs/log.*.json` | ログ(v0.2 以降で使用) |
 
-- 書き込みは一時ファイル → rename。保存名は検証し、データフォルダの外へ出さない。
+- 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
 - 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
 - メインを閉じる = アプリ終了。`before-quit` で全ウィンドウに保存を要求し、完了を待って(上限 1.5 秒)終了する。
 
