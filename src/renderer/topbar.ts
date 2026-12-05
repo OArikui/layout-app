@@ -338,6 +338,11 @@ export function mountTopbar(
     };
 
     const cancel = (): void => {
+      // Releasing after Escape/window-leave must not turn into a tab click.
+      if (active) {
+        suppressClickUntil = Date.now() + 350;
+        swallowNextClick();
+      }
       cancelled = true;
       cleanup();
     };
