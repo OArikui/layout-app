@@ -7,6 +7,16 @@ const HEADER_MODES: HeaderMode[] = ['top', 'bottom', 'hidden'];
 
 export type IdFactory = (prefix: string) => string;
 
+/**
+ * 履歴エントリ。`activeId: null` は旧来の「木だけを戻す」スナップショット
+ * (ワークスペース切替を undo で巻き戻さない)。ワークスペース操作だけは
+ * `activeId` も保存し、削除/複製の undo で選択中タブまで戻す。
+ */
+interface HistoryEntry {
+  json: string;
+  activeId: string | null;
+}
+
 function area(editor: string, idFactory: IdFactory): AreaNode {
   return { kind: 'area', id: idFactory('a'), editor, state: undefined };
 }
@@ -91,8 +101,8 @@ export class Store {
 
   private host: HostAPI;
   private key: string;
-  private undoStack: string[] = [];
-  private redoStack: string[] = [];
+  private undoStack: HistoryEntry[] = [];
+  private redoStack: HistoryEntry[] = [];
   private listeners = new Set<() => void>();
   private saveTimer: number | undefined;
   private idFactory: IdFactory;
@@ -159,7 +169,16 @@ export class Store {
   }
 
   pushUndo(before: string): void {
-    this.undoStack.push(before);
+    this.pushEntry({ json: before, activeId: null });
+  }
+
+  /** ワークスペース操作の履歴:選択中タブも undo/redo で戻す */
+  private pushWorkspaceUndo(before: string, activeBefore: string): void {
+    this.pushEntry({ json: before, activeId: activeBefore });
+  }
+
+  private pushEntry(entry: HistoryEntry): void {
+    this.undoStack.push(entry);
     if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
     this.redoStack = [];
     this.emit();
@@ -172,8 +191,11 @@ export class Store {
     this.pushUndo(before);
   }
 
-  private restore(json: string): void {
-    this.state.workspaces = JSON.parse(json) as Workspace[];
+  private restore(entry: HistoryEntry): void {
+    this.state.workspaces = JSON.parse(entry.json) as Workspace[];
+    if (entry.activeId !== null) {
+      this.state.activeId = entry.activeId;
+    }
     if (!this.state.workspaces.some((w) => w.id === this.state.activeId)) {
       this.state.activeId = this.state.workspaces[0]!.id;
     }
@@ -182,7 +204,11 @@ export class Store {
   undo(): void {
     const prev = this.undoStack.pop();
     if (prev === undefined) return;
-    this.redoStack.push(this.snapshot());
+    // 旧来のスナップショット(activeId: null)はタブ選択を巻き戻さない。
+    this.redoStack.push({
+      json: this.snapshot(),
+      activeId: prev.activeId === null ? null : this.state.activeId,
+    });
     this.restore(prev);
     this.emit();
   }
@@ -190,7 +216,10 @@ export class Store {
   redo(): void {
     const next = this.redoStack.pop();
     if (next === undefined) return;
-    this.undoStack.push(this.snapshot());
+    this.undoStack.push({
+      json: this.snapshot(),
+      activeId: next.activeId === null ? null : this.state.activeId,
+    });
     this.restore(next);
     this.emit();
   }
@@ -208,6 +237,67 @@ export class Store {
     const i = list.findIndex((w) => w.id === this.state.activeId);
     const next = list[(i + delta + list.length) % list.length];
     this.switchWorkspace(next!.id);
+  }
+
+  /** ワークスペースを `toIndex` へ移動する(範囲外は端に丸める)。変化なしは false。 */
+  moveWorkspace(id: string, toIndex: number): boolean {
+    const list = this.state.workspaces;
+    const from = list.findIndex((w) => w.id === id);
+    if (from < 0 || !Number.isFinite(toIndex)) return false;
+    const to = Math.max(0, Math.min(list.length - 1, Math.trunc(toIndex)));
+    if (to === from) return false;
+    const activeBefore = this.state.activeId;
+    const before = this.snapshot();
+    const [ws] = list.splice(from, 1);
+    if (!ws) return false;
+    list.splice(to, 0, ws);
+    this.pushWorkspaceUndo(before, activeBefore);
+    return true;
+  }
+
+  /**
+   * ワークスペースを削除する。最後の 1 つは削除しない。
+   * 選択中を消した場合は同じ位置の次のタブ(なければ前)を選択する。
+   */
+  deleteWorkspace(id: string): boolean {
+    const list = this.state.workspaces;
+    if (list.length <= 1) return false;
+    const idx = list.findIndex((w) => w.id === id);
+    if (idx < 0) return false;
+    const activeBefore = this.state.activeId;
+    const before = this.snapshot();
+    const wasActive = activeBefore === id;
+    list.splice(idx, 1);
+    if (wasActive) {
+      const next = list[Math.min(idx, list.length - 1)];
+      if (next) this.state.activeId = next.id;
+    }
+    this.pushWorkspaceUndo(before, activeBefore);
+    return true;
+  }
+
+  /**
+   * ワークスペースをディープコピーする(エリア/分割 ID は新しい ID)。
+   * 元の直後に挿入し、コピーを選択する。`name` は呼び出し側でローカライズする。
+   * 返り値は新しいワークスペース ID(失敗時 null)。
+   */
+  duplicateWorkspace(id: string, name?: string): string | null {
+    const list = this.state.workspaces;
+    const idx = list.findIndex((w) => w.id === id);
+    const source = idx >= 0 ? list[idx] : undefined;
+    if (!source) return null;
+    const activeBefore = this.state.activeId;
+    const before = this.snapshot();
+    const copyName = name?.trim() || `${source.name} copy`;
+    const ws: Workspace = {
+      id: this.idFactory('w'),
+      name: copyName,
+      root: cloneWithNewIds(source.root, this.idFactory),
+    };
+    list.splice(idx + 1, 0, ws);
+    this.state.activeId = ws.id;
+    this.pushWorkspaceUndo(before, activeBefore);
+    return ws.id;
   }
 
   addWorkspace(): void {

@@ -29,6 +29,7 @@ import {
 import type { Store } from './layout/store';
 import type { AppState, Dir, HeaderMode, LNode, Rect, Side } from './layout/types';
 import { createButton } from './ui/button';
+import type { ButtonWidget } from './ui/button';
 import { createDropdown } from './ui/dropdown';
 import type { Dropdown, DropdownOption } from './ui/dropdown';
 import { openMenu } from './ui/menu';
@@ -46,7 +47,8 @@ interface AreaView {
   id: string;
   el: HTMLElement;
   editorSelect: Dropdown;
-  reveal: HTMLElement;
+  hideBtn: ButtonWidget;
+  reveal: ButtonWidget;
   body: HTMLElement;
   editorId: string | null;
   inst: EditorInstance | null;
@@ -238,7 +240,10 @@ export class Screen {
   refreshLabels(): void {
     for (const v of this.views.values()) {
       this.fillSelect(v, v.editorId);
-      v.reveal.title = t('menu.headerShow');
+      v.reveal.el.title = `${t('menu.headerShow')} (${t('shortcut.headerToggle')})`;
+      v.reveal.el.setAttribute('aria-label', t('menu.headerShow'));
+      v.hideBtn.el.title = `${t('menu.headerHide')} (${t('shortcut.headerToggle')})`;
+      v.hideBtn.el.setAttribute('aria-label', t('menu.headerHide'));
     }
     this.backBtn.textContent = t('btn.back');
     this.updateStatus();
@@ -300,6 +305,21 @@ export class Screen {
     editorSelect.el.dataset.areaId = id; // convenient target for keyboard-driven E2E
     editorSelect.onChange((value) => this.store.commit(setEditor(this.store.root, id, value)));
     const spacer = div('spacer');
+    const hideBtn = createButton({
+      // Points toward the edge the header collapses to; layout() flips it for a bottom header.
+      label: '▴',
+      variant: 'icon',
+      className: 'icon-btn header-hide',
+      ariaLabel: t('menu.headerHide'),
+      title: `${t('menu.headerHide')} (${t('shortcut.headerToggle')})`,
+      onClick: () => {
+        const cur = findArea(this.store.root, id)?.header ?? 'top';
+        if (cur === 'hidden') return;
+        this.store.commit(setHeader(this.store.root, id, 'hidden'));
+        // The reveal control replaces the hidden header; keep keyboard focus predictable.
+        this.views.get(id)?.reveal.el.focus();
+      },
+    });
     const maxBtn = createButton({
       label: '⤢',
       variant: 'icon',
@@ -312,11 +332,14 @@ export class Screen {
       label: '▾',
       className: 'header-reveal',
       ariaLabel: t('menu.headerShow'),
-      title: t('menu.headerShow'),
-      onClick: () => this.store.commit(setHeader(this.store.root, id, 'top')),
+      title: `${t('menu.headerShow')} (${t('shortcut.headerToggle')})`,
+      onClick: () => {
+        this.store.commit(setHeader(this.store.root, id, 'top'));
+        this.views.get(id)?.editorSelect.el.focus();
+      },
     });
     const body = div('area-body');
-    header.append(editorSelect.el, spacer, maxBtn.el);
+    header.append(editorSelect.el, spacer, hideBtn.el, maxBtn.el);
     el.append(header, body, reveal.el);
 
     for (const c of ['tl', 'tr', 'bl', 'br'] as const) {
@@ -329,13 +352,14 @@ export class Screen {
       id,
       el,
       editorSelect,
-      reveal: reveal.el,
+      hideBtn,
+      reveal,
       body,
       editorId: null,
       inst: null,
       timers: null,
       notifiedVisible: true,
-      widgets: [editorSelect, maxBtn, reveal],
+      widgets: [editorSelect, hideBtn, maxBtn, reveal],
     };
     header.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -488,6 +512,7 @@ export class Screen {
       const mode: HeaderMode = nodes.get(id)?.header ?? 'top';
       v.el.classList.toggle('hdr-bottom', mode === 'bottom');
       v.el.classList.toggle('hdr-hidden', mode === 'hidden');
+      v.hideBtn.setLabel(mode === 'bottom' ? '▾' : '▴');
       const px: Rect = max
         ? { x: 0, y: 0, w: W, h: H }
         : {
@@ -1003,6 +1028,22 @@ export class Screen {
       target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
     // 文字入力中は、Ctrl/Alt/Meta 付きか F キーだけをショートカットとして扱う
     if (typing && !e.ctrlKey && !e.altKey && !e.metaKey && !/^f\d+$/.test(combo.split('+').pop() ?? '')) return;
+
+    // 0) ワークスペースタブにフォーカスがある間だけ有効なスコープ。
+    //    ここで先に処理することで、矢印キーがエディタや入力欄を壊さない。
+    if (target instanceof HTMLElement && target.closest('[role="tablist"]')) {
+      const tabBinding = this.keymap.lookup('tabs', combo);
+      if (tabBinding?.command) {
+        const tabCmd = getCommand(tabBinding.command);
+        if (tabCmd) {
+          e.preventDefault();
+          void tabCmd.run(
+            tabBinding.args !== undefined ? { areaId: null, args: tabBinding.args } : { areaId: null },
+          );
+          return;
+        }
+      }
+    }
 
     const areaId = this.hoveredId;
     // 1) カーソル下エリアのエディタ固有キーマップ
