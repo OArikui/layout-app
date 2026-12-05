@@ -1,6 +1,15 @@
 # Changelog
 
 ## [Unreleased]
+- UI-1: area headers get a hide button next to maximize (glyph points to the collapsing edge,
+  `Ctrl+Alt+H` in the tooltip); the reveal control restores the header and focus moves to the
+  editor select. Workspace tabs are now a keyboard-operable tablist: pointer drag reordering with a
+  drop indicator and auto-scroll, Alt+Arrow reordering, arrow-key focus movement, right-click /
+  Shift+F10 menu (rename, duplicate, move left/right, delete with confirmation, new workspace), an
+  inline rename shared by double click and the menu (IME-safe, Escape cancels, empty names rejected),
+  and one undo step per change. Added `Store.moveWorkspace/deleteWorkspace/duplicateWorkspace`
+  (active tab restored on undo), persisted tab order, a reusable confirm dialog, ja/en strings,
+  theme-token styling, unit and E2E tests, and DESIGN/blender-behavior docs.
 - T13: configurable storage locations. Added category folders (`layouts`, `presets`, `themes`,
   `keymap`, `settings`, `logs`) under a configurable base, a fixed `location.json` bootstrap
   (`userData` or portable `data`) with `LAYOUTAPP_DATA` > `--data-dir` > `location.base` >
