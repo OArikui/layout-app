@@ -89,4 +89,19 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
 - 2026-12-04 (opencode, T13): `BrowserHost` (plain browser) reports a fixed fake storage location and
   refuses `setStorage`; a browser cannot choose local folders. Assumption: this is acceptable for
   UI development and keeps the renderer free of Node imports.
+- 2026-12-05 (opencode, UI-1): workspace history entries. Move/delete/duplicate now record the active
+  tab as well, so undo restores both the list and the selection. Existing operations (tree edits,
+  `addWorkspace`, rename) keep the previous list-only snapshot semantics; switching tabs is still
+  not an undo step. Assumption: this improves only the three new operations without changing the
+  meaning of existing undo.
+- 2026-12-05 (opencode, UI-1): the duplicate name suffix comes from i18n (`tab.copySuffix`) and is
+  passed into `Store.duplicateWorkspace`; calling the store without a name falls back to
+  `<name> copy`. The store stays free of UI/i18n imports.
+- 2026-12-05 (opencode, UI-1): "hidden" does not remember whether the header was top or bottom, so
+  the reveal control restores `top` (same as the existing `screen.headerToggle`). Remembering the
+  previous side would need another field or a separate hidden flag; left for a later polish pass.
+- 2026-12-05 (opencode, UI-1): tab keyboard bindings live in a new `tabs` keymap scope. `Screen`
+  checks it only while focus is inside `[role="tablist"]`, so plain Arrow keys do not collide with
+  editors or text fields. Right-clicking the empty strip offers only "New workspace" as specified;
+  the `+` button shares that menu.
 

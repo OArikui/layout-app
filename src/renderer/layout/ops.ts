@@ -173,18 +173,28 @@ export function neighbor(root: LNode, id: string, side: Side): string | null {
   return null;
 }
 
-/** ワークスペース複製用:ID を振り直したディープコピー */
-export function cloneWithNewIds(root: LNode): LNode {
+/**
+ * ワークスペース複製用:ID を振り直したディープコピー。
+ * `idFactory` を渡すと Store の注入可能な ID 生成器をそのまま使える(テストで決定的)。
+ */
+export function cloneWithNewIds(root: LNode, idFactory: (prefix: string) => string = genId): LNode {
   const walk = (n: LNode): LNode =>
     n.kind === 'area'
       ? {
           kind: 'area',
-          id: genId('a'),
+          id: idFactory('a'),
           editor: n.editor,
           state: cloneState(n.state),
           header: n.header,
         }
-      : { kind: 'split', id: genId('s'), dir: n.dir, ratio: n.ratio, a: walk(n.a), b: walk(n.b) };
+      : {
+          kind: 'split',
+          id: idFactory('s'),
+          dir: n.dir,
+          ratio: n.ratio,
+          a: walk(n.a),
+          b: walk(n.b),
+        };
   return walk(root);
 }
 

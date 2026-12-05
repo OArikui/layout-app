@@ -100,13 +100,13 @@ test.describe('performance budgets', () => {
 
       // Maximize an area that is not the clock: the clock is hidden but stays mounted.
       const other = page.locator('#screen .area').filter({ hasNot: page.locator('.ed-clock') }).first();
-      await other.locator('.icon-btn').click();
+      await other.locator('.header-max').click();
       await expect(page.locator('#screen .area.maximized .ed-clock')).toHaveCount(0);
       await reset();
       await page.waitForTimeout(3000);
       expect(await read(), 'hidden clock must not tick').toBe(0);
 
-      await other.locator('.icon-btn').click();
+      await other.locator('.header-max').click();
       await expect(clock).toBeVisible();
       await reset();
       await page.waitForTimeout(3000);

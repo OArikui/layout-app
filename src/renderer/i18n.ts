@@ -4,6 +4,19 @@ import type { Lang } from './layout/types';
 const ja = {
   'app.title': 'レイアウトアプリ',
   'tab.add': 'ワークスペースを追加',
+  'tab.list': 'ワークスペース',
+  'tab.menu': 'ワークスペースメニュー',
+  'tab.rename': '名前を変更',
+  'tab.duplicate': '複製',
+  'tab.moveLeft': '左へ移動',
+  'tab.moveRight': '右へ移動',
+  'tab.delete': '削除',
+  'tab.new': '新しいワークスペース',
+  'tab.copySuffix': 'のコピー',
+  'tab.deleteTitle': 'ワークスペースを削除',
+  'tab.deleteMessage': 'このワークスペースとエリアの内容は破棄されます。',
+  'tab.deleteConfirm': '削除する',
+  'tab.cancel': 'キャンセル',
   'btn.undo': '元に戻す',
   'btn.redo': 'やり直す',
   'btn.reset': '初期化',
@@ -103,6 +116,9 @@ const ja = {
   'shortcut.maximize': 'Ctrl+Space',
   'shortcut.fullscreen': 'Ctrl+Alt+Space',
   'shortcut.contextMenu': 'Shift+F10',
+  'shortcut.headerToggle': 'Ctrl+Alt+H',
+  'shortcut.workspacePrev': 'Ctrl+PageUp',
+  'shortcut.workspaceNext': 'Ctrl+PageDown',
 } as const;
 
 export type Key = keyof typeof ja;
@@ -110,6 +126,19 @@ export type Key = keyof typeof ja;
 const en: Record<Key, string> = {
   'app.title': 'Layout App',
   'tab.add': 'Add workspace',
+  'tab.list': 'Workspaces',
+  'tab.menu': 'Workspace menu',
+  'tab.rename': 'Rename',
+  'tab.duplicate': 'Duplicate',
+  'tab.moveLeft': 'Move Left',
+  'tab.moveRight': 'Move Right',
+  'tab.delete': 'Delete',
+  'tab.new': 'New Workspace',
+  'tab.copySuffix': ' copy',
+  'tab.deleteTitle': 'Delete Workspace',
+  'tab.deleteMessage': 'This workspace and the contents of its areas will be discarded.',
+  'tab.deleteConfirm': 'Delete',
+  'tab.cancel': 'Cancel',
   'btn.undo': 'Undo',
   'btn.redo': 'Redo',
   'btn.reset': 'Reset',
@@ -209,6 +238,9 @@ const en: Record<Key, string> = {
   'shortcut.maximize': 'Ctrl+Space',
   'shortcut.fullscreen': 'Ctrl+Alt+Space',
   'shortcut.contextMenu': 'Shift+F10',
+  'shortcut.headerToggle': 'Ctrl+Alt+H',
+  'shortcut.workspacePrev': 'Ctrl+PageUp',
+  'shortcut.workspaceNext': 'Ctrl+PageDown',
 };
 
 export const dicts: Record<Lang, Record<Key, string>> = { ja, en };

@@ -55,6 +55,7 @@
 - 二分木 `Split{dir:'row'|'col', ratio, a, b}` / `Area{id, editor, state, header?}`。座標は 0..1 に正規化。
 - 操作は純関数: `splitArea` / `joinAreas` / `swapAreas` / `setEditor` / `resizeSplit` / `setHeader` / `cloneWithNewIds` / `singleAreaRoot`。
 - 結合は幾何的に判定(辺を完全に共有する場合のみ)。Undo/Redo はワークスペース全体の JSON スナップショット(最大 100)。
+- ワークスペースの移動・削除・複製も同じ履歴に載る(この 3 操作だけは選択中タブも一緒に戻す)。
 
 ### 3.2 HostAPI(Host 層。差し替えの境界)
 
@@ -67,7 +68,7 @@
 ### 3.3 コマンドとキーマップ(M2 から変更なし)
 
 - 操作はすべてコマンドとして登録する(`screen.maximizeArea` など)。
-- スコープは `global` と `editor:<エディタID>`。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「エディタ固有 → グローバル」。
+- スコープは `global`、`editor:<エディタID>`、`tabs`(ワークスペースタブにフォーカスがある間だけ)。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「タブ → エディタ固有 → グローバル」。
 - 文字入力中・IME 変換中は、Ctrl/Alt/Meta 付きと F キーのみ受け付ける(コマンドに `whileTyping` が必要)。
 - ユーザー上書きはデータフォルダの `keymap/keymap.json`(`command: null` で解除)。
 
@@ -82,8 +83,10 @@
 | Ctrl+角ドラッグ | 入れ替え |
 | 境界ドラッグ | リサイズ。1/4・1/3・1/2・2/3・3/4 にスナップ(Alt で無効)、最小 90px |
 | 境界/ヘッダー右クリック | メニュー。分割・結合・入れ替えはモーダル(プレビュー追従、クリック確定、Esc/右クリック取消) |
+| エリアヘッダー | ヘッダー右上の最大化ボタンの隣に「隠す」ボタン。上ヘッダーは ▴、下ヘッダーは ▾(折りたたみ先を向く)。隠すと小さな表示ボタンが残り、押すとヘッダーが戻る(フォーカスはエディタ選択へ)。 |
+| ワークスペースタブ | タブのドラッグ、Alt+←/→ で並べ替え。←/→ はフォーカス移動(roving tabindex、`role=tablist/tab`、`aria-selected`)。右クリック / Shift+F10 / ContextMenu で名前変更・複製・左/右へ移動・削除(最後の 1 つは無効、削除は確認)・新規。空のタブ帯の右クリックは新規のみ。 |
 
-既定キー: Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、Ctrl+Alt+H / J(ヘッダー表示/上下反転)、Shift+F1〜F4(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z。
+既定キー: Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、Ctrl+Alt+H / J(ヘッダー表示/上下反転)、Shift+F1〜F4(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z。タブにフォーカスがある間だけ、←/→(タブ間フォーカス)と Alt+←/→(タブ移動)、Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効になる。
 
 ## 5. UI 品質基準(Blender の質感)
 
