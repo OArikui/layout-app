@@ -42,6 +42,7 @@ test('area header can be hidden with the new button and restored with keyboard o
     const select = area.locator('.editor-select');
 
     await expect(hide).toBeVisible();
+    await expect(reveal).toBeHidden();
     await hide.click();
     await expect(area).toHaveClass(/hdr-hidden/);
     await expect(reveal).toBeVisible();
@@ -49,6 +50,7 @@ test('area header can be hidden with the new button and restored with keyboard o
 
     await reveal.click();
     await expect(area).not.toHaveClass(/hdr-hidden/);
+    await expect(reveal).toBeHidden();
     await expect(select).toBeFocused();
 
     // Keyboard-only: Tab from the editor select reaches the hide button, Space hides.

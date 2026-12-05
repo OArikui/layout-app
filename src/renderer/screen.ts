@@ -323,7 +323,7 @@ export class Screen {
     const maxBtn = createButton({
       label: '⤢',
       variant: 'icon',
-      className: 'icon-btn',
+      className: 'icon-btn header-max',
       ariaLabel: t('btn.maximize'),
       title: t('btn.maximize'),
       onClick: () => this.toggleMaximize(id),
