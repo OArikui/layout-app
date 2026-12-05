@@ -165,8 +165,20 @@ test('workspace tabs reorder by drag, Alt+Arrow and menus, and the order survive
       .click();
     await expect(copyTab).toHaveAttribute('contenteditable', 'true');
     await page.keyboard.type('Renamed');
+    // Alt+Arrow belongs to the text while renaming: it must not reorder the tab out from under the editor.
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect.poll(names2).toEqual(['Debug', 'Renamed', 'Layout']);
+    await expect(copyTab).toHaveAttribute('contenteditable', 'true');
     await page.keyboard.press('Enter');
     await expect.poll(names2).toEqual(['Debug', 'Renamed', 'Layout']);
+
+    // Double click opens the same inline editor; Escape restores the old name.
+    await tabs2.first().dblclick();
+    await expect(tabs2.first()).toHaveAttribute('contenteditable', 'true');
+    await page.keyboard.type('Discarded');
+    await page.keyboard.press('Escape');
+    await expect.poll(names2).toEqual(['Debug', 'Renamed', 'Layout']);
+    await expect(tabs2.first()).toHaveAttribute('contenteditable', 'false');
 
     // Delete asks for confirmation and removes the workspace.
     await tabs2.filter({ hasText: /^Renamed$/ }).click({ button: 'right' });

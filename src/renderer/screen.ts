@@ -1031,7 +1031,8 @@ export class Screen {
 
     // 0) ワークスペースタブにフォーカスがある間だけ有効なスコープ。
     //    ここで先に処理することで、矢印キーがエディタや入力欄を壊さない。
-    if (target instanceof HTMLElement && target.closest('[role="tablist"]')) {
+    //    タブ名の編集中(contenteditable)は Alt+←/→ も文字移動に譲る。
+    if (target instanceof HTMLElement && target.closest('[role="tablist"]') && !target.isContentEditable) {
       const tabBinding = this.keymap.lookup('tabs', combo);
       if (tabBinding?.command) {
         const tabCmd = getCommand(tabBinding.command);
