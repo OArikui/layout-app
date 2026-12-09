@@ -68,6 +68,7 @@ body.cur-cross, body.cur-cross * { cursor: crosshair !important; user-select: no
 .area.hdr-hidden .area-header { display: none; }
 .area .header-reveal { display: none; position: absolute; top: 0; right: 18px; z-index: 4; font-size: 12px; color: var(--c-text-dim); background: var(--c-surface); border: 1px solid var(--c-border); border-top: none; border-radius: 0 0 var(--radius) var(--radius); cursor: pointer; opacity: 0.5; }
 .area .header-reveal:hover { background: var(--c-surface); opacity: 1; color: var(--c-text); }
+.area.hdr-bottom .header-reveal { top: auto; bottom: 0; border-top: 1px solid var(--c-border); border-bottom: none; border-radius: var(--radius) var(--radius) 0 0; }
 .area.hdr-hidden .header-reveal { display: inline-flex; }
 
 .back-btn { display: none; position: absolute; top: var(--sp-4); right: var(--sp-4); z-index: 50; padding: var(--sp-2) var(--sp-5); background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-border); border-radius: var(--radius); font: inherit; cursor: pointer; opacity: 0.35; }

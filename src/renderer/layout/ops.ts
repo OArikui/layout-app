@@ -9,7 +9,7 @@ import {
   unionRect,
 } from './geometry';
 import type { Placed } from './geometry';
-import type { AreaNode, Dir, HeaderMode, LNode, Side, SplitNode } from './types';
+import type { AreaNode, Dir, HeaderMode, HeaderSide, LNode, Side, SplitNode } from './types';
 
 let counter = 0;
 export function genId(prefix: string): string {
@@ -55,6 +55,7 @@ export function splitArea(
         editor: n.editor,
         state: cloneState(n.state),
         header: n.header,
+        headerSide: n.headerSide,
       };
       const r = clamp(ratio, 0.02, 0.98);
       return newFirst
@@ -186,6 +187,7 @@ export function cloneWithNewIds(root: LNode, idFactory: (prefix: string) => stri
           editor: n.editor,
           state: cloneState(n.state),
           header: n.header,
+          headerSide: n.headerSide,
         }
       : {
           kind: 'split',
@@ -198,11 +200,58 @@ export function cloneWithNewIds(root: LNode, idFactory: (prefix: string) => stri
   return walk(root);
 }
 
-/** ヘッダーの位置/表示を変更する */
+/** ヘッダーの位置/表示を変更する。隠すときは現在の側を headerSide に覚える。 */
 export function setHeader(root: LNode, areaId: string, mode: HeaderMode): LNode {
   const walk = (n: LNode): LNode => {
-    if (n.kind === 'area')
-      return n.id === areaId && (n.header ?? 'top') !== mode ? { ...n, header: mode } : n;
+    if (n.kind !== 'area' || n.id !== areaId) {
+      if (n.kind === 'area') return n;
+      const a = walk(n.a);
+      const b = walk(n.b);
+      return a === n.a && b === n.b ? n : { ...n, a, b };
+    }
+    const cur: HeaderMode = n.header ?? 'top';
+    if (mode === 'hidden') {
+      // hidden -> hidden keeps the remembered side.
+      if (cur === 'hidden') return n;
+      return { ...n, header: 'hidden', headerSide: cur };
+    }
+    // Shown modes keep headerSide in sync. A legacy area whose header/modifier is
+    // already the requested side stays untouched (no need to add the field).
+    if (cur === mode && (n.headerSide ?? mode) === mode) return n;
+    return { ...n, header: mode, headerSide: mode };
+  };
+  return walk(root);
+}
+
+/** 隠れたヘッダーを headerSide(なければ top)で再表示する。表示中は何もしない。 */
+export function revealHeader(root: LNode, areaId: string): LNode {
+  const walk = (n: LNode): LNode => {
+    if (n.kind === 'area') {
+      if (n.id !== areaId || (n.header ?? 'top') !== 'hidden') return n;
+      return { ...n, header: n.headerSide ?? 'top' };
+    }
+    const a = walk(n.a);
+    const b = walk(n.b);
+    return a === n.a && b === n.b ? n : { ...n, a, b };
+  };
+  return walk(root);
+}
+
+/**
+ * ヘッダーを上下反転する。隠れている間は記憶している側だけを変え、隠したままにする
+ * (再表示したときにユーザーの選んだ側へ戻す)。
+ */
+export function flipHeader(root: LNode, areaId: string): LNode {
+  const walk = (n: LNode): LNode => {
+    if (n.kind === 'area') {
+      if (n.id !== areaId) return n;
+      const cur: HeaderMode = n.header ?? 'top';
+      if (cur === 'hidden') {
+        const side: HeaderSide = n.headerSide ?? 'top';
+        return { ...n, headerSide: side === 'top' ? 'bottom' : 'top' };
+      }
+      return setHeader(n, areaId, cur === 'top' ? 'bottom' : 'top');
+    }
     const a = walk(n.a);
     const b = walk(n.b);
     return a === n.a && b === n.b ? n : { ...n, a, b };
@@ -218,5 +267,6 @@ export function singleAreaRoot(area: AreaNode): AreaNode {
     editor: area.editor,
     state: cloneState(area.state),
     header: area.header,
+    headerSide: area.headerSide,
   };
 }

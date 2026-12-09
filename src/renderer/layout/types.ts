@@ -9,7 +9,8 @@ export interface Rect {
   h: number;
 }
 
-export type HeaderMode = 'top' | 'bottom' | 'hidden';
+export type HeaderSide = 'top' | 'bottom';
+export type HeaderMode = HeaderSide | 'hidden';
 
 export interface AreaNode {
   kind: 'area';
@@ -19,6 +20,8 @@ export interface AreaNode {
   // ヘッダーの位置/表示(省略時は top)。
   // `| undefined` は exactOptionalPropertyTypes 対応(JSON ではキー欠落と同じ扱い)
   header?: HeaderMode | undefined;
+  // 隠したヘッダーを再表示する側。古い保存データでは欠落(top として扱う)。
+  headerSide?: HeaderSide | undefined;
 }
 
 export interface SplitNode {
