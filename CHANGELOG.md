@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+- UI-2: a hidden area header now remembers the side it was hidden from (`headerSide`, absent in old
+  layouts means `top`). Revealing via the button, `Ctrl+Alt+H` or the context menu restores that
+  side; `Ctrl+Alt+J` while hidden flips only the remembered side, so the reveal control moves to the
+  matching edge with a glyph pointing where the header will expand. `setHeader` keeps the field in
+  sync, `revealHeader`/`flipHeader` are pure ops, every copy site (split/join/swap/duplicate,
+  single-window copy, presets, snapshot/undo) carries the field, and unknown values are dropped
+  during load without rejecting the layout. Unit and E2E coverage includes persistence across a
+  relaunch.
 - UI-1: area headers get a hide button next to maximize (glyph points to the collapsing edge,
   `Ctrl+Alt+H` in the tooltip); the reveal control restores the header and focus moves to the
   editor select. Workspace tabs are now a keyboard-operable tablist: pointer drag reordering with a
