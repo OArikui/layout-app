@@ -16,5 +16,6 @@ prototype and have not yet been checked against Blender.
 | B8 | Header | Header can be hidden, flipped top/bottom. A hidden header leaves a small reveal control. | unverified |
 | B9 | Hover focus | Key events go to the area under the pointer, not the keyboard-focused area. | unverified |
 | B10 | Cursor feedback | Cursor changes for edge resize and during corner operations. | unverified |
+| B11 | Workspace tabs | Right-clicking a workspace tab offers Rename / Duplicate / Delete; tabs can be dragged to reorder. Our v0.1.0 menu also has Move Left/Right and New Workspace, and reordering is keyboard-operable (Alt+Arrow). | unverified |
 
 Claude: fill in `verified` / corrections after comparing with Blender (UI behavior and, for rules, its source).

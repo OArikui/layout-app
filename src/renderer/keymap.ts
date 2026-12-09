@@ -96,6 +96,19 @@ export function comboFromEvent(e: {
   return parts.join('+');
 }
 
+/**
+ * Bindings that only apply while a workspace tab has keyboard focus. The Screen looks up this
+ * scope before `global`, so plain arrow keys keep working in editors and text fields.
+ */
+const TAB_DEFAULTS: Binding[] = [
+  { key: 'left', command: 'workspace.tabFocusPrev', scope: 'tabs' },
+  { key: 'right', command: 'workspace.tabFocusNext', scope: 'tabs' },
+  { key: 'alt+left', command: 'workspace.tabMoveLeft', scope: 'tabs' },
+  { key: 'alt+right', command: 'workspace.tabMoveRight', scope: 'tabs' },
+  { key: 'shift+f10', command: 'workspace.tabMenu', scope: 'tabs' },
+  { key: 'contextmenu', command: 'workspace.tabMenu', scope: 'tabs' },
+];
+
 const GLOBAL_DEFAULTS: Binding[] = [
   { key: 'ctrl+space', command: 'screen.maximizeArea' },
   { key: 'ctrl+shift+m', command: 'screen.maximizeArea' },
@@ -129,6 +142,7 @@ export class Keymap {
   rebuildDefaults(): void {
     this.defaults.clear();
     for (const b of GLOBAL_DEFAULTS) this.defaults.set(Keymap.k('global', b.key), b);
+    for (const b of TAB_DEFAULTS) this.defaults.set(Keymap.k(b.scope ?? 'global', b.key), b);
     for (const def of listEditors()) {
       if (def.shortcut) {
         this.defaults.set(Keymap.k('global', def.shortcut), {
