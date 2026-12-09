@@ -52,8 +52,9 @@
 
 ### 3.1 レイアウトモデル(M2 から変更なし)
 
-- 二分木 `Split{dir:'row'|'col', ratio, a, b}` / `Area{id, editor, state, header?}`。座標は 0..1 に正規化。
-- 操作は純関数: `splitArea` / `joinAreas` / `swapAreas` / `setEditor` / `resizeSplit` / `setHeader` / `cloneWithNewIds` / `singleAreaRoot`。
+- 二分木 `Split{dir:'row'|'col', ratio, a, b}` / `Area{id, editor, state, header?, headerSide?}`。座標は 0..1 に正規化。
+- `header` は `top | bottom | hidden`、`headerSide` は隠したヘッダーを戻す側(`top | bottom`、省略時は `top`)。古い保存データに `headerSide` がなくてもそのまま読める。
+- 操作は純関数: `splitArea` / `joinAreas` / `swapAreas` / `setEditor` / `resizeSplit` / `setHeader` / `revealHeader` / `flipHeader` / `cloneWithNewIds` / `singleAreaRoot`。
 - 結合は幾何的に判定(辺を完全に共有する場合のみ)。Undo/Redo はワークスペース全体の JSON スナップショット(最大 100)。
 - ワークスペースの移動・削除・複製も同じ履歴に載る(この 3 操作だけは選択中タブも一緒に戻す)。
 
@@ -83,7 +84,7 @@
 | Ctrl+角ドラッグ | 入れ替え |
 | 境界ドラッグ | リサイズ。1/4・1/3・1/2・2/3・3/4 にスナップ(Alt で無効)、最小 90px |
 | 境界/ヘッダー右クリック | メニュー。分割・結合・入れ替えはモーダル(プレビュー追従、クリック確定、Esc/右クリック取消) |
-| エリアヘッダー | ヘッダー右上の最大化ボタンの隣に「隠す」ボタン。上ヘッダーは ▴、下ヘッダーは ▾(折りたたみ先を向く)。隠すと小さな表示ボタンが残り、押すとヘッダーが戻る(フォーカスはエディタ選択へ)。 |
+| エリアヘッダー | ヘッダー右上の最大化ボタンの隣に「隠す」ボタン。上ヘッダーは ▴、下ヘッダーは ▾(折りたたみ先を向く)。隠しても側を覚えており、表示ボタンは戻る側の端(上/下)に出る(上ヘッダーは ▾、下ヘッダーは ▴)。表示すると元の側に戻り、フォーカスはエディタ選択へ。 |
 | ワークスペースタブ | タブのドラッグ、Alt+←/→ で並べ替え。←/→ はフォーカス移動(roving tabindex、`role=tablist/tab`、`aria-selected`)。右クリック / Shift+F10 / ContextMenu で名前変更・複製・左/右へ移動・削除(最後の 1 つは無効、削除は確認)・新規。空のタブ帯の右クリックは新規のみ。 |
 
 既定キー: Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、Ctrl+Alt+H / J(ヘッダー表示/上下反転)、Shift+F1〜F4(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z。タブにフォーカスがある間だけ、←/→(タブ間フォーカス)と Alt+←/→(タブ移動)、Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効になる。

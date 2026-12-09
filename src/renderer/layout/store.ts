@@ -1,9 +1,10 @@
 import type { HostAPI } from '../../shared/host';
-import type { AppState, AreaNode, Dir, HeaderMode, Lang, LNode, SplitNode, Workspace } from './types';
+import type { AppState, AreaNode, Dir, HeaderMode, HeaderSide, Lang, LNode, SplitNode, Workspace } from './types';
 import { genId, cloneWithNewIds } from './ops';
 
 const MAX_HISTORY = 100;
 const HEADER_MODES: HeaderMode[] = ['top', 'bottom', 'hidden'];
+const HEADER_SIDES: HeaderSide[] = ['top', 'bottom'];
 
 export type IdFactory = (prefix: string) => string;
 
@@ -44,6 +45,10 @@ function isNode(x: unknown, seen: Set<string>): x is LNode {
   if (typeof n.id !== 'string' || seen.has(n.id)) return false;
   seen.add(n.id);
   if (n.kind === 'area') {
+    // 不明な headerSide は捨てる(古い/壊れた保存データでもレイアウト全体は失わない)。
+    if (n.headerSide !== undefined && !HEADER_SIDES.includes(n.headerSide as HeaderSide)) {
+      delete n.headerSide;
+    }
     return (
       typeof n.editor === 'string' &&
       (n.header === undefined || HEADER_MODES.includes(n.header as HeaderMode))

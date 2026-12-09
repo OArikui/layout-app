@@ -16,10 +16,12 @@ import {
   clampRatio,
   findArea,
   findSplit,
+  flipHeader,
   genId,
   joinAreas,
   neighbor,
   resizeSplit,
+  revealHeader,
   setEditor,
   setHeader,
   singleAreaRoot,
@@ -27,7 +29,7 @@ import {
   swapAreas,
 } from './layout/ops';
 import type { Store } from './layout/store';
-import type { AppState, Dir, HeaderMode, LNode, Rect, Side } from './layout/types';
+import type { AppState, Dir, HeaderMode, HeaderSide, LNode, Rect, Side } from './layout/types';
 import { createButton } from './ui/button';
 import type { ButtonWidget } from './ui/button';
 import { createDropdown } from './ui/dropdown';
@@ -176,7 +178,11 @@ export class Screen {
       run: (c) => {
         if (!c.areaId) return;
         const cur = findArea(this.store.root, c.areaId)?.header ?? 'top';
-        this.store.commit(setHeader(this.store.root, c.areaId, cur === 'hidden' ? 'top' : 'hidden'));
+        this.store.commit(
+          cur === 'hidden'
+            ? revealHeader(this.store.root, c.areaId)
+            : setHeader(this.store.root, c.areaId, 'hidden'),
+        );
       },
     });
     registerCommand({
@@ -184,9 +190,7 @@ export class Screen {
       needsArea: true,
       run: (c) => {
         if (!c.areaId) return;
-        const cur = findArea(this.store.root, c.areaId)?.header ?? 'top';
-        const next: HeaderMode = cur === 'top' ? 'bottom' : 'top';
-        this.store.commit(setHeader(this.store.root, c.areaId, next));
+        this.store.commit(flipHeader(this.store.root, c.areaId));
       },
     });
     registerCommand({ id: 'screen.areaToWindow', needsArea: true, run: (c) => this.areaToWindow(c.areaId) });
@@ -334,7 +338,7 @@ export class Screen {
       ariaLabel: t('menu.headerShow'),
       title: `${t('menu.headerShow')} (${t('shortcut.headerToggle')})`,
       onClick: () => {
-        this.store.commit(setHeader(this.store.root, id, 'top'));
+        this.store.commit(revealHeader(this.store.root, id));
         this.views.get(id)?.editorSelect.el.focus();
       },
     });
@@ -509,10 +513,14 @@ export class Screen {
       }
       v.el.style.display = '';
       v.el.classList.toggle('maximized', id === max);
-      const mode: HeaderMode = nodes.get(id)?.header ?? 'top';
-      v.el.classList.toggle('hdr-bottom', mode === 'bottom');
+      const node = nodes.get(id);
+      const mode: HeaderMode = node?.header ?? 'top';
+      // A hidden header keeps the side it will return to; use it for the reveal control.
+      const side: HeaderSide = mode === 'hidden' ? (node?.headerSide ?? 'top') : mode;
+      v.el.classList.toggle('hdr-bottom', side === 'bottom');
       v.el.classList.toggle('hdr-hidden', mode === 'hidden');
       v.hideBtn.setLabel(mode === 'bottom' ? '▾' : '▴');
+      v.reveal.setLabel(side === 'bottom' ? '▴' : '▾');
       const px: Rect = max
         ? { x: 0, y: 0, w: W, h: H }
         : {
@@ -977,11 +985,16 @@ export class Screen {
       null,
       {
         label: mode === 'hidden' ? t('menu.headerShow') : t('menu.headerHide'),
-        run: () => this.store.commit(setHeader(this.store.root, areaId, mode === 'hidden' ? 'top' : 'hidden')),
+        run: () =>
+          this.store.commit(
+            mode === 'hidden'
+              ? revealHeader(this.store.root, areaId)
+              : setHeader(this.store.root, areaId, 'hidden'),
+          ),
       },
       {
         label: t('menu.headerFlip'),
-        run: () => this.store.commit(setHeader(this.store.root, areaId, mode === 'bottom' ? 'top' : 'bottom')),
+        run: () => this.store.commit(flipHeader(this.store.root, areaId)),
       },
       null,
       { label: t('menu.toWindow'), run: () => void this.areaToWindow(areaId) },

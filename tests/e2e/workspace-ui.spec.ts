@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 
 function childEnv(): Record<string, string> {
   const env: Record<string, string> = {};
@@ -28,19 +28,25 @@ async function launchApp(dataDir: string): Promise<Launched> {
   return { app, page };
 }
 
-test('area header can be hidden with the new button and restored with keyboard or undo', async () => {
-  test.setTimeout(60_000);
+async function headerIsBelowBody(area: Locator): Promise<boolean> {
+  const header = await area.locator('.area-header').boundingBox();
+  const body = await area.locator('.area-body').boundingBox();
+  if (!header || !body) throw new Error('header/body box missing');
+  return header.y > body.y;
+}
+
+test('area header remembers the side it was hidden from', async () => {
+  test.setTimeout(90_000);
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-header-e2e-'));
   let app: ElectronApplication | undefined;
   try {
     const launched = await launchApp(dataDir);
     app = launched.app;
-    const page = launched.page;
-    const area = page.locator('#screen .area[data-area-id]').first();
-    const hide = area.locator('.header-hide');
-    const reveal = area.locator('.header-reveal');
+    let page = launched.page;
+    let area = page.locator('#screen .area[data-area-id]').first();
+    let hide = area.locator('.header-hide');
+    let reveal = area.locator('.header-reveal');
     const select = area.locator('.editor-select');
-
     await expect(hide).toBeVisible();
     await expect(reveal).toBeHidden();
     await hide.click();
@@ -74,6 +80,88 @@ test('area header can be hidden with the new button and restored with keyboard o
     await expect(area).toHaveClass(/hdr-hidden/);
     await page.keyboard.press('Control+z');
     await expect(area).not.toHaveClass(/hdr-hidden/);
+
+    // Flip to a bottom header; hiding and revealing must return to the bottom.
+    await area.hover();
+    await page.keyboard.press('Control+Alt+j');
+    await expect(area).toHaveClass(/hdr-bottom/);
+    await expect.poll(() => headerIsBelowBody(area)).toBe(true);
+
+    await hide.click();
+    await expect(reveal).toHaveText('▴');
+    await reveal.click();
+    await expect(area).toHaveClass(/hdr-bottom/);
+    await expect.poll(() => headerIsBelowBody(area)).toBe(true);
+
+    // Flip while hidden changes where the header comes back, without revealing it.
+    await hide.click();
+    await area.hover();
+    await page.keyboard.press('Control+Alt+j');
+    await expect(area).toHaveClass(/hdr-hidden/);
+    await expect(area).not.toHaveClass(/hdr-bottom/);
+    await expect(reveal).toHaveText('▾');
+    await reveal.click();
+    await expect(area).not.toHaveClass(/hdr-bottom/);
+    await expect.poll(() => headerIsBelowBody(area)).toBe(false);
+
+    // Ctrl+Alt+H hides and reveals to the remembered side (keyboard-only path).
+    await area.hover();
+    await page.keyboard.press('Control+Alt+h');
+    await expect(area).toHaveClass(/hdr-hidden/);
+    await page.keyboard.press('Control+Alt+h');
+    await expect(area).not.toHaveClass(/hdr-hidden/);
+    await expect(area).not.toHaveClass(/hdr-bottom/);
+
+    // Leave a bottom header hidden, wait for the debounced save, then relaunch.
+    await page.keyboard.press('Control+Alt+j');
+    await expect(area).toHaveClass(/hdr-bottom/);
+    await page.keyboard.press('Control+Alt+h');
+    await expect(area).toHaveClass(/hdr-hidden/);
+    await expect(reveal).toHaveText('▴');
+    await page.waitForTimeout(800);
+    await app.close();
+    app = undefined;
+
+    const relaunched = await launchApp(dataDir);
+    app = relaunched.app;
+    page = relaunched.page;
+    area = page.locator('#screen .area[data-area-id]').first();
+    hide = area.locator('.header-hide');
+    reveal = area.locator('.header-reveal');
+
+    await expect(area).toHaveClass(/hdr-hidden/);
+    await expect(area).toHaveClass(/hdr-bottom/);
+    await expect(reveal).toHaveText('▴');
+    const revealBox = await reveal.boundingBox();
+    const areaBox = await area.boundingBox();
+    if (!revealBox || !areaBox) throw new Error('reveal/area box missing');
+    expect(revealBox.y).toBeGreaterThan(areaBox.y + areaBox.height / 2);
+
+    await reveal.click();
+    await expect(area).not.toHaveClass(/hdr-hidden/);
+    await expect(area).toHaveClass(/hdr-bottom/);
+    await expect.poll(() => headerIsBelowBody(area)).toBe(true);
+
+    // The context menu's Show Header uses the same remembered side.
+    await area.hover();
+    await page.keyboard.press('Control+Alt+h');
+    await expect(area).toHaveClass(/hdr-hidden/);
+    await reveal.click({ button: 'right' });
+    await page
+      .locator('.ui-menu [role="menuitem"]')
+      .filter({ hasText: /ヘッダーを表示|Show Header/ })
+      .click();
+    await expect(area).not.toHaveClass(/hdr-hidden/);
+    await expect(area).toHaveClass(/hdr-bottom/);
+
+    // Recovered state also works through the keyboard toggle.
+    await area.hover();
+    await page.keyboard.press('Control+Alt+h');
+    await expect(area).toHaveClass(/hdr-hidden/);
+    await page.keyboard.press('Control+Alt+h');
+    await expect(area).not.toHaveClass(/hdr-hidden/);
+    await expect(area).toHaveClass(/hdr-bottom/);
+    await expect.poll(() => headerIsBelowBody(area)).toBe(true);
   } finally {
     await app?.close();
     rmSync(dataDir, { recursive: true, force: true });

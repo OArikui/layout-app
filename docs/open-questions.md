@@ -97,9 +97,6 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
 - 2026-12-05 (opencode, UI-1): the duplicate name suffix comes from i18n (`tab.copySuffix`) and is
   passed into `Store.duplicateWorkspace`; calling the store without a name falls back to
   `<name> copy`. The store stays free of UI/i18n imports.
-- 2026-12-05 (opencode, UI-1): "hidden" does not remember whether the header was top or bottom, so
-  the reveal control restores `top` (same as the existing `screen.headerToggle`). Remembering the
-  previous side would need another field or a separate hidden flag; left for a later polish pass.
 - 2026-12-05 (opencode, UI-1): tab keyboard bindings live in a new `tabs` keymap scope. `Screen`
   checks it only while focus is inside `[role="tablist"]`, so plain Arrow keys do not collide with
   editors or text fields. Right-clicking the empty strip offers only "New workspace" as specified;
