@@ -145,8 +145,10 @@ describe('screen smoke (jsdom)', () => {
     expect(els()![1]!.classList.contains('hdr-hidden')).toBe(true);
     expect(areas()![1]!.header).toBe('hidden');
     (els()![1]!.querySelector('.header-reveal') as HTMLElement).click();
-    expect(areas()![1]!.header).toBe('top');
+    expect(areas()![1]!.header).toBe('bottom');
+    expect(areas()![1]!.headerSide).toBe('bottom');
     expect(els()![1]!.classList.contains('hdr-hidden')).toBe(false);
+    expect(els()![1]!.classList.contains('hdr-bottom')).toBe(true);
 
     // 6. editor shortcut Shift+F2 -> clock
     hover(1);
