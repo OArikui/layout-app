@@ -1,7 +1,7 @@
 # Packaging
 
 Windows is the first supported package: a **portable `.exe`** and an **NSIS installer**, both built by
-GitHub Actions. Linux AppImage configuration is kept disabled in `electron-builder.yml` for a later task.
+GitHub Actions. Linux AppImage configuration is kept disabled in `electron-builder.yml` for a later task (T14).
 
 ## Prerequisites
 
@@ -28,8 +28,8 @@ release\win-unpacked\layout-app.exe
 `npm run dist:win` produces:
 
 ```
-release\layout-app-0.1.0-portable.exe
-release\layout-app-0.1.0-setup.exe
+release\layout-app-0.2.0-portable.exe
+release\layout-app-0.2.0-setup.exe
 ```
 
 The installer is an assisted NSIS installer (`oneClick: false`), so the user can choose the install
@@ -41,7 +41,9 @@ folder and the data folder (see below).
 
 - `out/` (electron-vite output, including bundled fonts and renderer assets)
 - `package.json`
-- the app icon under `build/`
+- `THIRD_PARTY_NOTICES.md` (bundled font licenses)
+- the app icon from `build/icon.ico`, embedded in the executable (electron-builder `buildResources`;
+  not inside `app.asar`)
 
 Tests, docs, TypeScript sources and source maps are excluded. `asar` is enabled. There are no
 runtime `node_modules` dependencies; all dev dependencies are excluded by electron-builder.
@@ -69,7 +71,7 @@ To test the package job on a branch, push the branch and run the `ci` workflow m
 
 ## Cutting a release
 
-Release procedure:
+**Full checklist + rollback: [docs/RELEASING.md](RELEASING.md).** Release procedure summary:
 
 1. Bump `version` in `package.json` (and `package-lock.json`); merge that change to `main`.
 2. Tag the merge commit `vX.Y.Z` and push the tag. For example:
@@ -136,8 +138,9 @@ folder and restart. Moving copies first and writes `location.json` atomically; o
 only after the copy succeeds. Changes take effect after a restart.
 
 > T13 note: data written by builds before T13 lives directly in the data folder (for example
-> `layout.main.json`). v0.1.0 has no released users, so there is no automatic migration; the new
-> layout is `layouts/layout.main.json`. Move old files manually if you need them.
+> `layout.main.json`). v0.1.0 shipped after T13 with category folders; there is no automatic
+> migration; the new layout is `layouts/layout.main.json`. Only pre-T13 *development checkouts*
+> need to move old files manually.
 
 For the portable exe, `PORTABLE_EXECUTABLE_DIR` is the folder containing the `.exe`. If the exe is in
 a read-only location (for example `Program Files`), use the installer or set `LAYOUTAPP_DATA` to a

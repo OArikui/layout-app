@@ -107,14 +107,20 @@ jobs:
           "portable=$($portable.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "setup=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "unpacked=$unpacked" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-      - name: Report portable size
+      - name: Verify bundled licenses in packaged app
+        run: node scripts/check-packaged-licenses.mjs
+      - name: Report packaged sizes
         shell: pwsh
         env:
           PORTABLE_EXE: ${{ steps.portable.outputs.portable }}
+          SETUP_EXE: ${{ steps.portable.outputs.setup }}
         run: |
-          $exe = Get-Item $env:PORTABLE_EXE
-          $mb = [math]::Round($exe.Length / 1MB, 1)
-          Write-Host "portable exe: $($exe.Name) ($mb MB)"
+          $portable = Get-Item $env:PORTABLE_EXE
+          $setup = Get-Item $env:SETUP_EXE
+          $portableMb = [math]::Round($portable.Length / 1MB, 1)
+          $setupMb = [math]::Round($setup.Length / 1MB, 1)
+          Write-Host "portable exe: $($portable.Name) ($($portable.Length) bytes; $portableMb MB)"
+          Write-Host "setup exe: $($setup.Name) ($($setup.Length) bytes; $setupMb MB)"
       - name: Packaged smoke test
         env:
           # Playwright attaches to the Electron process; launch the unpacked payload of the

@@ -1,6 +1,13 @@
-# v0.1.0 完了要件
+# v0.1.0 完了要件（released）
 
 Electron への移行を含む最初のリリース。M1/M2 の機能を Electron 上で同等に動かし、品質基準を満たすこと。
+
+**Status:** v0.1.0 released（tag `v0.1.0`; published with unsigned Windows portable + NSIS installer;
+contents T01–T13 + hardening; see CHANGELOG `[0.1.0]` and the GitHub release）。本ファイルは v0.1.0
+スコープの記録として残す。**v0.2.0 以降の変更は CHANGELOG `[0.2.0]` / `[Unreleased]` を参照。**
+このタスク（T11）では **header と §6 のみ更新**し、§1–§5 の checkboxes は v0.1.0 時点の記録として
+そのまま残す。追記では **§3 drag/transform 行**の checkbox + note のみ更新。§6 は「v0.1.0 対象外の
+うち、その後実装されたもの」を分ける。
 
 ## 1. 必須機能(M1/M2 と同等)
 
@@ -24,7 +31,7 @@ Electron への移行を含む最初のリリース。M1/M2 の機能を Electro
 ## 3. 品質基準(Blender の質感)
 
 - [x] OS ネイティブ部品(`select` 等)を使わず、自前のドロップダウン等を使う — covered by `tests/e2e/quality.spec.ts`, `tests/e2e/widgets.spec.ts`.
-- [x] ドラッグ中は 60fps を維持(`transform` で配置、レイアウト再計算を最小化) — covered by `tests/unit/drag-perf.test.ts`, `tests/e2e/perf.spec.ts`; current `left/top` / requirement `transform` discrepancy is noted in `docs/e2e-coverage.md`.
+- [ ] ドラッグ中は 60fps を維持(`transform` で配置、レイアウト再計算を最小化) — covered by `tests/unit/drag-perf.test.ts`, `tests/e2e/perf.spec.ts`; current `left/top` / requirement `transform` discrepancy is noted in `docs/e2e-coverage.md`. **decision pending (P1).**
 - [x] フォントを同梱(Noto Sans JP など)し、OS による差をなくす — covered by `tests/unit/fonts.test.ts`, `tests/e2e/smoke.spec.ts`.
 - [x] テーマは CSS 変数で定義し、ダークテーマを標準にする — covered by `tests/e2e/quality.spec.ts`, `tests/unit/no-hardcoded-colors.test.ts`.
 - [x] 日本語入力(IME 変換中)にショートカットが誤爆しない — covered by `tests/e2e/quality.spec.ts`, `tests/unit/ui/text-field.test.ts`, `tests/unit/ui/dialog.test.ts`.
@@ -42,6 +49,27 @@ Electron への移行を含む最初のリリース。M1/M2 の機能を Electro
 - [ ] Linux 版は起動と基本操作の E2E が通ればよい(v0.1.0 では動作保証のみ)
 - [ ] `README.md`(開発手順)、`AGENT.md`(opencode 向けの規約)、`docs/` が揃っている
 
-## 6. 対象外(v0.2 以降)
+## 6. 対象外（v0.1.0 時点）→ v0.2.0 実装済み / 今後
 
-プラグインの読み込みと設定画面、ワークスペースの削除/並べ替え、ツールバー/サイドバー領域、キーマップ編集 UI、フォント設定 UI、Markdown/LaTeX エディタ、タスク管理エディタ、AI 委任。
+v0.1.0 時点では対象外だったもののうち、**v0.2.0 で実装済み**（v0.1.0 scope は変えず、後続で追加）:
+
+- **ワークスペースの削除 / 並べ替え** — UI-1。加えて名前変更・複製・左右移動・新規・確認つき削除、
+  ドラッグ / Alt+←→ / メニューによる並べ替え、選択中タブの復元、1 undo step。最後の 1 つは削除不可。
+- **設定画面** — T12 + T13 + v0.2.0。schema-driven **Settings**（`Ctrl+,` / 歯車）、
+  General（言語）、Appearance、Keymap（読み取り専用 + `keymap.json` 上書き確認）、Storage（保存先）、
+  エディタ別設定。v0.1.0 の storage dialog は T12 shell へ移行。設定は即時保存、per-field /
+  per-section reset、検索、IME。（プラグイン設定の**読み込み**はまだ未実装; `EditorDef.settings` hook。）
+- **フォント設定** — T12。UI font family、UI font size（10–24 px; header / row 高さ追従）、monospace
+  font。既定 + user choice。同梱 Inter / Noto Sans JP / JetBrains Mono（S1 WOFF2 + licenses）。
+  OS font enumeration は未実装。
+
+v0.1.0 対象外のまま（v0.2.0 でも未実装; 今後）:
+
+- **プラグインの読み込み**（manifest / sandbox / per-plugin settings namespacing; 現状は
+  `EditorDef` + `EditorDef.settings` hook）。設定画面自体は上記 v0.2.0 で実装。
+- **ツールバー / サイドバー領域**。
+- **キーマップ編集 UI**（現状 read-only + `keymap.json` 手動上書き）。
+- **Markdown / LaTeX エディタ**。
+- **タスク管理エディタ**。
+- **AI 委任**。
+- **Linux 版の配布**（T14; v0.2.0 では Windows 10/11 のみ）。

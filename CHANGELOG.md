@@ -1,6 +1,28 @@
 # Changelog
 
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
 ## [Unreleased]
+
+## [0.2.0] - Unreleased
+
+Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,
+third-party notices. **No tag or GitHub Release has been created.**
+
+- T11: docs and release preparation for v0.2.0. Rewrote README (Japanese primary + short English;
+  generated keyboard-shortcuts table tested against `src/renderer/keymap.ts`; features; Windows 10/11;
+  installer vs portable; SmartScreen; data/storage locations `Settings > Storage`, `LAYOUTAPP_DATA`,
+  `--data-dir`, `location.json`; settings overview; development setup from `.nvmrc`, `npm ci`, `npm run
+  dev/build/test/test:e2e`, `pack` / `dist:win` on CI only; project layout; docs links); CHANGELOG
+  restructure into released v0.1.0 + v0.2.0; requirements-v0.1.0 header + §6 updates; DESIGN fixes
+  (migration notes, plugin manifest / settings, header modes, storage categories, roadmap); open
+  questions resolved / re-dated + owner-decision notes; blender-behavior status per item + unverified
+  list; version bump `package.json` / `package-lock.json` to `0.2.0`; packaging artifact names check;
+  `docs/RELEASING.md`; `AGENT.md` → one-line pointer to canonical `AGENTS.md`; PR template check;
+  `THIRD_PARTY_NOTICES.md` for bundled Inter / Noto Sans JP / JetBrains Mono + packaged inclusion.
 - T09: complete v0.1.0 E2E coverage audit (`docs/e2e-coverage.md`); add real Electron tests for
   corner/border layout operations, boundary + header modal menus, maximize/fullscreen restoration,
   editor + keymap.json scope/overrides, duplicate-to-window + restore, workspace undo/redo,
@@ -43,20 +65,26 @@
   and one undo step per change. Added `Store.moveWorkspace/deleteWorkspace/duplicateWorkspace`
   (active tab restored on undo), persisted tab order, a reusable confirm dialog, ja/en strings,
   theme-token styling, unit and E2E tests, and DESIGN/blender-behavior docs.
+## [0.1.0] - 2026-12-05
+
+First public release (tag `v0.1.0`, published with unsigned Windows **portable** + **NSIS installer**
+artifacts `layout-app-0.1.0-portable.exe` / `layout-app-0.1.0-setup.exe`; contents: T01–T13 plus
+hardening; Windows; no Linux). Release notes: https://github.com/OArikui/layout-app/releases/tag/v0.1.0
+
 - T13: configurable storage locations. Added category folders (`layouts`, `presets`, `themes`,
   `keymap`, `settings`, `logs`) under a configurable base, a fixed `location.json` bootstrap
-  (`userData` or portable `data`) with `LAYOUTAPP_DATA` > `--data-dir` > `location.base` >
+  (`userData` or portable `data`) with `LAYOUTAPP_DATA` > `--data-dir` > `location.json` `base` >
   portable > `userData` priority, path validation, copy/move with conflict confirmation and atomic
   writes, a Settings → Storage dialog (own widgets, ja/en, read-only env/argv sources, restart),
   `HostAPI.storageInfo/previewStorage/setStorage/pickFolder/openFolder/restart`, a routed data
   store, NSIS installer data-folder page with `/DATADIR` silent install, CI installed-app smoke
   test, unit/E2E tests and ADR-0006/docs updates. See `docs/packaging.md` for the new on-disk layout.
-- T10: Windows packaging. `electron-builder.yml` produces a single unsigned portable exe
-  (`layout-app-<version>-portable.exe`) with a placeholder icon, asar packaging and a disabled Linux
-  AppImage block. Added `npm run pack` / `npm run dist:win`, a Windows `package` CI job on
-  `workflow_dispatch` and `v*` tags, artifact upload (14 days), draft release attachment and a
-  packaged Playwright smoke test. Documented data locations, release steps and unsigned-exe behavior
-  in `docs/packaging.md`.
+- T10: Windows packaging. `electron-builder.yml` produces unsigned Windows artifacts
+  (`layout-app-<version>-portable.exe`, `layout-app-<version>-setup.exe`; NSIS installer page added
+  in T13); placeholder icon, asar packaging; Linux AppImage block disabled. Added `npm run pack` /
+  `npm run dist:win`, a Windows `package` CI job on `workflow_dispatch` and `v*` tags, artifact
+  upload (14 days), draft release attachment and a packaged Playwright smoke test. Documented data
+  locations, release steps and unsigned-exe behavior in `docs/packaging.md`.
 - T07b: own widgets in `src/renderer/ui/` (Button, Dropdown, Menu, TextField, Toggle) with
   theme-token styling in `ui.css`, full keyboard support and ARIA. Replaced the area editor/language
   `<select>`s with Dropdown, the ad-hoc context menu with Menu, and the dialog's input/buttons with
@@ -91,5 +119,3 @@
   Keymap/presets use `HostAPI` from shared layer. i18n key parity and `setLang`/`onLangChange` tested.
 - Fix: atomic writes on Windows. Serialized per-file writes, retry rename on EPERM/EACCES/EBUSY,
   coalesced Store.saveNow, listWindows returns [] in Electron host.
-## [0.1.0] - planned
-See `docs/requirements-v0.1.0.md`.
