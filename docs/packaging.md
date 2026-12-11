@@ -69,16 +69,23 @@ To test the package job on a branch, push the branch and run the `ci` workflow m
 
 ## Cutting a release
 
-1. Update `version` in `package.json` (and `package-lock.json`), commit.
-2. Create and push a tag, for example:
+1. Bump `version` in `package.json` (and `package-lock.json`), then merge that change to `main`.
+   The package job refuses a tag whose name (without the leading `v`) does not equal the
+   `package.json` version.
+2. Create and push a tag on the merge commit, for example:
 
    ```
    git tag v0.1.0
    git push origin v0.1.0
    ```
 
-3. CI runs `check` + `e2e`, then `package`, uploads the artifact and creates a draft release.
+3. CI runs `check` + `e2e`, then `package`. The package job first verifies that the tag matches
+   `package.json` and fails with a clear message on a mismatch; `workflow_dispatch` runs skip the
+   check.
 4. Download the portable exe/installer from the artifacts or publish the draft release manually.
+
+Re-running the package job on a branch with `workflow_dispatch` does not create a release; it only
+uploads the artifacts.
 
 ## Where data lives
 
