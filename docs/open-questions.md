@@ -249,7 +249,9 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   in electron-builder `files`. App `LICENSE` remains **owner decision** (`UNLICENSED` today).
   **Third-party assets inventory:** bundled fonts only; no Blender; app icon generated placeholder;
   Electron / npm dependencies are build-time, their own notices apply to Electron distributions
-  (Electron ships its own `LICENSE` + `LICENSES.chromium.html` in packaged output). **Owner**
-  should confirm Electron-provided `LICENSES.chromium.html` remains in packaged app output (it does
-  for standard electron-builder; not re-listed in THIRD_PARTY_NOTICES).
+  (Electron ships its own `LICENSE.electron.txt` + `LICENSES.chromium.html` in packaged output;
+  electron-builder renames Electron's `LICENSE` to `LICENSE.electron.txt`; on Windows
+  `LICENSES.chromium.html` is retained in packaged output). **Owner** should confirm final legal
+  packaging requirements; CI check `scripts/check-packaged-licenses.mjs` verifies presence. Font
+  notices are separately listed in `THIRD_PARTY_NOTICES.md`; not duplicated.
 

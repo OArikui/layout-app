@@ -57,11 +57,11 @@ for (const needle of [
   if (!notices.includes(needle)) fail(`THIRD_PARTY_NOTICES.md missing "${needle}"`);
 }
 
-for (const electronNotice of ['LICENSE', 'LICENSES.chromium.html']) {
+for (const electronNotice of ['LICENSE.electron.txt', 'LICENSES.chromium.html']) {
   if (!existsSync(join(appRoot, electronNotice)))
     fail(`Electron ${electronNotice} not found in ${appRoot}`);
 }
 
 console.log('check-packaged-licenses: ok');
 console.log(`  app.asar THIRD_PARTY_NOTICES.md + ${fontFiles.length} WOFF2 fonts + package.json`);
-console.log('  Electron LICENSE + LICENSES.chromium.html');
+console.log('  Electron LICENSE.electron.txt + LICENSES.chromium.html');
