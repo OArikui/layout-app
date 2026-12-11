@@ -76,6 +76,63 @@ describe('data name validation', () => {
   });
 });
 
+describe('data name Windows edge cases', () => {
+  it.each([
+    'CON',
+    'con',
+    'Con.json',
+    'PRN',
+    'aux.txt',
+    'NUL',
+    'nul.json',
+    'COM1',
+    'com9.log',
+    'LPT1',
+    'lpt9.txt',
+    'name.',
+    'name ',
+    '  ',
+    '...',
+    'loaded ',
+  ])('rejects %j', (name) => {
+    expect(isValidDataName(name)).toBe(false);
+    expect(() => assertValidDataName(name)).toThrow('invalid name');
+  });
+
+  it.each([
+    'con-artist',
+    'console',
+    'com0',
+    'COM10',
+    'lpt',
+    'LPT10',
+    'nulify.json',
+    'layout.main',
+    'layout.win-1234',
+    'preset.one',
+    'preset.two.words',
+    'theme.custom',
+    'keymap',
+    'settings',
+    'name.with.dots',
+    '  leading',
+    '日本語',
+    '設定',
+    'preset.日本語',
+    'テーマ.夜',
+    'a'.repeat(120),
+  ])('accepts %j', (name) => {
+    expect(isValidDataName(name)).toBe(true);
+    expect(assertValidDataName(name)).toBe(name);
+  });
+
+  it('rejects only the base before the first dot as a device name', () => {
+    expect(isValidDataName('nul.json')).toBe(false);
+    expect(isValidDataName('nul.something.json')).toBe(false);
+    expect(isValidDataName('data.nul')).toBe(true);
+  });
+});
+
 describe('data files', () => {
   it('writes atomically and leaves no temporary file behind', async () => {
     await writeData(dir, 'layout.main', 'version 1');
