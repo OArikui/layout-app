@@ -6,11 +6,13 @@ directories:
   output: release
   buildResources: build
 
-# Package only the electron-vite output. Bundled fonts/assets live under out/renderer/assets,
-# and there are no runtime node_modules dependencies. Tests, docs, sources and source maps stay out.
+# Package only the electron-vite output + package.json + third-party notices. Bundled fonts/assets
+# live under out/renderer/assets, and there are no runtime node_modules dependencies.
+# Tests, docs, sources and source maps stay out. Font licenses ship inside the app.
 files:
   - out/**/*
   - package.json
+  - THIRD_PARTY_NOTICES.md
   - '!**/*.map'
   - '!**/*.ts'
   - '!**/*.tsx'

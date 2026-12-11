@@ -3,21 +3,48 @@
 Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner or Claude resolves them.
 
 - 2026-11-29 (Claude): UI framework for editors (Svelte/Solid/React/plain DOM) — v0.1.0 uses plain DOM + own widgets.
+  - Resolved 2026-12-11 (T11): v0.1.0 + v0.2.0 ship **plain DOM + own widgets**; no framework added.
+    Re-evaluation is an **owner decision** if a future editor needs it; DESIGN §2 records "not adopted".
 - 2026-11-29 (Claude): task data format (JSON files vs SQLite) — not needed before v0.2.
+  - Re-dated 2026-12-11 (T11): **still open; owner decision** before any task-management editor.
+    v0.2.0 ships no task data; current layouts/presets/settings are JSON. No choice is inferred.
 - 2026-11-29 (Claude): whether Blender icons/assets may be used — until decided, do not use them.
+  - Re-dated 2026-12-11 (T11): **still open; owner must confirm license before any use.** Nothing
+    Blender-related is bundled; bundled fonts are Inter / Noto Sans JP / JetBrains Mono with their
+    own OFL notices (`THIRD_PARTY_NOTICES.md`); app icon is a project-generated placeholder
+    (`docs/packaging.md`, not a Blender asset). Owner decision note.
 - 2026-11-29 (Claude): app license — undecided (public repo without a LICENSE file = all rights reserved).
+  - Re-dated 2026-12-11 (T11): **still open; owner decision.** v0.1.0 / v0.2.0 can ship **third-party
+    notices only** (`THIRD_PARTY_NOTICES.md`, bundled font OFL); `package.json` `license` remains
+    `UNLICENSED`; no app `LICENSE` file added. This task confirms bundled-font licenses in the
+    packaged app, not the app's own license. (No Blender code copied; app license choice doesn't
+    affect OFL font obligations.)
 - 2026-11-29 (Claude): version label — the requirement doc and tasks use `0.1.0` (valid semver).
+  - Resolved 2026-12-11 (T11): v0.1.0 released; **v0.2.0 preparation bumps `package.json` +
+    `package-lock.json` to `0.2.0`**; release tags are `vX.Y.Z` matching `package.json` `version`
+    (CI check on `v*`); artifacts `layout-app-X.Y.Z-portable.exe` / `layout-app-X.Y.Z-setup.exe`.
 - 2026-11-30 (opencode): T03 passes the window label to the preload via
   `webPreferences.additionalArguments` (`--layoutapp-window=<label>`) so `HostAPI.windowLabel` is
   correct before T06 creates extra windows. Assumption: this argument is only set by main.
+  - Resolved 2026-12-11 (T11): **T06 created extra windows.** `src/main/windows.ts` sets
+    `additionalArguments: ['--layoutapp-window=<label>']` for main + extra windows; only main sets
+    it; preload reads it via `windowLabelFromArgs`; `HostAPI.windowLabel`. Unit tests cover window
+    label; E2E covers extra windows. (DESIGN §3.2/§10 corrected.)
 - 2026-11-30 (opencode): `BrowserHost` applies the same data-name validation as the Electron host
   (stricter than the reference prototype, which did not validate in the browser). Assumption:
   identical behavior in browser dev and Electron is worth rejecting invalid names in both.
+  - Resolved 2026-12-11 (T11): `BrowserHost` imports `assertValidDataName` from
+    `src/shared/data-name.ts`; Electron main re-validates IPC; unit tests cover reserved names /
+    trailing dots+spaces / separators; S1 hardening applied on every platform.
 - 2026-11-30 (opencode): `HostAPI.onBeforeQuit` is not emitted by the Electron main
   process in T03. The preload registers a `host:before-quit` listener, but main never sends
   it, so quit-time saving must not depend on it yet. T06 must wire `app.on('before-quit')`
   to send the event to every window and wait up to 1.5 s before quitting. Documented here
   instead of leaving a silent no-op.
+  - Resolved 2026-11-30 (opencode, T06) + re-confirmed 2026-12-11 (T11): Electron main sends
+    `host:before-quit`, preload acknowledges `host:before-quit-done` after all handlers settle,
+    main waits up to 1.5 s; quit-time saving uses it + visibilitychange / pagehide safety nets;
+    `main.ts` `onBeforeQuit` saves layouts + settings. See also resolved entries below.
 - 2026-11-29 (opencode, T02): `AreaNode.header` is typed `HeaderMode | undefined` (reference: `header?: HeaderMode`).
   Reason: `exactOptionalPropertyTypes` rejects `header: n.header` when the value may be `undefined`
   (split/clone/singleAreaRoot copy it through). Runtime behavior is unchanged; JSON omits the key either way.
@@ -47,89 +74,182 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   timeout (section 5.2's saveState-and-destroy is a later feature); section 5.8's idle CPU budget is
   checked as a 30 s **median** < 1% per T08 instead of a 60 s average. Assumption: these are
   additive interfaces, so the draft only needs small "v0.1.0" notes.
+  - Resolved 2026-12-11 (T11 re-dated; v0.2.0 check): `design-module-runtime.md` contains the
+    v0.1.0 notes; **no ADR reversed; v0.2.0 adds no module runtime**; plugin section in DESIGN §8
+    marked future. Remaining scheduler limits (1 s minimum, coalescing/jitter, saveState-and-destroy,
+    idle budget details) remain **future; owner decision** if pursued.
 - 2026-11-30 (opencode, T08): non-active workspaces are still not mounted at all (T05 behavior), so
   the pure visibility function treats "unmounted" as hidden. State is preserved because
   `Store.switchWorkspace` calls `beforeSerialize()` (→ `Screen.syncStates()` → editor `saveState`)
   before switching, and non-active workspace trees keep their stored `state` fields. Assumption:
   no separate unmount bookkeeping is needed in v0.1.0.
+  - Re-dated 2026-12-11 (T11): **still current in v0.2.0.** UI-1 workspace reorder / delete /
+    duplicate serialize + restore stored states; non-active workspaces remain unmounted. **Future /
+    owner decision** only if lazy-unmount memory saving (section 5.2 of design-module-runtime) is
+    pursued.
 - 2026-11-30 (opencode, T08): drag audit result. Resize no longer writes to the store per move and
   throttles `layout()`/`onResize` to one rAF per frame, committing once on pointerup. Split/join/swap
   still replace only a few lightweight overlay preview nodes per move (never area/editor nodes) and
   confirm on pointerdown by design. Assumption: the overlay nodes are cheap enough for 60 fps; no
   area/editor DOM is rebuilt during any drag.
+  - Re-dated 2026-12-11 (T11): **resolved by T09 tests** (`tests/unit/drag-perf.test.ts`; perf E2E;
+    `docs/e2e-coverage.md`); **remaining doc conflict only**: v0.1.0 §3.2 says `transform`, code uses
+    absolute `left/top`. Hard-screenshot FPS not claimed; DPR=2 + pixel-for-pixel checks are
+    partially manual. DESIGN §5 corrected. Whether to switch to `transform` remains **owner decision**
+    (would need a separate implementation; not v0.2.0 doc-only).
 - 2026-12-02 (opencode, T10): code signing is undecided. The Windows portable exe is built unsigned,
   so SmartScreen may warn on first run. A certificate/secret and CI signing step are needed before a
   public release; not added in T10.
+  - Re-dated 2026-12-11 (T11; v0.2.0 release prep): **still open; owner decision.** v0.1.0 published
+    unsigned; v0.2.0 preparation does not add a certificate or signing secret. SmartScreen note in
+    README + packaging. Requirement: owner chooses cert type / CA / secrets / timestamping before
+    signed release. Both portable + NSIS are unsigned today.
 - 2026-12-02 (opencode, T10): auto-update is not implemented. The portable target has no installer
   feed; adding auto-update later needs signing, a release feed and an update strategy (portable exe
   replacement vs. installer).
+  - Re-dated 2026-12-11 (T11; v0.2.0): **still open; owner decision.** v0.2.0 ships manual download /
+    draft-release publish only; no updater, feed, signing. No new auto-update requirement inferred.
 - 2026-12-02 (opencode, T10): the Linux `AppImage` block in `electron-builder.yml` is intentionally
   disabled. Enabling it needs a Linux CI packaging job, a Linux packaged smoke test and an
   AppImage-specific artifact name. The current data-dir priority already works on Linux.
-- 2026-12-02 (opencode, T10): bundled `NotoSansJP` is still TTF (about 11 MB total). Converting the
-  bundled fonts to WOFF2 is a known size reduction follow-up and is not done in T10.
+  - Re-dated 2026-12-11 (T11; v0.2.0): **still open; owner decision.** README + DESIGN + requirements
+    state **Linux not supported in v0.2.0 unless T14 lands**; no Linux artifact; no CI Linux package;
+    AppImage block remains commented. `check` CI still runs Ubuntu unit/typecheck/lint. Owner must
+    schedule T14. (AGENTS says don't break Linux, not ship it.)
+- 2026-12-02 (opencode, T10): at the time of entry, bundled `NotoSansJP` was still TTF (about 11 MB
+  total). Converting the bundled fonts to WOFF2 is a known size reduction follow-up and is not done
+  in T10.
+  - Resolved 2026-12-11 (S1 + T11 re-dated check): Noto Sans JP ships as **full-coverage WOFF2**
+    (TTFs removed; `docs/packaging.md` ~4.4 MB for Japanese weights; repo also bundles Inter +
+    JetBrains Mono WOFF2 + OFL `*-LICENSE.txt`; `tests/unit/fonts.test.ts`; S1). Further size
+    reduction (subsetting / on-demand loading) is a separate **owner decision**, see S1 entry.
 - 2026-12-04 (opencode, T13): the settings dialog (`src/renderer/settings.ts`) and the NSIS
   installer page (`build/installer.nsh`) are implemented as part of T13 because the planned T12
   settings shell and T10b installer were not present on `main` or any remote branch. The storage
   section is a full dialog today; it can be folded into a tabbed settings shell later without
   changing the `HostAPI` storage methods.
+  - Resolved 2026-12-11 (T12 + T11): **T12 schema-driven Settings shell landed.** T13 Storage is
+    folded into it (`src/renderer/settings/dialog.ts`, `storage-section.ts`, not
+    `src/renderer/settings.ts`). `HostAPI` storage methods unchanged. NSIS `build/installer.nsh`
+    data-folder page + `/DATADIR`. DESIGN §8.2 updated.
 - 2026-12-04 (opencode, T13): `sessionData` (cookies, cache, GPU cache) is intentionally **not** a
   storage category and stays in Electron's `userData`. Moving it needs an Electron restart-time
   `sessionData` setting and separate cleanup semantics; out of scope for T13. Assumption: users
   asking for “all data” mean layouts/presets/themes/keymap/settings/logs.
+  - Re-dated 2026-12-11 (T11; v0.2.0): **still open; owner decision.** v0.2.0 storage categories
+    remain `layouts / presets / themes / keymap / settings / logs`; `sessionData` not included;
+    uninstall keeps app data + location.json. Future needs Electron `sessionData` + cleanup. README
+    documents scope.
 - 2026-12-04 (opencode, T13): category folders change the on-disk paths from the pre-T13 layout
-  (`layout.main.json` → `layouts/layout.main.json`). No automatic migration is added because
-  v0.1.0 has not shipped; the change is documented in `docs/packaging.md` and ADR-0006. If the owner
-  wants migration for development data, it should be a one-time main-process step before the
+  (`layout.main.json` → `layouts/layout.main.json`). No automatic migration is added because, at T13
+  time, v0.1.0 has not shipped; the change is documented in `docs/packaging.md` and ADR-0006. If the
+  owner wants migration for development data, it should be a one-time main-process step before the
   routed store is created.
+  - Resolved 2026-12-11 (T11): **v0.1.0 has shipped after T13; v0.2.0 does not add automatic
+    migration.** Published v0.1.0 data uses category folders. Only pre-T13 *development checkouts*
+    may have old `layout.main.json` at base; move manually. Stale wording “v0.1.0 has no released
+    users” corrected in `docs/packaging.md`, CHANGELOG v0.1.0 note. Original assumption "v0.1.0 has
+    not shipped" was true at T13 time, no longer current. Owner can still request a one-time
+    migration separately.
 - 2026-12-04 (opencode, T13): silent installation uses `/S /DATADIR=<path> /D=<install dir>`.
   The task wording showed `/D=` before `/DATADIR=`, but NSIS requires `/D=` to be the last argument;
   putting them in that order makes `/DATADIR=` part of the install path. CI uses the NSIS-correct
   order and `tests/e2e/installed.spec.ts` verifies the result.
+  - Re-dated 2026-12-11 (T11): confirmed docs (README + packaging + RELEASING) use
+    `Setup.exe /S /DATADIR="…" /D="…"`, `/D=` **last**. CI `package` job uses `/S /DATADIR /D`.
+    No change.
 - 2026-12-04 (opencode, T13): `BrowserHost` (plain browser) reports a fixed fake storage location and
   refuses `setStorage`; a browser cannot choose local folders. Assumption: this is acceptable for
   UI development and keeps the renderer free of Node imports.
+  - Re-dated 2026-12-11 (T11; v0.2.0): **still current.** `BrowserHost.storageInfo()` returns a fake
+    placeholder + warning; `setStorage` refuses; `pickFolder` returns `null`; `restart` / `quit`
+    no-ops; `openFolder` attempts nothing harmful / unsupported in browser. Browser dev remains
+    non-persistent storage UI; Electron is the supported app.
 - 2026-12-05 (opencode, UI-1): workspace history entries. Move/delete/duplicate now record the active
   tab as well, so undo restores both the list and the selection. Existing operations (tree edits,
   `addWorkspace`, rename) keep the previous list-only snapshot semantics; switching tabs is still
   not an undo step. Assumption: this improves only the three new operations without changing the
   meaning of existing undo.
+  - Re-dated 2026-12-11 (T11; v0.2.0 shipped): **confirmed;** UI-1 E2E + unit; no change. Future:
+    whether rename / addWorkspace / tab switching should record active tab remains **owner decision**.
 - 2026-12-05 (opencode, UI-1): the duplicate name suffix comes from i18n (`tab.copySuffix`) and is
   passed into `Store.duplicateWorkspace`; calling the store without a name falls back to
   `<name> copy`. The store stays free of UI/i18n imports.
+  - Re-dated 2026-12-11 (T11): confirmed shipped; no change.
 - 2026-12-05 (opencode, UI-1): tab keyboard bindings live in a new `tabs` keymap scope. `Screen`
   checks it only while focus is inside `[role="tablist"]`, so plain Arrow keys do not collide with
   editors or text fields. Right-clicking the empty strip offers only "New workspace" as specified;
   the `+` button shares that menu.
+  - Re-dated 2026-12-11 (T11): confirmed; **README generated table includes `tabs` scope**; DESIGN
+    §3.3 / §4 updated. No change.
 - 2026-12-11 (opencode, T12): settings are stored per editor **type** (`editors.<id>`), so every
   area showing the clock shares one 24-hour/seconds setting. Per-area overrides were not requested
   in the task and would need an area id in the store key plus a layout migration; kept out of T12.
+  - Re-dated 2026-12-11 (T11): **still open; owner decision** for v0.3+ if per-area overrides are
+    wanted. v0.2.0 documents per-type. No migration.
 - 2026-12-11 (opencode, T12): the Settings dialog shows plugin/editor settings through the same
   `EditorDef.settings` schema as built-ins, but section/field labels are provided as ja/en records
   by the definition rather than i18n keys. A plugin cannot add app dictionary keys, so records keep
   the hook self-contained. If the module runtime later requires registered keys, the schema type
   can gain a `labelKey` variant without changing the store.
+  - Re-dated 2026-12-11 (T11): **still open; owner decision** for module runtime; v0.2.0 plugin
+    runtime not implemented; current scope is plugin/editor **settings hook** + ja/en records.
+    Requirements/PR say no Blender etc. No schema change.
 - 2026-12-11 (opencode, T12): the keymap category is read-only (resolved default/user bindings,
   `keymap.json` path, open folder). An in-app keymap editor was explicitly out of scope; the
   dialog says to edit the file by hand. Assumption: a later task adds rebinding with conflict
   detection and writes through the same storage category.
+  - Re-dated 2026-12-11 (T11): **still open; owner decision.** v0.2.0 does not add rebind; README
+    documents generated defaults + `keymap.json` shape (`bindings`, `command: null`, scope); DESIGN
+    updated. Requirements §6 still lists keymap editing UI as future. Conflict detection etc. future.
 - 2026-12-11 (opencode, T12): there is no settings broadcast between windows. Each window applies
   its own changes immediately; concurrent writes are last-writer-wins on `settings.json`. A sync
   protocol (main-process event + revision check) is future work; the task did not define merge
   semantics.
+  - Re-dated 2026-12-11 (T11): **still open; owner decision.** v0.2.0 documents no broadcast;
+    README + DESIGN + CHANGELOG; other windows update after reload/restart or overwrite. Future sync
+    needs protocol + merge semantics + conflict policy.
 - 2026-12-11 (opencode, T12): font family enumeration is not implemented. Users pick Inter,
   Noto Sans JP, system-ui or type a family value; enumerating installed fonts has no portable
   renderer API and would need a main-process IPC method plus filtering. The free-text field is
   validated so a bad value cannot break the CSS.
+  - Re-dated 2026-12-11 (T11): **still open; owner decision.** Bundled Inter / Noto Sans JP /
+    JetBrains Mono + system options + validated free text; no OS enumeration. Requirements §6 "font
+    settings UI" implemented but enumeration future. No new requirement.
 - 2026-12-11 (opencode, T12): language remains in the layout state (`AppState.lang`) and is edited
   as an app field in General. It is not stored in `settings.json`; migrating it would change the
   existing language API and save format for no user-visible benefit. `settings.json` therefore
   deliberately excludes the `language` key.
+  - Re-dated 2026-12-11 (T11): **confirmed current in v0.2.0.** README documents Settings → General
+    language ja / en; `storedAppSections()` strips `language`; `Store.setLang`. No migration.
 - 2026-12-11 (opencode, T12): the legacy flat theme file (`{ "theme": "..." }`) is migrated on
   first load into `app.theme` and rewritten in the v1 shape. No other legacy keys are known; an
   unparseable or unknown-shape file is treated as corrupt (backed up as `settings.bak`, defaults
   used) per ADR-0005.
+  - Re-dated 2026-12-11 (T11): confirmed; **no other legacy keys**; corrupt / unknown-shape →
+    `settings.bak`. No change.
 - 2026-12-11 (opencode, S1): Noto Sans JP ships as full-coverage WOFF2 (TTF->WOFF2 conversion only;
   no subsetting in this task). Further size reduction could consider glyph subsetting or on-demand
   loading of rarely used characters; which subset policy and fallback strategy to use is undecided.
+  - Re-dated 2026-12-11 (T11; v0.2.0 release prep): **still open; owner decision.** Current v0.2.0
+    keeps full-coverage WOFF2 + licenses incl. in packaged app (`THIRD_PARTY_NOTICES.md`); no
+    subsetting. Also Inter + JetBrains Mono WOFF2 + OFL notices added/confirmed. If size reduction
+    is pursued, owner must choose subset policy + fallback + testing (glyph coverage, Japanese,
+    icons) + which fonts.
+- 2026-12-11 (opencode, T11): **P1 merged prerequisite.** Task says P1 merged so v0.1.0 §3 wording
+  and v0.2.0 scope are final. This checkout's `main` has no P1 commit / PR / changelog diff / tag
+  matching `P1`; no P1-specific content can be verified or restated. **Owner decision / verification
+  needed**: confirm what P1 changed (especially v0.1.0 §3 wording, e.g. `transform` vs `left/top`;
+  CHANGELOG `[0.2.0]` P1 entry details) before tagging v0.2.0. No content invented.
+- 2026-12-11 (opencode, T11): **AGENTS.md vs AGENT.md.** `AGENTS.md` remains canonical;
+  `AGENT.md` is retained as a one-line pointer (not removed because docs reference it); DESIGN §9
+  updated. No conflicting instructions. **Owner** can remove `AGENT.md` + references if preferred.
+- 2026-12-11 (opencode, T11): **app license vs third-party.** `THIRD_PARTY_NOTICES.md` added for
+  bundled fonts (Inter / Noto Sans JP / JetBrains Mono; SIL OFL 1.1 full text + copyright); included
+  in electron-builder `files`. App `LICENSE` remains **owner decision** (`UNLICENSED` today).
+  **Third-party assets inventory:** bundled fonts only; no Blender; app icon generated placeholder;
+  Electron / npm dependencies are build-time, their own notices apply to Electron distributions
+  (Electron ships its own `LICENSE` + `LICENSES.chromium.html` in packaged output). **Owner**
+  should confirm Electron-provided `LICENSES.chromium.html` remains in packaged app output (it does
+  for standard electron-builder; not re-listed in THIRD_PARTY_NOTICES).
 

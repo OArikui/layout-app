@@ -107,6 +107,8 @@ jobs:
           "portable=$($portable.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "setup=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "unpacked=$unpacked" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Verify bundled licenses in packaged app
+        run: node scripts/check-packaged-licenses.mjs
       - name: Report portable size
         shell: pwsh
         env:

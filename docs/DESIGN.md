@@ -1,6 +1,6 @@
 # レイアウトアプリ 設計書(Electron 版)
 
-最終更新: 2026-11-29 / 前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
+最終更新: 2026-12-11（T11、v0.2.0 準備）。前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
 
 ---
 
@@ -10,10 +10,10 @@
 |---|---|
 | 初期用途 | タスク管理と AI への委任。将来的にオールマイティなソフトにする(自由度は高く保つ) |
 | 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のエディタ(窓)を割り当てられる |
-| 拡張 | 形式に沿ったモジュール(プラグイン)を追加すると新しい窓が使え、設定画面からその窓の設定も変更できる |
-| 言語 | 日本語 / English。フォント等のカスタマイズ。将来 Markdown / LaTeX |
-| プラグイン | 当面は自分用 |
-| OS | Windows が主。Linux 版を将来作るときに大変にならないこと |
+| 拡張 | 形式に沿ったモジュール(プラグイン)を追加すると新しい窓が使え、設定画面からその窓の設定も変更できる（将来; v0.2.0 では `EditorDef` + `EditorDef.settings` hook のみ、プラグインランタイムは未実装） |
+| 言語 | 日本語 / English。フォント等のカスタマイズ（T12）。将来 Markdown / LaTeX |
+| プラグイン | 当面は自分用。信頼しないプラグインは別サンドボックスが必要 |
+| OS | **Windows 10 / 11（x64）が主・唯一の配布対象。Linux は現在サポートしない**（T14 が着地しない限り）。コードは壊さない方針。 |
 | 品質 | 最優先。Blender の質感(操作感・密度・一貫した見た目)を目指す |
 | 開発体制 | 利用者の PC にリポジトリを置き GitHub へ push。実装は主に opencode CLI、Claude は設計・評価(小規模は実装も可) |
 
@@ -21,50 +21,65 @@
 
 | 層 | 採用 | 備考 |
 |---|---|---|
-| 基盤 | **Electron** | ADR-0001。Windows/Linux で同一の Chromium |
+| 基盤 | **Electron** | ADR-0001。Windows が配布対象。コードは Windows/Linux 共通だが Linux 版は未配布 |
 | 言語 | TypeScript(strict) | main / preload / renderer すべて TS |
-| ビルド | Vite(renderer)+ electron-vite または同等 | 開発サーバは HMR |
-| UI | 素の DOM + 自前部品(当面) | Blender 風の自前ウィジェット。フレームワーク導入は v0.2 で再評価 |
-| テスト | vitest(ロジック)、Playwright(Electron の E2E) | E2E は分割/結合/別窓/キー操作まで実アプリで検証 |
-| 配布 | electron-builder | Windows: portable exe / Linux: AppImage |
-| CI | GitHub Actions | Windows + Ubuntu のマトリクス |
+| ビルド | electron-vite | renderer は Vite + HMR |
+| UI | 素の DOM + 自前部品 | Blender 風の自前ウィジェット（`src/renderer/ui/`）。フレームワーク導入は未決（v0.2.0 でも据え置き） |
+| テスト | vitest(ロジック + jsdom)、Playwright(Electron の E2E) | E2E は分割/結合/別窓/キー操作まで実アプリで検証 |
+| 配布 | electron-builder | **Windows: portable exe + NSIS installer**。Linux AppImage は無効（T14）。 |
+| CI | GitHub Actions | `check` は Windows + Ubuntu。`package` / `dist:win` は Windows + `v*` tag / `workflow_dispatch`。**配布ビルドは CI のみ。** |
 
-開発に必要なのは Node のみ(Rust / MinGW は不要)。
+開発に必要なのは Node.js（`.nvmrc`; 現在 `22.22.2`、`engines.node >= 22.22.2`）+ npm(Rust / MinGW は不要)。`npm ci`。
 
 ## 3. アーキテクチャ
 
 ```
 ┌─ main プロセス(Node) ────────────────────────────┐
-│ app.ts       起動・終了制御                        │
+│ index.ts     起動・終了制御                        │
 │ windows.ts   BrowserWindow の生成/復元/閉じる処理   │
 │ data.ts      データフォルダの読み書き(原子的)       │
 │ ipc.ts       IPC ハンドラ(入力検証つき)             │
-│ plugins.ts   プラグインの走査(v0.2〜)              │
+│ storage*.ts  保存先解決・移動 / location.json       │
+│ sender.ts    IPC sender-page 検証                  │
+│ plugins      （未実装）プラグインの走査（将来）      │
 └───────────────┬───────────────────────────────────┘
-        contextBridge(preload.ts:HostAPI を公開)
+        contextBridge(preload/index.ts: HostAPI as window.layoutHost)
 ┌───────────────┴───────────────────────────────────┐
 │ renderer(sandbox)                                  │
 │ main.ts → Store / Screen / Keymap / Commands       │
-│ layout/ (純関数の二分木)  editors.ts  presets.ts    │
-│ ui/ (自前ウィジェット・テーマ)  i18n.ts              │
+│ layout/ (純関数の二分木 + Store)  editors.ts       │
+│ presets.ts  settings/ (schema-driven)  keymap.ts    │
+│ ui/ (自前ウィジェット)  theme/  i18n.ts             │
 └────────────────────────────────────────────────────┘
 ```
 
 ### 3.1 レイアウトモデル(M2 から変更なし)
 
-- 二分木 `Split{dir:'row'|'col', ratio, a, b}` / `Area{id, editor, state, header?, headerSide?}`。座標は 0..1 に正規化。
-- `header` は `top | bottom | hidden`、`headerSide` は隠したヘッダーを戻す側(`top | bottom`、省略時は `top`)。古い保存データに `headerSide` がなくてもそのまま読める。
+- 二分木 `SplitNode{kind:'split', id, dir:'row'|'col', ratio, a, b}` /
+  `AreaNode{kind:'area', id, editor, state, header?, headerSide?}`。座標は 0..1 に正規化。
+- `header` は **`top | bottom | hidden`**（`HeaderMode`、省略時は `top`）、
+  `headerSide` は隠したヘッダーを戻す側（**`top | bottom`**、省略時は `top`）。ヘッダーは隠しても側を
+  記憶し、復元は元の側へ。古い保存データに `headerSide` がなくてもそのまま読める（未知の値は破棄）。
+  `setHeader` は `header` / `headerSide` を同期。`revealHeader` / `flipHeader` は純関数。
+  `header === 'hidden'` のとき `headerSide` が戻る側を持つ（`header` は表示状態 + 表示時の側、
+  `headerSide` は隠した側の記憶。`headerSide` に `hidden` は入れない）。
 - 操作は純関数: `splitArea` / `joinAreas` / `swapAreas` / `setEditor` / `resizeSplit` / `setHeader` / `revealHeader` / `flipHeader` / `cloneWithNewIds` / `singleAreaRoot`。
 - 結合は幾何的に判定(辺を完全に共有する場合のみ)。Undo/Redo はワークスペース全体の JSON スナップショット(最大 100)。
 - ワークスペースの移動・削除・複製も同じ履歴に載る(この 3 操作だけは選択中タブも一緒に戻す)。
 
 ### 3.2 HostAPI(Host 層。差し替えの境界)
 
-`load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / setFullscreen / isFullscreen / onBeforeQuit / quit`
+`kind / windowLabel / load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / setFullscreen / isFullscreen / onBeforeQuit / quit`
 
-- `ElectronHost`: preload が `contextBridge` で公開し、IPC で main に渡す。
-- `BrowserHost`: `vite` 単体のブラウザ実行用(localStorage)。UI 開発とテストで使う。
-- 型定義は renderer と preload で共有する。Tauri 版の `lib.rs` の機能は `main/data.ts`・`windows.ts` に対応する。
+- `ElectronHost`: preload（`src/preload/index.ts`）が `contextBridge.exposeInMainWorld('layoutHost', host)`
+  で公開し、IPC で main に渡す。renderer は `window.layoutHost`（`createHost()`）。renderer から
+  Electron / Node への直接 import は禁止。
+- `BrowserHost`: `vite` 単体のブラウザ実行用(localStorage)。UI 開発とテストで使う。保存先変更は
+  非対応、`setStorage` は拒否。
+- 型定義は renderer と preload で共有する（`src/shared/host.ts`、`src/shared/storage.ts`）。
+  記憶データは `HostAPI` の `load/save/remove/list` + カテゴリ別 routed data store。
+- `ElectronHost` の `onBeforeQuit`: main が quit 時に全ウィンドウへ `host:before-quit`、preload が
+  全ハンドラ完了後に `host:before-quit-done`、main は全返答 or 1.5 s で終了。保存は各ウィンドウ。
 
 ### 3.3 コマンドとキーマップ(M2 から変更なし)
 
@@ -87,17 +102,37 @@
 | エリアヘッダー | ヘッダー右上の最大化ボタンの隣に「隠す」ボタン。上ヘッダーは ▴、下ヘッダーは ▾(折りたたみ先を向く)。隠しても側を覚えており、表示ボタンは戻る側の端(上/下)に出る(上ヘッダーは ▾、下ヘッダーは ▴)。表示すると元の側に戻り、フォーカスはエディタ選択へ。 |
 | ワークスペースタブ | タブのドラッグ、Alt+←/→ で並べ替え。←/→ はフォーカス移動(roving tabindex、`role=tablist/tab`、`aria-selected`)。右クリック / Shift+F10 / ContextMenu で名前変更・複製・左/右へ移動・削除(最後の 1 つは無効、削除は確認)・新規。空のタブ帯の右クリックは新規のみ。 |
 
-既定キー: Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、Ctrl+Alt+H / J(ヘッダー表示/上下反転)、Shift+F1〜F4(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z。タブにフォーカスがある間だけ、←/→(タブ間フォーカス)と Alt+←/→(タブ移動)、Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効になる。
+既定キー（主要; **完全な自動生成表は [README](../README.md#キーボードショートカット)**、
+元は `src/renderer/keymap.ts`、ズレ防止は `tests/unit/readme-keymap.test.ts`）:
+Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、
+Ctrl+Alt+H(ヘッダー表示/非表示)、Ctrl+Alt+J(ヘッダー上下反転 / 隠した側の反転)、Shift+F1〜F4
+(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、
+Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y(Undo/Redo)、Ctrl+,(Settings)、
+Ctrl+Alt+T(テーマ)。タブにフォーカスがある間だけ、←/→(タブ間フォーカス)と Alt+←/→(タブ移動)、
+Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。ヘッダーの隠す / 表示は `Ctrl+Alt+H`。
 
 ## 5. UI 品質基準(Blender の質感)
 
-1. **自前部品**: OS ネイティブの `select` 等は使わない。ドロップダウン、メニュー、ボタン、トグル、数値フィールド、スライダー、リスト、タブを自前で作り、キーボード操作とフォーカス表示を統一する。
+1. **自前部品**: OS ネイティブの `select` / `input type=...` / OS ダイアログを in-app UI に使わない。
+   実装済み: Button / Dropdown / Menu / TextField / Toggle / Confirm + type-ahead + focus restore、
+   スキーマ駆動の数値フィールド等。ボタン・ドロップダウン・メニュー・トグル・タブ（ワークスペース）
+   などはキーボード操作とフォーカス表示を統一。未実装: 専用 slider / list widget。**禁止なのは
+   native look と OS dialog; own widgets で代替。** テーマトークン + `:focus-visible`。
 2. **密度**: 小さな文字(12〜13px 相当)、狭い余白、低い角丸、細い境界線。情報量を優先する。UI 文字サイズは設定で 10〜24px に変更でき、ヘッダーや行の高さが追従する。
-3. **フォント**: Noto Sans JP などを同梱し、OS 差をなくす。等幅は別途同梱。
-4. **テーマ**: すべての色・寸法を CSS 変数(デザイントークン)で定義。標準はダーク。将来テーマ切替・ユーザー上書き。
-5. **性能**: ドラッグ中は 60fps。配置は `transform`/絶対配置で行い、レイアウト再計算とレンダラの書き換えを最小化。`ResizeObserver` で通知。
-6. **入力**: IME 変換中にショートカットを発火させない。ホバーフォーカスとキーボードフォーカスの区別を明確にする。
-7. **高 DPI**: 1px 線やアイコンが高 DPI でぼやけない。
+3. **フォント**: **Inter / Noto Sans JP / JetBrains Mono** を同梱（WOFF2、フルグリフ、OFL ライセンス;
+   `THIRD_PARTY_NOTICES.md` + `src/renderer/assets/fonts/*-LICENSE.txt`）。OS 差をなくす。UI フォント・
+   サイズ・等幅フォントは Settings → Appearance。既定 UI `Inter` + `Noto Sans JP`, mono
+   `JetBrains Mono`。ライセンス表示はパッケージ内 `THIRD_PARTY_NOTICES.md`。
+4. **テーマ**: すべての色・寸法を CSS 変数(デザイントークン)で定義。標準はダーク。テーマ切替
+   （`dark` / `dark-contrast` / user themes `themes/theme.<name>.json`）と外観設定（T12）。
+5. **性能**: ドラッグ中は 60fps。レイアウト再計算とレンダラの書き換えを最小化。配置は
+   **absolute `left/top/width/height`**（`setRect`）+ 1 rAF / frame の更新、DOM は毎 move 再構築しない。
+   （初期案の `transform` とは差分。）`ResizeObserver` で通知。Split/join/swap は軽量オーバーレイのみ。
+   要件 v0.1 §3.2 の `transform` との差分は `docs/e2e-coverage.md` を参照。
+6. **入力**: IME 変換中にショートカットを発火させない（`e.isComposing`）。ホバーフォーカスとキーボード
+   フォーカスの区別を明確にする。文字入力中は Ctrl/Alt/Meta 付き + F キーのみ（`whileTyping`）。
+   `contextmenu` / Shift+F10。ワークスペースタブは roving tabindex + tablist。
+7. **高 DPI**: 1px 線やアイコンが高 DPI でぼやけない。DPR=2 CSS ピクセル検査; 画素単位チェックは手動。
 8. **フィードバック**: モーダル操作は常にプレビューとステータス表示を出し、Esc でいつでも取消できる。
 
 ## 6. 永続化とマルチウィンドウ
@@ -115,8 +150,8 @@
 | `presets/preset.<名前>.json` | 保存したプリセット |
 | `themes/theme.<名前>.json` | ユーザーテーマ |
 | `keymap/keymap.json` | ユーザーのキー上書き |
-| `settings/settings.json` | アプリ共通設定(外観・エディタ設定)。v1 は `{ version, app, editors }` |
-| `logs/log.*.json` | ログ(v0.2 以降で使用) |
+| `settings/settings.json` | アプリ共通設定(外観・エディタ設定)。v1 は `{ version, app, editors }`。`settings.bak` は壊れた JSON の退避 |
+| `logs/log.*.json` | 予約カテゴリ。v0.2.0 でも未使用（app はここに書かない）。 |
 
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
 - 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
@@ -128,14 +163,27 @@
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. プラグイン設計(v0.2 の方針)
+## 8. プラグイン設計（将来; v0.2.0 ではランタイム未実装）
 
-- 配置: `plugins/<id>/plugin.json` + エントリのモジュール。main が走査し、renderer が `import()` で読み込む(専用プロトコル経由)。
-- マニフェスト: `id` / `name` / `version` / `apiVersion` / `main` / `editors[]`(ID・タイトル(ja/en)・ショートカット・キーマップ)/ `settings`(JSON スキーマ)。
-- エディタは現在のビルトインと同じ `EditorDef` 形式で登録する。設定はスキーマから画面を自動生成し、エディタごとに保存する。
-- 未登録のエディタ ID を含むレイアウトも壊さず、代替表示にする(実装済み)。
+**現在実装済み（v0.2.0）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
+`EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
+自動生成し、保存は **`editors.<エディタID>`（種別単位）**。未登録のエディタ ID を含むレイアウトは壊さず
+代替表示。ビルトイン（note / clock / info / empty + 時計設定など）はこの API を通る。
 
-### 8.1 エディタの可視性とタイマー(v0.1.0 の API)
+**未実装**: `plugins/` の走査、`plugin.json` の読み込み、renderer `import()`、専用プロトコル、
+プラグイン用サンドボックス、マニフェストの安定 API、プラグイン別の設定名前空間。
+**この節は v0.2.0 の現行 API ではなく、将来の方針。**
+
+将来のマニフェスト案（**JSON Schema ではなく T12 `SettingSection[]` を基準にする**）:
+
+- `id` / `name` / `version` / `apiVersion` / `main`
+- `editors[]`: ID・タイトル(ja/en)・ショートカット・キーマップ・`settings?: SettingSection[]`
+- `SettingField` は `boolean | enum | string | number | font`、ja/en `label` / `description`、`default`、
+  `options` / `min` / `max` / `step`。ラベルは ja/en record（i18n key は現状不可; open-questions）。
+- エディタは `EditorDef` 形式で登録。配置案: `plugins/<id>/plugin.json` + エントリのモジュール;
+  main が走査し renderer が `import()`（専用プロトコル経由）。詳細は `docs/design-module-runtime.md`。
+
+### 8.1 エディタの可視性とタイマー（実装済み; v0.1.0 API + v0.2.0 現行）
 
 エディタは `EditorContext` 経由でだけタイマーを作る。`window.setInterval` などを直接呼ばないこと(隠れたエディタが動き続ける原因になる)。
 
@@ -167,9 +215,11 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 すべてテーマトークンと `:focus-visible` を使い、ポップアップは単一のオーバーレイに置く。
 `Toggle`(`role=switch`)は T12 のスキーマ駆動設定で Boolean 項目に使っている。
 
-### 8.2 設定(T12)
+### 8.2 設定（T12 + T13 + v0.2.0; 実装済み。プラグイン API ではなく `EditorDef` hook）
 
-設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン)に集約する。左のカテゴリ一覧(一般・外観・キーマップ・保存先・設定を持つ各エディタ種別)と、右のスキーマ描画ペインで構成する。
+設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン `app.settings`)に集約する。左のカテゴリ一覧(一般・外観・
+キーマップ・保存先・設定を持つ各エディタ種別)と、右のスキーマ描画ペインで構成する。現状は
+ビルトイン + 登録された `EditorDef.settings`; プラグインからの登録は §8 未実装。
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
 - 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、エディタ設定は `editors.<エディタID>`(エリア単位ではなく種別単位)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。
@@ -179,39 +229,63 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 - キーマップは読み取り専用(既定と `keymap.json` 上書きの解決結果、ファイルの場所、フォルダを開く)。編集 UI は将来の課題。保存先は T13 の画面をこのシェルへ移した。
 - 複数ウィンドウ間の設定同期は未実装。各ウィンドウは自分の変更を即時反映し、他ウィンドウとはファイル上の last-writer-wins になる。
 
-## 9. リポジトリ構成(案)
+## 9. リポジトリ構成
 
 ```
-/ .github/workflows/ci.yml
-  docs/ (DESIGN.md, adr/, requirements-*.md, blender-behavior.md)
-  src/main/ src/preload/ src/renderer/ (layout/, ui/, editors/ ...)
-  tests/ (unit/ e2e/)
-  AGENT.md  README.md
+layout-app/
+  .github/workflows/ci.yml    CI（check matrix + e2e + package）
+  .github/pull_request_template.md
+  docs/                       DESIGN / requirements-* / adr/ / blender-behavior / packaging / RELEASING /
+                              e2e-coverage / open-questions / tasks / design-module-runtime / design-theme
+  src/main/                   Electron main（index, windows, ipc, data, storage*, sender, window-logic）
+  src/preload/                contextBridge（HostAPI のみ; `window.layoutHost`）
+  src/renderer/
+    layout/                   二分木純関数 + Store
+    ui/                       自前ウィジェット
+    settings/                 schema / store / dialog / apply / storage / editor
+    theme/                    テーマ + fonts
+    assets/fonts/             Inter / Noto Sans JP / JetBrains Mono + OFL
+    keymap.ts commands.ts screen.ts topbar.ts dialog.ts presets.ts i18n.ts keymap-table.ts ...
+  src/shared/                 HostAPI + storage + data-name + ipc + window-label
+  tests/unit/ tests/e2e/
+  build/                      icon + NSIS include
+  electron-builder.yml electron.vite.config.ts package.json
+  AGENTS.md                   コーディングエージェント規約（canonical）
+  AGENT.md                    one-line pointer → AGENTS.md
+  README.md CHANGELOG.md THIRD_PARTY_NOTICES.md LICENSE（未追加; app license 未決）
 ```
 
-## 10. Tauri 版(M2)からの移行
+## 10. 移行ノート（Tauri 版 M2 → Electron; 完了。v0.1.0 出荷済み）
 
-| M2 | Electron 版 |
+| M2 | Electron 版（現行） |
 |---|---|
-| `src/layout/*`, `keymap.ts`, `commands.ts`, `screen.ts`, `store.ts`, `presets.ts`, `dialog.ts`, `topbar.ts` | そのまま `src/renderer/` へ(import 先のみ調整) |
-| `host.ts`(TauriHost) | `ElectronHost` に置き換え(IPC)。BrowserHost は維持 |
-| `src-tauri/src/lib.rs` | `src/main/{data,windows,ipc,app}.ts` |
-| `capabilities/default.json` | 不要(代わりに IPC の入力検証と preload の最小公開) |
-| jsdom スモークテスト | vitest(jsdom)で継続し、実アプリは Playwright E2E に移す |
-| bat/PowerShell の環境構築 | 不要(Node のみ)。必要なら `README` の手順 |
+| `src/layout/*`, `keymap.ts`, `commands.ts`, `screen.ts`, `store.ts`, `presets.ts`, `dialog.ts`, `topbar.ts` | `src/renderer/layout/{types,geometry,ops,store}.ts`, `src/renderer/{keymap,commands,screen,presets,dialog,topbar}.ts`（layout は純関数 + store を `layout/` 配下へ。import 調整。レイアウトモデルは M2 から変更なし + `headerSide` 追加 + ワークスペース操作追加） |
+| `host.ts`(TauriHost) | renderer `HostAPI`（`src/shared/host.ts`）; `ElectronHost` = preload `contextBridge` `window.layoutHost` + `src/main/ipc.ts`; `BrowserHost`（localStorage）維持 |
+| `src-tauri/src/lib.rs` | `src/main/{index,windows,ipc,data,sender,window-logic,storage,storage-move,storage-resolve}.ts` |
+| `capabilities/default.json` | 不要（代わりに IPC の引数検証・sender-page 検証・preload の最小公開） |
+| jsdom スモークテスト | vitest（unit + jsdom）+ Playwright Electron E2E + packaged smoke + installed smoke |
+| bat/PowerShell の環境構築 | 不要(Node のみ; `.nvmrc` + `npm ci`)。README の手順 |
+| データ配置（T13） | カテゴリフォルダ `layouts/presets/themes/keymap/settings/logs` + `location.json`。**旧 pre-T13 データ（`layout.main.json` を base 直下に置いていた開発チェックアウト）は自動移行なし。** v0.1.0 は T13 適用後に出荷。移行は手動コピー。 |
+| 設定（T12 + v0.2.0） | schema-driven `settings.json` `{version,app,editors}`; legacy `{theme}` → `app.theme`; corrupt → `settings.bak`; per-type editor settings; keymap read-only + `keymap.json`. |
+
+データ移行の現行注意（docs/packaging.md「T13 note」）: pre-T13 開発データがある場合のみ手動で
+`layouts/` 等へ移動。リリース済み v0.1.0 / v0.2.0 からの自動 migration は追加しない。
 
 ## 11. ロードマップ
 
 | 版 | 内容 |
 |---|---|
-| v0.1.0 | M2 相当を Electron へ移行 + 品質基準 + CI + E2E(`docs/requirements-v0.1.0.md`) |
-| v0.2 | プラグインの読み込みとスキーマ駆動の設定画面、ワークスペースの削除/並べ替え、ツールバー/サイドバー領域 |
-| v0.3 | キーマップ編集 UI、フォント/テーマ設定、Markdown/LaTeX エディタ |
-| 以降 | タスク管理エディタ、AI 委任、Linux 版の配布 |
+| **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
+| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + editor settings + appearance/fonts + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; P1; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
+| v0.3.0 | キーマップ編集 UI、Markdown/LaTeX エディタ、テーマ拡充、プラグイン検討（フォント設定は v0.2.0 済み） |
+| 以降 | タスク管理エディタ、AI 委任、**Linux 版の配布（T14）** |
 
 ## 12. 未決事項
 
-- UI フレームワーク(Svelte / Solid / React / 素の DOM)をエディタ側で採用するか(v0.2 で決める)。
-- タスクデータの保存形式(JSON ファイル / SQLite)。
-- Blender のアイコン等の素材を使うか(ライセンス確認後)。
-- ライセンスの選択(Blender コードを写さないため自由)。
+現在の未決・owner 決定は [docs/open-questions.md](open-questions.md)。ここでは分類のみ:
+
+- **Product**: タスクデータ保存形式（JSON vs SQLite; task editor 前）; app license; Blender アイコン/
+  アセットのライセンス（現状使用なし）; code signing; auto-update; UI framework 再評価（据え置き）。
+- **v0.2.0 scope confirmation**: P1 / §3 wording（P1 merged と task 記載。この checkout では P1 diff 未確認）。
+- **Future**: per-area settings; settings broadcast; keymap rebind; font enumeration; plugin manifest /
+  sandbox; `sessionData` relocation; Linux（T14）. 詳細と re-date は open-questions。

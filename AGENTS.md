@@ -2,7 +2,7 @@
 
 Project: **layout-app** — a Blender-style desktop app. The screen is a freely splittable/joinable
 layout of "areas"; each area hosts an "editor" (window) that plugins can add. Electron + TypeScript.
-Target: v0.1.0 (see `docs/requirements-v0.1.0.md`). Windows first, Linux later (do not break Linux).
+Target: v0.2.0 (see `CHANGELOG.md`; v0.1.0 requirements at `docs/requirements-v0.1.0.md`). Windows first, Linux later (do not break Linux).
 
 Roles: the human owner decides scope. **Claude** does design and review (reads your PRs against the
 docs). **You** implement. If something is ambiguous, follow "When unsure" below.

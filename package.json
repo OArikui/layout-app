@@ -1,6 +1,6 @@
 {
   "name": "layout-app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Blender-style desktop app with a freely splittable layout of editor areas",
   "private": true,
   "license": "UNLICENSED",
