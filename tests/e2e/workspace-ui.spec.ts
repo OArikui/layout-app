@@ -1,16 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-function childEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
-}
+import { launchApp as launchAppShared, waitForLayout } from './helpers';
 
 interface Launched {
   app: ElectronApplication;
@@ -18,14 +11,8 @@ interface Launched {
 }
 
 async function launchApp(dataDir: string): Promise<Launched> {
-  const app = await electron.launch({
-    args: ['.'],
-    env: { ...childEnv(), LAYOUTAPP_DATA: dataDir },
-  });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
-  await expect(page.locator('#screen .area[data-area-id]').first()).toBeVisible();
-  return { app, page };
+  const launched = await launchAppShared({ dataDir });
+  return { app: launched.app, page: launched.page };
 }
 
 async function headerIsBelowBody(area: Locator): Promise<boolean> {
@@ -118,7 +105,10 @@ test('area header remembers the side it was hidden from', async () => {
     await page.keyboard.press('Control+Alt+h');
     await expect(area).toHaveClass(/hdr-hidden/);
     await expect(reveal).toHaveText('▴');
-    await page.waitForTimeout(800);
+    await waitForLayout(page, (saved) => {
+      const json = JSON.stringify(saved);
+      return json.includes('"header":"hidden"') && json.includes('"headerSide":"bottom"');
+    });
     await app.close();
     app = undefined;
 
@@ -202,7 +192,9 @@ test('workspace tabs reorder by drag, Alt+Arrow and menus, and the order survive
     await expect(page.locator('.tabs [role="tab"][aria-selected="true"]')).toHaveText('Layout');
 
     // Wait for the debounced save, then relaunch against the same data folder.
-    await page.waitForTimeout(800);
+    await waitForLayout(page, (saved) =>
+      saved.workspaces.map((workspace) => workspace.name).slice(0, 2).join(',') === 'Debug,Layout',
+    );
     await app.close();
     app = undefined;
     const relaunched = await launchApp(dataDir);

@@ -135,6 +135,59 @@ test('closing an extra window on its own discards its layout', async () => {
   }
 });
 
+test('Ctrl+Alt+N duplicates area state into a new window; original remains; extra restores after relaunch', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-duplicate-window-e2e-'));
+  let app: ElectronApplication | undefined;
+  try {
+    app = await launch(dataDir);
+    const main = await app.firstWindow();
+    await prepareWindow(main, true);
+
+    const original = main.locator('#screen .area[data-area-id]').first();
+    const originalId = await original.getAttribute('data-area-id');
+    if (!originalId) throw new Error('original area id missing');
+    const originalCount = await main.locator('#screen .area[data-area-id]').count();
+    await original.hover();
+    await main.keyboard.press('Shift+F1'); // note editor
+    const note = original.locator('.ed-note');
+    await expect(note).toBeVisible();
+    await note.fill('duplicated area state');
+    await note.blur();
+    await original.hover();
+
+    await main.keyboard.press('Control+Alt+n');
+    const extra = await extraWindow(app, main);
+    await expect(extra.locator('#screen .area[data-area-id]')).toHaveCount(1);
+    await expect(extra.locator('.ed-note')).toHaveValue('duplicated area state');
+    const extraAreaId = await extra.locator('#screen .area[data-area-id]').first().getAttribute('data-area-id');
+    expect(extraAreaId).toBeTruthy();
+    expect(extraAreaId).not.toBe(originalId);
+
+    // Original area + editor/state remain in place; no area was moved out of main.
+    await expect(main.locator('#screen .area[data-area-id]')).toHaveCount(originalCount);
+    await expect(original.locator('.ed-note')).toHaveValue('duplicated area state');
+
+    // Normal main-window quit saves main + extra; restart restores the extra window + state.
+    await closeWindowByTitle(app, 'Layout App');
+    await waitForExit(app);
+    await app.close().catch(() => undefined);
+    app = undefined;
+
+    app = await launch(dataDir);
+    const restartedMain = await app.firstWindow();
+    await prepareWindow(restartedMain, true);
+    await expect.poll(() => app?.windows().length ?? 0).toBe(2);
+    const restartedExtra = app.windows().find((window) => window !== restartedMain);
+    if (!restartedExtra) throw new Error('extra window did not restore after relaunch');
+    await expect(restartedExtra.locator('#screen .area[data-area-id]')).toHaveCount(1);
+    await expect(restartedExtra.locator('.ed-note')).toHaveValue('duplicated area state');
+    expect(await listWindowLabels(restartedMain)).toHaveLength(1);
+  } finally {
+    await app?.close().catch(() => undefined);
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
 test('closing the main window saves a changed layout', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-windows-e2e-'));
   try {
