@@ -2,7 +2,7 @@ import './theme/theme.css';
 import './styles.css';
 import './ui/ui.css';
 import { registerCommand } from './commands';
-import { getActiveThemeName, loadTheme, listThemeNames, setActiveThemeName } from './theme/theme';
+import { loadTheme, listThemeNames } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
 import { createHost } from './host';
 import { showLayoutDialog } from './dialog';
@@ -12,6 +12,10 @@ import { Keymap } from './keymap';
 import { Store } from './layout/store';
 import { Screen } from './screen';
 import { mountTopbar } from './topbar';
+import { applyAppearance } from './settings/apply';
+import { buildAppSections, storedAppSections } from './settings/app-sections';
+import { collectEditorSections } from './settings/editor-settings';
+import { SettingsStore } from './settings/store';
 
 async function boot(): Promise<void> {
   const host = createHost();
@@ -28,32 +32,58 @@ async function boot(): Promise<void> {
   const label = host.windowLabel;
   const store = await Store.create(host, `layout.${label}`);
   setLang(store.state.lang);
-  let currentTheme = await getActiveThemeName(host);
-  const initialThemeResult = await loadTheme(host, currentTheme);
-  if (initialThemeResult.warnings.length) statusEl.textContent = initialThemeResult.warnings.join('; ');
+
+  // Settings live in settings.json (category `settings`). Legacy files that only stored
+  // `{ "theme": "name" }` are migrated by the store.
+  const appSections = buildAppSections(await listThemeNames(host));
+  const settings = await SettingsStore.create(
+    host,
+    storedAppSections(appSections),
+    collectEditorSections(),
+  );
+  applyAppearance(settings.appValues(), appSections);
+
+  let currentTheme = typeof settings.get('theme') === 'string' ? String(settings.get('theme')) : 'dark';
+  const applyTheme = async (name: string): Promise<void> => {
+    currentTheme = name;
+    const result = await loadTheme(host, name);
+    statusEl.textContent = result.warnings.length ? result.warnings.join('; ') : `Theme: ${name}`;
+  };
+  await applyTheme(currentTheme);
+
   document.title = label === 'main' ? 'Layout App' : `Layout App - ${label}`;
 
-  const screen = new Screen(screenEl, store, statusEl, host, keymap);
-  mountTopbar(topbar, store, host, () => screen.refreshLabels());
+  const screen = new Screen(screenEl, store, statusEl, host, keymap, settings);
+  const openSettings = (): void => {
+    void showSettingsDialog(host, { settings, layoutStore: store, keymap });
+  };
+  mountTopbar(topbar, store, host, () => screen.refreshLabels(), openSettings);
   screen.refreshLabels();
 
-  // アプリ共通コマンド
+  settings.subscribe((change) => {
+    if (change.scope !== 'app') return;
+    if (change.key === 'theme') {
+      void applyTheme(String(change.value));
+      return;
+    }
+    applyAppearance(settings.appValues(), appSections);
+    if (change.key === 'uiFontSize') screen.layout();
+  });
+
+  // App-wide commands (invoked through the keymap or menus).
   registerCommand({ id: 'app.undo', run: () => store.undo() });
   registerCommand({ id: 'app.redo', run: () => store.redo() });
   registerCommand({ id: 'app.workspacePrev', whileTyping: true, run: () => store.cycleWorkspace(-1) });
   registerCommand({ id: 'app.workspaceNext', whileTyping: true, run: () => store.cycleWorkspace(1) });
   registerCommand({ id: 'app.layoutDialog', whileTyping: true, run: () => void showLayoutDialog(host, store) });
-  registerCommand({ id: 'app.settings', whileTyping: true, run: () => void showSettingsDialog(host) });
+  registerCommand({ id: 'app.settings', whileTyping: true, run: openSettings });
   registerCommand({
     id: 'app.cycleTheme',
     whileTyping: true,
     run: async () => {
       const names = await listThemeNames(host);
       const idx = names.indexOf(currentTheme);
-      currentTheme = names[(idx + 1) % names.length] ?? 'dark';
-      const res = await loadTheme(host, currentTheme);
-      await setActiveThemeName(host, currentTheme);
-      if (statusEl) statusEl.textContent = res.warnings.length ? res.warnings.join('; ') : `Theme: ${currentTheme}`;
+      settings.set('theme', names[(idx + 1) % names.length] ?? 'dark');
     },
   });
   registerCommand({
@@ -62,12 +92,12 @@ async function boot(): Promise<void> {
     run: async () => host.setFullscreen(!(await host.isFullscreen())),
   });
 
-  // 終了時保存。終了処理そのものは main が担当する (ここでは保存だけして応答する)
+  // Save on quit. The main window also restores the extra windows that were open last time.
   if (label === 'main') {
     host.onBeforeQuit(async () => {
       await store.saveNow();
+      await settings.saveNow();
     });
-    // 前回終了時に開いていた別ウィンドウを復元
     try {
       for (const w of await host.listWindows()) {
         if (w !== 'main') await host.openWindow(w, `Layout App - ${w}`);
@@ -80,9 +110,12 @@ async function boot(): Promise<void> {
   }
   window.addEventListener('beforeunload', () => void store.saveNow());
 
-  // onBeforeQuit が発火しない環境でもレイアウト変更を失わないようにする (T05 required change #3)
+  // Never lose layout changes when the app is hidden without a before-quit event (T05).
   const saveOnHidden = (): void => {
-    if (document.visibilityState === 'hidden') void store.saveNow();
+    if (document.visibilityState === 'hidden') {
+      void store.saveNow();
+      void settings.saveNow();
+    }
   };
   document.addEventListener('visibilitychange', saveOnHidden);
   window.addEventListener('pagehide', () => void store.saveNow());

@@ -1,6 +1,20 @@
 # Changelog
 
 ## [Unreleased]
+- T12: schema-driven settings. Added `src/renderer/settings/` (pure `schema.ts` with
+  `defaultsOf/coerce/isModified/matches`, a versioned `settings.json` store with legacy theme
+  migration, corrupt-file backup to `settings.bak`, debounced/coalesced atomic saves,
+  `get/set/reset/resetAll/subscribe`, and an editor-settings bridge with guaranteed listener
+  cleanup). The T13 Storage dialog moved into a single Settings shell with a category rail
+  (General, Appearance, Keymap, Storage, editors), arrow-key roving focus, IME-safe search across
+  categories, per-field and per-section reset (confirmation), immediate apply/persist, Esc focus
+  restore, and an 800x600-friendly layout. Appearance adds theme (same `loadTheme` path as
+  `Ctrl+Alt+T`), UI font/size (10–24 px, validated font families, header/row heights follow) and
+  monospace font via `--font-ui`/`--font-mono`/`--font-size-ui`. `EditorDef.settings` and
+  `EditorContext.settings` let editor types expose schema settings; the clock now has 24-hour and
+  seconds settings. Keymap is read-only (resolved defaults/user overrides, file path, open
+  folder). Added ADR-0005, DESIGN/CHANGELOG/open-questions updates, unit and E2E tests; two windows
+  editing settings are documented as last-writer-wins (no broadcast).
 - UI-2: a hidden area header now remembers the side it was hidden from (`headerSide`, absent in old
   layouts means `top`). Revealing via the button, `Ctrl+Alt+H` or the context menu restores that
   side; `Ctrl+Alt+J` while hidden flips only the remembered side, so the reveal control moves to the

@@ -6,7 +6,6 @@
 // focus handling in Electron). A drag commits exactly one store change (one undo step).
 import { registerCommand } from './commands';
 import { showLayoutDialog } from './dialog';
-import { showSettingsDialog } from './settings';
 import type { HostAPI } from '../shared/host';
 import { getLang, onLangChange, setLang, t } from './i18n';
 import type { Store } from './layout/store';
@@ -27,6 +26,7 @@ export function mountTopbar(
   store: Store,
   appHost: HostAPI,
   onLang: () => void,
+  onSettings: () => void,
 ): void {
   let resetArmed = false;
   let resetTimer: number | undefined;
@@ -503,7 +503,7 @@ export function mountTopbar(
       return b;
     };
     toolbar.append(mk(t('btn.layout'), true, () => void showLayoutDialog(appHost, store)).el);
-    toolbar.append(mk(`⚙ ${t('btn.settings')}`, true, () => void showSettingsDialog(appHost)).el);
+    toolbar.append(mk(`⚙ ${t('btn.settings')}`, true, onSettings).el);
     toolbar.append(
       mk(`↶ ${t('btn.undo')}`, store.canUndo, () => store.undo()).el,
       mk(`↷ ${t('btn.redo')}`, store.canRedo, () => store.redo()).el,

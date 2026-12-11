@@ -107,29 +107,3 @@ export async function loadTheme(host: HostAPI, name: string): Promise<ParsedThem
   applyPalette(parsed.palette);
   return parsed;
 }
-
-export async function getActiveThemeName(host: HostAPI): Promise<string> {
-  try {
-    const text = await host.load('settings');
-    if (!text) return 'dark';
-    const o = JSON.parse(text) as Record<string, unknown>;
-    return typeof o.theme === 'string' ? o.theme : 'dark';
-  } catch {
-    return 'dark';
-  }
-}
-
-export async function setActiveThemeName(host: HostAPI, name: string): Promise<void> {
-  let obj: Record<string, unknown> = {};
-  try {
-    const text = await host.load('settings');
-    if (text) {
-      const parsed = JSON.parse(text) as unknown;
-      if (typeof parsed === 'object' && parsed !== null) obj = parsed as Record<string, unknown>;
-    }
-  } catch {
-    obj = {};
-  }
-  obj.theme = name;
-  await host.save('settings', JSON.stringify(obj));
-}

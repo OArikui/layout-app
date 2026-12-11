@@ -175,6 +175,11 @@ export class Keymap {
     return [...this.defaults.values()];
   }
 
+  /** ユーザー上書き(keymap.json)の一覧。設定画面の既定/上書き表示に使う。 */
+  allUser(): Binding[] {
+    return [...this.user.values()];
+  }
+
   async load(host: HostAPI): Promise<void> {
     this.rebuildDefaults();
     try {

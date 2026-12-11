@@ -103,6 +103,7 @@ test('change a category in Settings, move the data, relaunch and load it', async
     await page.getByRole('button', { name: /設定|Settings/ }).click();
     const dialog = page.locator('[data-settings-dialog]');
     await expect(dialog).toBeVisible();
+    await dialog.locator('[data-category-id="storage"]').click();
 
     const presetInput = page.locator('[data-storage-category="presets"] input');
     await presetInput.fill(moved);

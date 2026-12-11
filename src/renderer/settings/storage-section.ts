@@ -1,5 +1,6 @@
-// Settings dialog (T13): storage locations. Own widgets only; keyboard operable.
-import type { HostAPI } from '../shared/host';
+// Storage section of the Settings dialog (moved from the T13 dialog without behavior
+// changes). It owns its widgets and is disposed when the user switches category.
+import type { HostAPI } from '../../shared/host';
 import type {
   StorageCategory,
   StorageChangeRequest,
@@ -9,14 +10,13 @@ import type {
   StorageMoveMode,
   StoragePreview,
   StorageSource,
-} from '../shared/storage';
-import { STORAGE_CATEGORIES } from '../shared/storage';
-import { t } from './i18n';
-import { createButton } from './ui/button';
-import type { ButtonWidget } from './ui/button';
-import { captureFocusArea, restoreFocus } from './ui/focus-restore';
-import { createTextField } from './ui/text-field';
-import type { TextFieldWidget } from './ui/text-field';
+} from '../../shared/storage';
+import { STORAGE_CATEGORIES } from '../../shared/storage';
+import { t } from '../i18n';
+import { createButton } from '../ui/button';
+import type { ButtonWidget } from '../ui/button';
+import { createTextField } from '../ui/text-field';
+import type { TextFieldWidget } from '../ui/text-field';
 
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -29,7 +29,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
-function joinDisplayPath(base: string, category: string): string {
+export function joinDisplayPath(base: string, category: string): string {
   const trimmed = base.replace(/[\\/]+$/, '');
   const sep = trimmed.includes('\\') ? '\\' : '/';
   return `${trimmed}${sep}${category}`;
@@ -74,105 +74,57 @@ interface CategoryRow {
   source: HTMLElement;
   reset: ButtonWidget;
   browse: ButtonWidget;
+  open: ButtonWidget;
 }
 
-let openDialog: HTMLElement | null = null;
-let previousFocus: HTMLElement | null = null;
-let previousArea: HTMLElement | null = null;
-let disposeDialog: (() => void) | null = null;
-
-export function closeSettingsDialog(): void {
-  if (!openDialog) return;
-  const dispose = disposeDialog;
-  disposeDialog = null;
-  dispose?.();
-  openDialog.remove();
-  openDialog = null;
-  restoreFocus(previousFocus, { area: previousArea, root: document.getElementById('screen') });
-  previousFocus = null;
-  previousArea = null;
+export interface StorageSection {
+  el: HTMLElement;
+  dispose(): void;
 }
 
-export async function showSettingsDialog(host: HostAPI): Promise<void> {
-  closeSettingsDialog();
-  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  previousArea = captureFocusArea(previousFocus);
+export interface StorageSectionOptions {
+  /** Escape in a path field closes the whole Settings dialog. */
+  onCancel: () => void;
+}
 
-  const owned: Array<{ destroy: () => void }> = [];
-  const box = h('div', 'dlg dlg-settings');
-  const backdrop = h('div', 'dlg-backdrop');
-  backdrop.append(box);
-  backdrop.dataset.settingsDialog = 'true';
-  backdrop.addEventListener('pointerdown', (e) => {
-    if (e.target === backdrop) closeSettingsDialog();
-  });
-  disposeDialog = () => {
-    for (const widget of owned) widget.destroy();
-  };
-
-  const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && !e.isComposing && !(e.target instanceof HTMLInputElement)) {
-      e.preventDefault();
-      e.stopPropagation();
-      closeSettingsDialog();
-      return;
-    }
-    if (e.key !== 'Tab') return;
-    e.preventDefault();
-    e.stopPropagation();
-    const focusables = [
-      ...box.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])'),
-    ];
-    if (focusables.length === 0) return;
-    const at = focusables.indexOf(document.activeElement as HTMLElement);
-    const next = e.shiftKey
-      ? at <= 0
-        ? focusables.length - 1
-        : at - 1
-      : at === focusables.length - 1
-        ? 0
-        : at + 1;
-    focusables[next]?.focus();
-  };
-  box.addEventListener('keydown', onKeyDown, true);
-
-  box.append(h('div', 'dlg-title', t('settings.title')));
-  box.append(h('div', 'dlg-section-title', t('settings.storage')));
+/** Renders the T13 storage editor into its own element. */
+export function createStorageSection(host: HostAPI, options: StorageSectionOptions): StorageSection {
+  const el = h('div', 'settings-storage');
+  el.append(h('div', 'settings-section-title', t('settings.storage')));
   const body = h('div', 'dlg-storage');
-  box.append(body);
-
   const notice = h('div', 'dlg-notice');
   const message = h('div', 'dlg-msg');
   const actions = h('div', 'dlg-actions');
   const footer = h('div', 'dlg-footer');
   const locationLine = h('div', 'dlg-path');
   footer.append(locationLine, actions);
-  box.append(notice, message, footer);
+  el.append(body, notice, message, footer);
 
+  const owned: Array<{ destroy: () => void }> = [];
+  // Buttons rebuilt per render/step; destroyed before the next rebuild so listeners do not pile up.
+  const actionWidgets: ButtonWidget[] = [];
+  let restartButton: ButtonWidget | null = null;
+  let disposed = false;
   let info: StorageInfo | null = null;
   let rows: CategoryRow[] = [];
   let baseInput: TextFieldWidget | null = null;
   let baseEditable = false;
   let baseCleared = false;
 
-  const closeButton = createButton({
-    label: t('settings.storage.close'),
-    onClick: () => closeSettingsDialog(),
-  });
-  owned.push(closeButton);
   const applyButton = createButton({
     label: t('settings.storage.apply'),
     variant: 'primary',
     onClick: () => void onApply(),
   });
   owned.push(applyButton);
-  actions.append(applyButton.el, closeButton.el);
+  actions.append(applyButton.el);
 
   function clearRows(): void {
     for (const row of rows) {
       row.input.destroy();
       row.browse.destroy();
       row.reset.destroy();
+      row.open.destroy();
     }
     rows = [];
     for (const child of [...body.children]) child.remove();
@@ -231,7 +183,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
       value,
       ariaLabel: label,
       className: 'storage-path',
-      onCancel: () => closeSettingsDialog(),
+      onCancel: options.onCancel,
       ...(onInput ? { onInput: () => onInput() } : {}),
     });
     input.input.readOnly = readOnly;
@@ -254,6 +206,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
   }
 
   function render(nextInfo: StorageInfo): void {
+    if (disposed) return;
     clearActions();
     clearRows();
     message.classList.remove('is-error');
@@ -369,6 +322,8 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
 
   function notification(showRestart: boolean): void {
     notice.textContent = '';
+    restartButton?.destroy();
+    restartButton = null;
     if (!showRestart) return;
     notice.append(h('span', 'dlg-notice-text', t('settings.storage.restartRequired')));
     const restart = createButton({
@@ -376,6 +331,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
       variant: 'primary',
       onClick: () => void host.restart(),
     });
+    restartButton = restart;
     owned.push(restart);
     notice.append(restart.el);
   }
@@ -386,8 +342,10 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
   }
 
   function clearActions(): void {
+    for (const widget of actionWidgets) widget.destroy();
+    actionWidgets.length = 0;
     for (const child of [...actions.children]) child.remove();
-    actions.append(applyButton.el, closeButton.el);
+    actions.append(applyButton.el);
   }
 
   function conflictList(conflicts: StorageConflict[]): HTMLElement {
@@ -414,7 +372,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
       variant: 'danger',
       onClick: () => void askMove(request, true),
     });
-    owned.push(cancel, overwrite);
+    actionWidgets.push(cancel, overwrite);
     actions.append(cancel.el, overwrite.el);
   }
 
@@ -441,7 +399,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
       label: t('settings.storage.dontMove'),
       onClick: () => void commit(request, 'none', overwrite),
     });
-    owned.push(cancel, move, copy, none);
+    actionWidgets.push(cancel, move, copy, none);
     actions.append(cancel.el, move.el, copy.el, none.el);
   }
 
@@ -451,6 +409,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
     overwrite: boolean,
   ): Promise<void> {
     const result: StorageChangeResult = await host.setStorage(request, { move, overwrite });
+    if (disposed) return;
     if (!result.ok) {
       if (result.conflicts.length > 0 && !overwrite) {
         await onApply();
@@ -497,6 +456,7 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
     }
 
     const preview = await host.previewStorage(request);
+    if (disposed) return;
     if (!preview.ok) {
       showError(preview.error ?? t('settings.storage.error.invalid'));
       return;
@@ -512,7 +472,22 @@ export async function showSettingsDialog(host: HostAPI): Promise<void> {
     await commit(request, 'none', false);
   }
 
-  document.body.append(backdrop);
-  openDialog = backdrop;
-  render(await host.storageInfo());
+  void host
+    .storageInfo()
+    .then((next) => render(next))
+    .catch((err: unknown) => {
+      showError(err instanceof Error ? err.message : t('settings.storage.failed'));
+    });
+
+  return {
+    el,
+    dispose(): void {
+      disposed = true;
+      restartButton?.destroy();
+      restartButton = null;
+      for (const widget of actionWidgets) widget.destroy();
+      actionWidgets.length = 0;
+      for (const widget of owned) widget.destroy();
+    },
+  };
 }

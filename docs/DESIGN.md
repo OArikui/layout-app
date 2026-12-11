@@ -92,7 +92,7 @@
 ## 5. UI 品質基準(Blender の質感)
 
 1. **自前部品**: OS ネイティブの `select` 等は使わない。ドロップダウン、メニュー、ボタン、トグル、数値フィールド、スライダー、リスト、タブを自前で作り、キーボード操作とフォーカス表示を統一する。
-2. **密度**: 小さな文字(12〜13px 相当)、狭い余白、低い角丸、細い境界線。情報量を優先する。
+2. **密度**: 小さな文字(12〜13px 相当)、狭い余白、低い角丸、細い境界線。情報量を優先する。UI 文字サイズは設定で 10〜24px に変更でき、ヘッダーや行の高さが追従する。
 3. **フォント**: Noto Sans JP などを同梱し、OS 差をなくす。等幅は別途同梱。
 4. **テーマ**: すべての色・寸法を CSS 変数(デザイントークン)で定義。標準はダーク。将来テーマ切替・ユーザー上書き。
 5. **性能**: ドラッグ中は 60fps。配置は `transform`/絶対配置で行い、レイアウト再計算とレンダラの書き換えを最小化。`ResizeObserver` で通知。
@@ -115,7 +115,7 @@
 | `presets/preset.<名前>.json` | 保存したプリセット |
 | `themes/theme.<名前>.json` | ユーザーテーマ |
 | `keymap/keymap.json` | ユーザーのキー上書き |
-| `settings/settings.json` | 言語・テーマなどの設定 |
+| `settings/settings.json` | アプリ共通設定(外観・エディタ設定)。v1 は `{ version, app, editors }` |
 | `logs/log.*.json` | ログ(v0.2 以降で使用) |
 
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
@@ -165,7 +165,19 @@ export function create(ctx: EditorContext): EditorInstance {
 
 T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu / TextField / Toggle)を追加した。
 すべてテーマトークンと `:focus-visible` を使い、ポップアップは単一のオーバーレイに置く。
-`Toggle`(`role=switch`)はまだ呼び出し元がないが、v0.2 のスキーマ駆動エディタ設定で Boolean 項目に使える。
+`Toggle`(`role=switch`)は T12 のスキーマ駆動設定で Boolean 項目に使っている。
+
+### 8.2 設定(T12)
+
+設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン)に集約する。左のカテゴリ一覧(一般・外観・キーマップ・保存先・設定を持つ各エディタ種別)と、右のスキーマ描画ペインで構成する。
+
+- スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
+- 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、エディタ設定は `editors.<エディタID>`(エリア単位ではなく種別単位)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。
+- 外観: テーマは `listThemeNames()`(ユーザーテーマ含む)から選択し、`loadTheme` で即時適用する(`Ctrl+Alt+T` と同じ経路)。フォントは `--font-ui` / `--font-mono` / `--font-size-ui` に即時反映する。フォント名は `; { } url(`・制御文字・改行・200 文字超を拒否する。
+- エディタ: `EditorDef.settings?: SettingSection[]` を任意で宣言すると、その種別のカテゴリが増える。`EditorContext.settings.get(key)` / `onChange(listener)` を提供し、購読は `Screen` がエディタ破棄時に必ず解除する。内蔵の時計は 24 時間表示と秒表示に使う。
+- 操作: カテゴリは矢印キー(roving tabindex)で移動、Tab はダイアログ内に閉じ込め、Esc で閉じて元のフォーカスへ戻す。変更は即時保存し、項目ごとのリセットとセクション単位のリセット(確認あり)を持つ。IME 変換中はショートカットを発火しない。最後のカテゴリはメモリ上で覚える。
+- キーマップは読み取り専用(既定と `keymap.json` 上書きの解決結果、ファイルの場所、フォルダを開く)。編集 UI は将来の課題。保存先は T13 の画面をこのシェルへ移した。
+- 複数ウィンドウ間の設定同期は未実装。各ウィンドウは自分の変更を即時反映し、他ウィンドウとはファイル上の last-writer-wins になる。
 
 ## 9. リポジトリ構成(案)
 
