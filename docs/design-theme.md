@@ -90,4 +90,3 @@ Remove the temporary `.ttf` sources after regenerating; only `.woff2` fonts are 
 When upgrading the font, replace both files, keep the `NotoSansJP-LICENSE.txt` from the upstream
 release, and keep the `@font-face` `format('woff2')` in sync. A unit test fails if a `.ttf` is left
 in `src/renderer/assets/fonts/` or the CSS references one.
-
