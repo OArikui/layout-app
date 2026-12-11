@@ -79,6 +79,14 @@ Push the branch and read the Actions result instead of building packages locally
 - jsdom scenario tests for screen operations (port `reference/tauri-m2/tests/smoke-jsdom.ts.txt`).
 - E2E (Playwright + Electron): split/join/swap/resize, menus, header, fullscreen, extra window, save/restore, key operations.
 - A bug fix needs a test that fails before the fix.
+- Run everything: `npm run test:e2e`. Run one spec: `npx playwright test tests/e2e/smoke.spec.ts`.
+  Run one test by title: `npx playwright test tests/e2e/smoke.spec.ts -g "title"`. `npm test` runs only unit tests.
+- Full E2E builds first. To run Playwright against an already built app: `npx playwright test`.
+  Repeat once per run with `npx playwright test --repeat-each=1`; flakes are reported by Playwright and must not be
+  masked inside tests. `CI=1` enables one config-level retry; traces are retained for the first retry.
+- Debug a saved trace: `npx playwright show-trace test-results/<test-name>/trace.zip`
+  (or the trace path printed by Playwright). Failed CI runs upload `playwright-report` + `test-results`.
+- Coverage audit: `docs/e2e-coverage.md`. Shared launch/cleanup/pointer helpers: `tests/e2e/helpers/`.
 
 ## Git workflow
 - One branch per task: `task/T03-host-api`. Small commits, Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`).

@@ -1,6 +1,12 @@
 # Changelog
 
 ## [Unreleased]
+- T09: complete v0.1.0 E2E coverage audit (`docs/e2e-coverage.md`); add real Electron tests for
+  corner/border layout operations, boundary + header modal menus, maximize/fullscreen restoration,
+  editor + keymap.json scope/overrides, duplicate-to-window + restore, workspace undo/redo,
+  presets, ja/en persistence, identical save/relaunch, native-select scan, IME, dark CSS variables,
+  DPR=2, and bundled fonts; shared test helpers; Playwright workers=1 + CI retry + trace-on-retry;
+  docs test/debug instructions.
 - S1: CI job timeouts, tag/version checks on `v*` releases (`workflow_dispatch` skips), release
   docs, stale comment cleanup; reject Windows reserved device names and trailing dots/spaces in
   data names plus trailing-dot/reserved final storage segments on every platform; Noto Sans JP
