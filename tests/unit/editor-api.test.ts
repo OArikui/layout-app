@@ -39,7 +39,13 @@ describe('editor timer API', () => {
       },
     };
     const inst =
-      def?.create({ areaId: 'a', state: undefined, timers: tracked, isVisible: () => true }) ??
+      def?.create({
+        areaId: 'a',
+        state: undefined,
+        timers: tracked,
+        isVisible: () => true,
+        settings: { get: () => undefined, onChange: () => () => undefined },
+      }) ??
       (() => {
         throw new Error('clock editor not registered');
       })();

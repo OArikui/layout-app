@@ -49,7 +49,13 @@ describe('screen smoke (jsdom)', () => {
     setLang(store.state.lang);
     const status = document.getElementById('statusbar') as HTMLElement;
     const screen = new Screen(screenEl, store, status, host, keymap);
-    mountTopbar(document.getElementById('topbar') as HTMLElement, store, host, () => screen.refreshLabels());
+    mountTopbar(
+      document.getElementById('topbar') as HTMLElement,
+      store,
+      host,
+      () => screen.refreshLabels(),
+      () => undefined,
+    );
     // T07b: no native select may survive Screen/topbar mount.
     expect(document.querySelector('select')).toBeNull();
     expect(document.querySelector('option')).toBeNull();

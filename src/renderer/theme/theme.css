@@ -22,10 +22,11 @@
   --sp-4: 8px;
   --sp-5: 12px;
   --radius: 3px;
-  --font-size: 12px;
-  --row-height: 22px;
-  --topbar-height: 26px;
-  --statusbar-height: 22px;
+  --font-size-ui: 12px;
+  --font-size: var(--font-size-ui);
+  --row-height: max(22px, calc(var(--font-size-ui) * 1.7));
+  --topbar-height: max(26px, calc(var(--font-size-ui) * 1.7));
+  --statusbar-height: max(22px, calc(var(--font-size-ui) * 1.5));
 
   --font-ui: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Consolas', monospace;

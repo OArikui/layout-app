@@ -101,4 +101,32 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   checks it only while focus is inside `[role="tablist"]`, so plain Arrow keys do not collide with
   editors or text fields. Right-clicking the empty strip offers only "New workspace" as specified;
   the `+` button shares that menu.
+- 2026-12-11 (opencode, T12): settings are stored per editor **type** (`editors.<id>`), so every
+  area showing the clock shares one 24-hour/seconds setting. Per-area overrides were not requested
+  in the task and would need an area id in the store key plus a layout migration; kept out of T12.
+- 2026-12-11 (opencode, T12): the Settings dialog shows plugin/editor settings through the same
+  `EditorDef.settings` schema as built-ins, but section/field labels are provided as ja/en records
+  by the definition rather than i18n keys. A plugin cannot add app dictionary keys, so records keep
+  the hook self-contained. If the module runtime later requires registered keys, the schema type
+  can gain a `labelKey` variant without changing the store.
+- 2026-12-11 (opencode, T12): the keymap category is read-only (resolved default/user bindings,
+  `keymap.json` path, open folder). An in-app keymap editor was explicitly out of scope; the
+  dialog says to edit the file by hand. Assumption: a later task adds rebinding with conflict
+  detection and writes through the same storage category.
+- 2026-12-11 (opencode, T12): there is no settings broadcast between windows. Each window applies
+  its own changes immediately; concurrent writes are last-writer-wins on `settings.json`. A sync
+  protocol (main-process event + revision check) is future work; the task did not define merge
+  semantics.
+- 2026-12-11 (opencode, T12): font family enumeration is not implemented. Users pick Inter,
+  Noto Sans JP, system-ui or type a family value; enumerating installed fonts has no portable
+  renderer API and would need a main-process IPC method plus filtering. The free-text field is
+  validated so a bad value cannot break the CSS.
+- 2026-12-11 (opencode, T12): language remains in the layout state (`AppState.lang`) and is edited
+  as an app field in General. It is not stored in `settings.json`; migrating it would change the
+  existing language API and save format for no user-visible benefit. `settings.json` therefore
+  deliberately excludes the `language` key.
+- 2026-12-11 (opencode, T12): the legacy flat theme file (`{ "theme": "..." }`) is migrated on
+  first load into `app.theme` and rewritten in the v1 shape. No other legacy keys are known; an
+  unparseable or unknown-shape file is treated as corrupt (backed up as `settings.bak`, defaults
+  used) per ADR-0005.
 
