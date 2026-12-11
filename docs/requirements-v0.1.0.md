@@ -31,7 +31,7 @@ contents T01–T13 + hardening; see CHANGELOG `[0.1.0]` and the GitHub release�
 ## 3. 品質基準(Blender の質感)
 
 - [x] OS ネイティブ部品(`select` 等)を使わず、自前のドロップダウン等を使う — covered by `tests/e2e/quality.spec.ts`, `tests/e2e/widgets.spec.ts`.
-- [ ] ドラッグ中は 60fps を維持(`transform` で配置、レイアウト再計算を最小化) — covered by `tests/unit/drag-perf.test.ts`, `tests/e2e/perf.spec.ts`; current `left/top` / requirement `transform` discrepancy is noted in `docs/e2e-coverage.md`. **decision pending (P1).**
+- [x] ドラッグ中は 60fps を維持(`transform` で配置、レイアウト再計算を最小化) — covered by `tests/unit/drag-perf.test.ts`, `tests/e2e/perf.spec.ts`; current `left/top` / requirement `transform` discrepancy is noted in `docs/e2e-coverage.md`. **decision recorded in [ADR-0007](adr/0007-drag-positioning.md).**
 - [x] フォントを同梱(Noto Sans JP など)し、OS による差をなくす — covered by `tests/unit/fonts.test.ts`, `tests/e2e/smoke.spec.ts`.
 - [x] テーマは CSS 変数で定義し、ダークテーマを標準にする — covered by `tests/e2e/quality.spec.ts`, `tests/unit/no-hardcoded-colors.test.ts`.
 - [x] 日本語入力(IME 変換中)にショートカットが誤爆しない — covered by `tests/e2e/quality.spec.ts`, `tests/unit/ui/text-field.test.ts`, `tests/unit/ui/dialog.test.ts`.

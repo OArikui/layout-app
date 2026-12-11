@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,
 third-party notices. **No tag or GitHub Release has been created.**
 
+- P1: drag frame-time measurement. `docs/adr/0007-drag-positioning.md` records P1's measured
+  `left/top` vs `transform` comparison (50 elements, 3 s + warm-up, local Electron/Chromium, one
+  run): frame mean **20.318 vs 17.051 ms**; median **16.7 vs 16.7**; p95 **48.5 vs 19.9**; p99
+  **85.8 vs 37.0**; `LayoutCount` **150 vs 2**; `LayoutDuration` total **85.450 vs 1.661 ms**;
+  `RecalcStyleCount` **150 vs 178**; `RecalcStyleDuration` **224.407 vs 312.339 ms**. Results are
+  mixed; frame pacing favors `transform`, layout/style totals are not a blanket win. **Keep
+  `left/top`; no renderer change.** Requirement wording `transform` is resolved by ADR-0007.
 - T11: docs and release preparation for v0.2.0. Rewrote README (Japanese primary + short English;
   generated keyboard-shortcuts table tested against `src/renderer/keymap.ts`; features; Windows 10/11;
   installer vs portable; SmartScreen; data/storage locations `Settings > Storage`, `LAYOUTAPP_DATA`,

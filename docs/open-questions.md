@@ -236,8 +236,17 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
     subsetting. Also Inter + JetBrains Mono WOFF2 + OFL notices added/confirmed. If size reduction
     is pursued, owner must choose subset policy + fallback + testing (glyph coverage, Japanese,
     icons) + which fonts.
-- 2026-12-11 (opencode, T11): requirements §3 says positions use `transform`; the renderer uses
-  `left/top`; to be decided by P1 (frame-time measurement).
+- 2026-12-12 (opencode, P1): requirements §3 says positions use `transform`; the renderer uses
+  `left/top`. **Resolved by [ADR-0007](adr/0007-drag-positioning.md): keep `left/top`.** P1
+  measured `left/top` vs `transform` (50 elements, 3 s + warm-up, local Windows Electron/Chromium,
+  one run). Frame interval mean **20.318 ms** vs **17.051 ms**; median **16.7** both; p95
+  **48.5 vs 19.9**; p99 **85.8 vs 37.0**; max **132.7 vs 52.0**; per-frame JS mean **0.695 vs
+  0.548 ms**. Chromium totals over 3 s: `LayoutCount` **150 vs 2**; `LayoutDuration` **85.450 vs
+  1.661 ms**; `RecalcStyleCount` **150 vs 178**; `RecalcStyleDuration` **224.407 vs 312.339 ms**;
+  `ScriptDuration` **152.880 vs 167.809 ms**; `TaskDuration` **1560.131 vs 1031.912 ms**. Result
+  is mixed; frame-pacing favors `transform`, layout/style totals are not a blanket win. No renderer
+  change; original `transform` phrase needs separate doc-wording correction. Full raw JSON + conditions:
+  ADR-0007.
 - 2026-12-11 (opencode, T11): **AGENTS.md vs AGENT.md.** `AGENTS.md` remains canonical;
   `AGENT.md` is retained as a one-line pointer (not removed because docs reference it); DESIGN §9
   updated. No conflicting instructions. **Owner** can remove `AGENT.md` + references if preferred.
