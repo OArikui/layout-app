@@ -1,4 +1,4 @@
-﻿import { expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
   closeAppWithTempData,
@@ -207,4 +207,3 @@ test('area maximize, area fullscreen and window fullscreen restore the previous 
     await closeAppWithTempData(launched);
   }
 });
-
