@@ -38,6 +38,25 @@ test('launches, shows the window, and the preload bridge works', async () => {
       ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
     );
     expect(windowCount).toBe(1);
+
+    // Both bundled Japanese weights load from the WOFF2 assets.
+    const fonts = await window.evaluate(async () => {
+      const g = globalThis as unknown as {
+        document: {
+          fonts: {
+            load(font: string, text?: string): Promise<unknown[]>;
+            check(font: string, text?: string): boolean;
+          };
+        };
+      };
+      await g.document.fonts.load("400 16px 'Noto Sans JP'", '日本語');
+      await g.document.fonts.load("700 16px 'Noto Sans JP'", '日本語');
+      return {
+        regular: g.document.fonts.check("400 16px 'Noto Sans JP'", '日本語'),
+        bold: g.document.fonts.check("700 16px 'Noto Sans JP'", '日本語'),
+      };
+    });
+    expect(fonts).toEqual({ regular: true, bold: true });
   } finally {
     await app.close();
     rmSync(dataDir, { recursive: true, force: true });

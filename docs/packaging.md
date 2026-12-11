@@ -188,8 +188,9 @@ CI job (or a matrix entry), a Linux smoke test, and an AppImage-specific artifac
 directory priority already works on Linux; `PORTABLE_EXECUTABLE_DIR` is only set by the Windows
 portable target.
 
-## Known size follow-up
+## Bundled font sizes
 
-The bundled Japanese font (`NotoSansJP`) is currently TTF and accounts for roughly 11 MB of the
-renderer assets. Converting it to WOFF2 is a known follow-up and is intentionally not part of this
-packaging task.
+The bundled Japanese font (`NotoSansJP`) is WOFF2 (full glyph coverage, no subsetting): the two
+weights total about 4.4 MB, down from about 10.9 MB as TTF. See `docs/design-theme.md` section 6
+for the repeatable conversion command. Further reduction would need glyph subsetting or on-demand
+download of rarely used characters; that is tracked in `docs/open-questions.md`.
