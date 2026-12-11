@@ -129,4 +129,7 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   first load into `app.theme` and rewritten in the v1 shape. No other legacy keys are known; an
   unparseable or unknown-shape file is treated as corrupt (backed up as `settings.bak`, defaults
   used) per ADR-0005.
+- 2026-12-11 (opencode, S1): Noto Sans JP ships as full-coverage WOFF2 (TTF->WOFF2 conversion only;
+  no subsetting in this task). Further size reduction could consider glyph subsetting or on-demand
+  loading of rarely used characters; which subset policy and fallback strategy to use is undecided.
 

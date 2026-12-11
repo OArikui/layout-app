@@ -76,6 +76,88 @@ describe('data name validation', () => {
   });
 });
 
+describe('data name Windows edge cases', () => {
+  const deviceNames = [
+    'CON',
+    'PRN',
+    'AUX',
+    'NUL',
+    ...Array.from({ length: 9 }, (_, index) => `COM${index + 1}`),
+    ...Array.from({ length: 9 }, (_, index) => `LPT${index + 1}`),
+  ];
+
+  it.each([
+    ...deviceNames,
+    ...deviceNames.map((name) => name.toLowerCase()),
+    ...deviceNames.map((name) => `${name}.txt`),
+    'Con.json',
+    'nul.json',
+    'nul.something.json',
+    'NUL.json',
+    'COM1.txt',
+    'com9.log',
+    'lpt1.json',
+    'LPT9.txt',
+    'name.',
+    'name ',
+    'name. ',
+    'name .',
+    '  ',
+    '   ',
+    '...',
+    ' . ',
+    ' .',
+    '. ',
+    '. .',
+    'loaded ',
+    'loaded.',
+  ])('rejects %j', (name) => {
+    expect(isValidDataName(name)).toBe(false);
+    expect(() => assertValidDataName(name)).toThrow('invalid name');
+  });
+
+  it.each([
+    'con-artist',
+    'console',
+    'com0',
+    'COM10',
+    'lpt',
+    'LPT10',
+    'nulify.json',
+    'data.nul',
+    'layout.con',
+    'preset.nul',
+    'theme.lpt1',
+    'layout.main',
+    'layout.win-1234',
+    'layout.日本語',
+    'preset.one',
+    'preset.two.words',
+    'preset.日本語',
+    'preset.日本語.テスト',
+    'theme.custom',
+    'theme.夜',
+    'keymap',
+    'settings',
+    'name.with.dots',
+    '  leading',
+    '日本語',
+    '設定',
+    'テーマ.夜',
+    'レイアウト',
+    'a'.repeat(120),
+  ])('accepts %j', (name) => {
+    expect(isValidDataName(name)).toBe(true);
+    expect(assertValidDataName(name)).toBe(name);
+  });
+
+  it('rejects only the base before the first dot as a device name', () => {
+    expect(isValidDataName('nul.json')).toBe(false);
+    expect(isValidDataName('nul.something.json')).toBe(false);
+    expect(isValidDataName('data.nul')).toBe(true);
+  });
+});
+
 describe('data files', () => {
   it('writes atomically and leaves no temporary file behind', async () => {
     await writeData(dir, 'layout.main', 'version 1');

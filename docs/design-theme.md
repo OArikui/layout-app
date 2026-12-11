@@ -65,3 +65,28 @@ possible.
 ## 5. Out of scope for T07a
 
 Per-editor custom palettes UI, light theme, theme import/export UI, icon sets.
+
+## 6. Bundled font files
+
+All fonts are bundled (no OS fallback for the UI) and defined in `src/renderer/theme/theme.css`:
+Inter (Latin, WOFF2), Noto Sans JP (Japanese, WOFF2) and JetBrains Mono (monospace, WOFF2).
+License files for each family sit next to the binaries.
+
+Noto Sans JP is **not subset**: the full Japanese glyph coverage stays in the app. To keep the
+package small the TTF files are converted to WOFF2 (`.ttf` -> `.woff2`, same family name and
+weights 400/700). Regenerate them with fonttools (Python is only needed for this manual step; the
+build never runs Python). The original TTFs are not shipped; restore `NotoSansJP-Regular.ttf` and
+`NotoSansJP-Bold.ttf` into `src/renderer/assets/fonts/` from the upstream release or git history,
+then run:
+
+```
+pip install fonttools brotli
+fonttools ttLib.woff2 compress src/renderer/assets/fonts/NotoSansJP-Regular.ttf -o src/renderer/assets/fonts/NotoSansJP-Regular.woff2
+fonttools ttLib.woff2 compress src/renderer/assets/fonts/NotoSansJP-Bold.ttf -o src/renderer/assets/fonts/NotoSansJP-Bold.woff2
+```
+
+Remove the temporary `.ttf` sources after regenerating; only `.woff2` fonts are committed.
+
+When upgrading the font, replace both files, keep the `NotoSansJP-LICENSE.txt` from the upstream
+release, and keep the `@font-face` `format('woff2')` in sync. A unit test fails if a `.ttf` is left
+in `src/renderer/assets/fonts/` or the CSS references one.

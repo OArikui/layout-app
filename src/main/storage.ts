@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type {
   StorageChangeRequest,
   StorageChangeResult,
@@ -25,6 +25,7 @@ import type {
   StoragePreview,
 } from '../shared/storage';
 import { STORAGE_CATEGORIES, parseStorageLocation } from '../shared/storage';
+import { hasTrailingDotOrSpace, isWindowsReservedName } from '../shared/data-name';
 import { renameWithRetry } from './data';
 import {
   copyPlannedFiles,
@@ -214,6 +215,17 @@ export async function validateStoragePath(
   const normalized = absolutePath(text);
   if (normalized === null) {
     return { ok: false, path: null, error: `${label} must be an absolute path`, warnings: [] };
+  }
+  // The app creates this final folder (and `<final>/<category>` below it).
+  // Reject names Windows cannot create even when running on Linux.
+  const segment = basename(normalized);
+  if (segment.length > 0 && (isWindowsReservedName(segment) || hasTrailingDotOrSpace(segment))) {
+    return {
+      ok: false,
+      path: null,
+      error: `${label} ends with a name Windows cannot create: "${segment}"`,
+      warnings: [],
+    };
   }
   if (options.installDir && isInside(normalized, options.installDir)) {
     return {

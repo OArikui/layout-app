@@ -69,16 +69,23 @@ To test the package job on a branch, push the branch and run the `ci` workflow m
 
 ## Cutting a release
 
-1. Update `version` in `package.json` (and `package-lock.json`), commit.
-2. Create and push a tag, for example:
+Release procedure:
+
+1. Bump `version` in `package.json` (and `package-lock.json`); merge that change to `main`.
+2. Tag the merge commit `vX.Y.Z` and push the tag. For example:
 
    ```
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
    ```
 
-3. CI runs `check` + `e2e`, then `package`, uploads the artifact and creates a draft release.
-4. Download the portable exe/installer from the artifacts or publish the draft release manually.
+On a `v*` tag, `package` first checks that the tag name without the leading `v` equals
+`package.json` `version`, and fails with a clear message on mismatch. On `workflow_dispatch` this
+check is skipped. CI runs `check` + `e2e`, then `package`. Download the portable exe/installer
+from the artifacts or publish the draft release manually.
+
+Re-running the package job on a branch with `workflow_dispatch` does not create a release; it only
+uploads the artifacts.
 
 ## Where data lives
 
@@ -181,8 +188,9 @@ CI job (or a matrix entry), a Linux smoke test, and an AppImage-specific artifac
 directory priority already works on Linux; `PORTABLE_EXECUTABLE_DIR` is only set by the Windows
 portable target.
 
-## Known size follow-up
+## Bundled font sizes
 
-The bundled Japanese font (`NotoSansJP`) is currently TTF and accounts for roughly 11 MB of the
-renderer assets. Converting it to WOFF2 is a known follow-up and is intentionally not part of this
-packaging task.
+The bundled Japanese font (`NotoSansJP`) is WOFF2 (full glyph coverage, no subsetting): the two
+weights total about 4.4 MB, down from about 10.9 MB as TTF. See `docs/design-theme.md` section 6
+for the repeatable conversion command. Further reduction would need glyph subsetting or on-demand
+download of rarely used characters; that is tracked in `docs/open-questions.md`.

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeHost } from './fake-host';
 import { registerBuiltinEditors } from '../../src/renderer/editors';

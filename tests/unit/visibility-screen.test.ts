@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { EditorContext, EditorInstance } from '../../src/renderer/editors';
 

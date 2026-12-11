@@ -1,6 +1,11 @@
 # Changelog
 
 ## [Unreleased]
+- S1: CI job timeouts, tag/version checks on `v*` releases (`workflow_dispatch` skips), release
+  docs, stale comment cleanup; reject Windows reserved device names and trailing dots/spaces in
+  data names plus trailing-dot/reserved final storage segments on every platform; Noto Sans JP
+  WOFF2 fonts (full glyph coverage, TTFs removed, license kept); Vitest defaults to node with
+  jsdom opt-in per DOM test and capped workers; documented repeatable font conversion.
 - T12: schema-driven settings. Added `src/renderer/settings/` (pure `schema.ts` with
   `defaultsOf/coerce/isModified/matches`, a versioned `settings.json` store with legacy theme
   migration, corrupt-file backup to `settings.bak`, debounced/coalesced atomic saves,

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTextField } from '../../../src/renderer/ui/text-field';
 import { keyEvent } from './helpers';

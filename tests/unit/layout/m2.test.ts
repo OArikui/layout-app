@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // M2 のロジックテスト(ヘッダー操作・キーマップ・保存データ検証)
 import { expect, it, vi } from 'vitest';
 import { Keymap, comboFromEvent, normalizeCombo } from '../../../src/renderer/keymap';

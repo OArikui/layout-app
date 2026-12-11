@@ -71,6 +71,24 @@ describe('validateStoragePath', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain('illegal character');
   });
+
+  it('rejects reserved or trailing-dot final segments on every platform', async () => {
+    for (const name of ['CON', 'nul', 'COM1', 'lpt9', 'data.']) {
+      const result = await validateStoragePath(join(root, name));
+      expect(result.ok, name).toBe(false);
+      expect(result.error, name).toContain('Windows cannot create');
+    }
+  });
+
+  it('trims a trailing space from the typed path before creating the folder', async () => {
+    const result = await validateStoragePath(`${join(root, 'data')} `);
+    expect(result).toMatchObject({ ok: true, path: join(root, 'data') });
+  });
+
+  it('accepts a normal final segment next to reserved-looking names', async () => {
+    const result = await validateStoragePath(join(root, 'console', 'com0', 'data'));
+    expect(result).toMatchObject({ ok: true, path: join(root, 'console', 'com0', 'data') });
+  });
 });
 
 describe('resolveBootstrapLocation', () => {

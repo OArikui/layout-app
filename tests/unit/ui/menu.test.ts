@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openMenu } from '../../../src/renderer/ui/menu';
 import { overlayRoot } from '../../../src/renderer/ui/overlay';
