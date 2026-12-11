@@ -236,11 +236,8 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
     subsetting. Also Inter + JetBrains Mono WOFF2 + OFL notices added/confirmed. If size reduction
     is pursued, owner must choose subset policy + fallback + testing (glyph coverage, Japanese,
     icons) + which fonts.
-- 2026-12-11 (opencode, T11): **P1 merged prerequisite.** Task says P1 merged so v0.1.0 §3 wording
-  and v0.2.0 scope are final. This checkout's `main` has no P1 commit / PR / changelog diff / tag
-  matching `P1`; no P1-specific content can be verified or restated. **Owner decision / verification
-  needed**: confirm what P1 changed (especially v0.1.0 §3 wording, e.g. `transform` vs `left/top`;
-  CHANGELOG `[0.2.0]` P1 entry details) before tagging v0.2.0. No content invented.
+- 2026-12-11 (opencode, T11): requirements §3 says positions use `transform`; the renderer uses
+  `left/top`; to be decided by P1 (frame-time measurement).
 - 2026-12-11 (opencode, T11): **AGENTS.md vs AGENT.md.** `AGENTS.md` remains canonical;
   `AGENT.md` is retained as a one-line pointer (not removed because docs reference it); DESIGN §9
   updated. No conflicting instructions. **Owner** can remove `AGENT.md` + references if preferred.

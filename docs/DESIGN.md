@@ -276,7 +276,7 @@ layout-app/
 | 版 | 内容 |
 |---|---|
 | **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
-| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + editor settings + appearance/fonts + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; P1; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
+| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + editor settings + appearance/fonts + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
 | v0.3.0 | キーマップ編集 UI、Markdown/LaTeX エディタ、テーマ拡充、プラグイン検討（フォント設定は v0.2.0 済み） |
 | 以降 | タスク管理エディタ、AI 委任、**Linux 版の配布（T14）** |
 
@@ -286,6 +286,7 @@ layout-app/
 
 - **Product**: タスクデータ保存形式（JSON vs SQLite; task editor 前）; app license; Blender アイコン/
   アセットのライセンス（現状使用なし）; code signing; auto-update; UI framework 再評価（据え置き）。
-- **v0.2.0 scope confirmation**: P1 / §3 wording（P1 merged と task 記載。この checkout では P1 diff 未確認）。
+- **Drag positioning**: v0.1.0 §3 says `transform`; renderer uses `left/top`; see
+  [docs/open-questions.md](open-questions.md); no v0.2.0 change.
 - **Future**: per-area settings; settings broadcast; keymap rebind; font enumeration; plugin manifest /
   sandbox; `sessionData` relocation; Linux（T14）. 詳細と re-date は open-questions。

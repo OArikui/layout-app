@@ -6,8 +6,8 @@ Electron への移行を含む最初のリリース。M1/M2 の機能を Electro
 contents T01–T13 + hardening; see CHANGELOG `[0.1.0]` and the GitHub release）。本ファイルは v0.1.0
 スコープの記録として残す。**v0.2.0 以降の変更は CHANGELOG `[0.2.0]` / `[Unreleased]` を参照。**
 このタスク（T11）では **header と §6 のみ更新**し、§1–§5 の checkboxes は v0.1.0 時点の記録として
-そのまま残す。§3 wording は P1 merged / owner finalization 待ちではなく、**v0.1.0 の記録**として読む
-（T11 では §3 を編集しない）。§6 は「v0.1.0 対象外のうち、その後実装されたもの」を分ける。
+そのまま残す。追記では **§3 drag/transform 行**の checkbox + note のみ更新。§6 は「v0.1.0 対象外の
+うち、その後実装されたもの」を分ける。
 
 ## 1. 必須機能(M1/M2 と同等)
 
@@ -31,7 +31,7 @@ contents T01–T13 + hardening; see CHANGELOG `[0.1.0]` and the GitHub release�
 ## 3. 品質基準(Blender の質感)
 
 - [x] OS ネイティブ部品(`select` 等)を使わず、自前のドロップダウン等を使う — covered by `tests/e2e/quality.spec.ts`, `tests/e2e/widgets.spec.ts`.
-- [x] ドラッグ中は 60fps を維持(`transform` で配置、レイアウト再計算を最小化) — covered by `tests/unit/drag-perf.test.ts`, `tests/e2e/perf.spec.ts`; current `left/top` / requirement `transform` discrepancy is noted in `docs/e2e-coverage.md`.
+- [ ] ドラッグ中は 60fps を維持(`transform` で配置、レイアウト再計算を最小化) — covered by `tests/unit/drag-perf.test.ts`, `tests/e2e/perf.spec.ts`; current `left/top` / requirement `transform` discrepancy is noted in `docs/e2e-coverage.md`. **decision pending (P1).**
 - [x] フォントを同梱(Noto Sans JP など)し、OS による差をなくす — covered by `tests/unit/fonts.test.ts`, `tests/e2e/smoke.spec.ts`.
 - [x] テーマは CSS 変数で定義し、ダークテーマを標準にする — covered by `tests/e2e/quality.spec.ts`, `tests/unit/no-hardcoded-colors.test.ts`.
 - [x] 日本語入力(IME 変換中)にショートカットが誤爆しない — covered by `tests/e2e/quality.spec.ts`, `tests/unit/ui/text-field.test.ts`, `tests/unit/ui/dialog.test.ts`.

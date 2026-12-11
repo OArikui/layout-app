@@ -65,9 +65,6 @@ third-party notices. **No tag or GitHub Release has been created.**
   and one undo step per change. Added `Store.moveWorkspace/deleteWorkspace/duplicateWorkspace`
   (active tab restored on undo), persisted tab order, a reusable confirm dialog, ja/en strings,
   theme-token styling, unit and E2E tests, and DESIGN/blender-behavior docs.
-- P1: P1 prerequisite work is merged for v0.2.0; no separate P1 changelog entry exists in this
-  checkout (see the P1 PR for details).
-
 ## [0.1.0] - 2026-12-05
 
 First public release (tag `v0.1.0`, published with unsigned Windows **portable** + **NSIS installer**
