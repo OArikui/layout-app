@@ -113,7 +113,7 @@ See `.github/workflows/ci.yml` `package`. Windows `windows-latest`, `contents: w
   only checks tags matching `refs/tags/v`).
 - `npm run build`; `npm run dist:win`; `electron-builder --win --x64 --publish never`.
 - Locate `release/layout-app-X.Y.Z-portable.exe`, `release/layout-app-X.Y.Z-setup.exe`,
-  `release/win-unpacked/layout-app.exe`; **prints portable size**.
+  `release/win-unpacked/layout-app.exe`; **prints portable + setup size**.
 - Packaged + installed smoke tests (above); uploads Playwright report on failure.
 - Uploads artifacts `layout-app-portable`, `layout-app-installer` (14 days; `if-no-files-found:
   error`).
