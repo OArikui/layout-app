@@ -61,11 +61,9 @@ test('packaged app opens, renders an area, logs no errors and quits', async () =
     });
     expect(dataPath).toBe(dataDir);
 
-    await page.waitForTimeout(500);
-    expect(errors).toEqual([]);
-
     await app.close();
     app = undefined;
+    expect(errors).toEqual([]);
   } finally {
     await app?.close();
     rmSync(dataDir, { recursive: true, force: true });
