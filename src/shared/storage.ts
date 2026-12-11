@@ -154,7 +154,7 @@ export function categoryForDataName(name: string): StorageCategory {
   if (name.startsWith('preset.')) return 'presets';
   if (name.startsWith('theme.')) return 'themes';
   if (name === 'keymap') return 'keymap';
-  if (name === 'settings') return 'settings';
+  if (name === 'settings' || name.startsWith('settings.')) return 'settings';
   if (name.startsWith('log.')) return 'logs';
   // Unknown names stay with layouts so old callers (tests, future features) keep
   // the same base directory instead of failing.
