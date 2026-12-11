@@ -2,6 +2,10 @@
 import { getCommand, registerCommand } from './commands';
 import { createMissingEditor, getEditor, listEditors } from './editors';
 import type { EditorInstance } from './editors';
+import { createEditorSettings } from './settings/editor-settings';
+import type { EditorSettingsHandle } from './settings/editor-settings';
+import { uiRowHeight } from './settings/apply';
+import type { SettingsStore } from './settings/store';
 import { createTimerScheduler } from './timers';
 import type { TimerDeps, TimerScheduler } from './timers';
 import { computeVisibleAreas } from './visibility';
@@ -41,7 +45,7 @@ const MIN_PX = 90; // エリアの最小サイズ
 const GAP = 4; // エリア間の隙間
 const EDGE = 8; // 境界のつかみ幅
 const DRAG_MIN = 8; // 角ドラッグが「操作」と認識される最小距離
-const HEADER_H = 26;
+const DEFAULT_UI_FONT_SIZE = 12;
 const SNAPS = [1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4];
 const SNAP_PX = 6;
 
@@ -56,6 +60,8 @@ interface AreaView {
   inst: EditorInstance | null;
   /** Scheduler for the mounted editor; disposed together with it. */
   timers: TimerScheduler | null;
+  /** Per-editor-type settings subscription; disposed together with the editor. */
+  settingsHandle: EditorSettingsHandle | null;
   /** Last visibility actually delivered to onVisibilityChange (de-duplication). */
   notifiedVisible: boolean;
   /** Own widgets whose listeners must be released when the area disappears. */
@@ -99,15 +105,24 @@ export class Screen {
   private status: HTMLElement;
   private appHost: HostAPI;
   private keymap: Keymap;
+  private settings: SettingsStore | null;
   private visibilityUpdating = false;
   private visibilityPending = false;
 
-  constructor(host: HTMLElement, store: Store, status: HTMLElement, appHost: HostAPI, keymap: Keymap) {
+  constructor(
+    host: HTMLElement,
+    store: Store,
+    status: HTMLElement,
+    appHost: HostAPI,
+    keymap: Keymap,
+    settings?: SettingsStore | null,
+  ) {
     this.host = host;
     this.store = store;
     this.status = status;
     this.appHost = appHost;
     this.keymap = keymap;
+    this.settings = settings ?? null;
     host.classList.add('screen');
     host.tabIndex = -1; // focus fallback when an overlay's remembered element disappears
     this.overlay = div('overlay');
@@ -286,13 +301,16 @@ export class Screen {
     this.layout();
   }
 
-  /** Dispose the editor and every timer it created; keep the area element itself. */
+  /** Dispose the editor, its timers and its settings listeners; keep the area element itself. */
   private disposeEditor(v: AreaView): void {
     const inst = v.inst;
     const timers = v.timers;
+    const settingsHandle = v.settingsHandle;
     v.inst = null; // never notify after dispose, even if a callback triggers a render
     v.timers = null;
+    v.settingsHandle = null;
     inst?.dispose?.();
+    settingsHandle?.dispose();
     timers?.dispose();
   }
 
@@ -362,6 +380,7 @@ export class Screen {
       editorId: null,
       inst: null,
       timers: null,
+      settingsHandle: null,
       notifiedVisible: true,
       widgets: [editorSelect, hideBtn, maxBtn, reveal],
     };
@@ -413,6 +432,8 @@ export class Screen {
     const timers = createTimerScheduler(this.timerDeps(), initialVisible);
     v.timers = timers;
     const def = getEditor(editorId);
+    const settingsHandle = createEditorSettings(this.settings, editorId, def?.settings);
+    v.settingsHandle = settingsHandle;
     let inst: EditorInstance;
     try {
       inst = def
@@ -421,6 +442,7 @@ export class Screen {
             state,
             timers,
             isVisible: () => timers.isVisible(),
+            settings: settingsHandle.api,
           })
         : createMissingEditor(editorId);
     } catch (err) {
@@ -496,6 +518,13 @@ export class Screen {
     }
   }
 
+  /** Header row height follows the UI font size so large text is not clipped. */
+  private headerHeight(): number {
+    const raw = this.settings?.get('uiFontSize');
+    const size = typeof raw === 'number' && Number.isFinite(raw) ? raw : DEFAULT_UI_FONT_SIZE;
+    return uiRowHeight(size);
+  }
+
   /** 木の矩形 → ピクセル配置。ドラッグ中は store を触らず previewRoot だけを使う */
   layout(rootOverride?: LNode): void {
     const root = rootOverride ?? this.store.root;
@@ -503,6 +532,7 @@ export class Screen {
     const { areas, splits } = computeRects(root);
     const nodes = new Map(listAreas(root).map((a) => [a.id, a]));
     const max = this.maximizedId;
+    const headerHeight = this.headerHeight();
 
     for (const [id, v] of this.views) {
       const r = areas.get(id);
@@ -530,7 +560,7 @@ export class Screen {
             h: Math.max(0, Math.round((r.y + r.h) * H) - Math.round(r.y * H) - GAP),
           };
       setRect(v.el, px);
-      const hh = mode === 'hidden' ? 0 : HEADER_H;
+      const hh = mode === 'hidden' ? 0 : headerHeight;
       v.inst?.onResize?.(px.w, Math.max(0, px.h - hh));
     }
 

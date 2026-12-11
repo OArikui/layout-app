@@ -1,8 +1,17 @@
 // エディタ(窓の種類)のレジストリ。将来はプラグインがここに登録する。
-import { t } from './i18n';
+import { dicts, t } from './i18n';
+import type { Key } from './i18n';
 import type { Lang } from './layout/types';
+import type { SettingSection } from './settings/schema';
 import type { Palette } from './theme/palette';
 import type { TimerScheduler } from './timers';
+
+/** Per editor TYPE settings (all areas with the same editor id see the same values). */
+export interface EditorSettings {
+  get(key: string): unknown;
+  /** Returns an unsubscribe function; the Screen also removes it when the editor is disposed. */
+  onChange(listener: (key: string, value: unknown) => void): () => void;
+}
 
 export interface EditorContext {
   areaId: string;
@@ -11,6 +20,8 @@ export interface EditorContext {
   timers: TimerScheduler;
   /** Current visibility of this editor's area (false for maximized-away/unmounted/hidden window). */
   isVisible(): boolean;
+  /** Schema-driven settings shared by every area of this editor type. */
+  settings: EditorSettings;
 }
 
 export interface EditorInstance {
@@ -38,6 +49,8 @@ export interface EditorDef {
   keymap?: EditorKeyBinding[];
   theme?: 'inherit' | 'custom' | 'none';
   themeOverrides?: Partial<Palette>;
+  /** Optional settings rendered by the Settings dialog, stored under editors.<id>. */
+  settings?: SettingSection[];
   create: (ctx: EditorContext) => EditorInstance;
 }
 
@@ -59,6 +72,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   return e;
+}
+
+/** Localized record from i18n for schema labels (plugin editors may pass literal records). */
+function uiText(key: Key): Record<Lang, string> {
+  return { ja: dicts.ja[key], en: dicts.en[key] };
 }
 
 /** 未登録のエディタID用の代替表示(プラグインが無い場合でもレイアウトは壊さない) */
@@ -98,19 +116,52 @@ export function registerBuiltinEditors(): void {
     title: { ja: '時計', en: 'Clock' },
     shortcut: 'shift+f2',
     keymap: [{ key: 'space', command: 'toggle24h' }],
+    settings: [
+      {
+        id: 'clock',
+        title: uiText('settings.editor.clock.title'),
+        fields: [
+          {
+            key: 'hour24',
+            type: 'boolean',
+            label: uiText('settings.editor.clock.hour24'),
+            description: uiText('settings.editor.clock.hour24Desc'),
+            default: true,
+          },
+          {
+            key: 'showSeconds',
+            type: 'boolean',
+            label: uiText('settings.editor.clock.showSeconds'),
+            description: uiText('settings.editor.clock.showSecondsDesc'),
+            default: false,
+          },
+        ],
+      },
+    ],
     create: (ctx) => {
       const box = el('div', 'ed-clock');
-      const st = ctx.state as { h24?: boolean } | undefined;
-      let h24 = st?.h24 ?? true;
+      let h24 = ctx.settings.get('hour24') !== false;
+      let showSeconds = ctx.settings.get('showSeconds') === true;
       const tick = (): void => {
-        box.textContent = new Date().toLocaleTimeString([], { hour12: !h24 });
+        const options: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit', hour12: !h24 };
+        if (showSeconds) options.second = '2-digit';
+        box.textContent = new Date().toLocaleTimeString([], options);
       };
       tick();
       const timer = ctx.timers.setInterval(tick, 1000);
+      const offSettings = ctx.settings.onChange((key, value) => {
+        if (key === 'hour24') h24 = value !== false;
+        else if (key === 'showSeconds') showSeconds = value === true;
+        else return;
+        tick();
+      });
       return {
         el: box,
-        dispose: () => ctx.timers.clear(timer),
         saveState: () => ({ h24 }),
+        dispose: () => {
+          offSettings();
+          ctx.timers.clear(timer);
+        },
         commands: {
           toggle24h: () => {
             h24 = !h24;
