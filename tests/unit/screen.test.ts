@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from 'vitest';
 
 // jsdom polyfills required by Screen (ResizeObserver) and dimension reporting.

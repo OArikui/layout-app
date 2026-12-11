@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Store 永続化テスト(fake HostAPI使用)
 import { expect, it, describe, beforeEach, vi } from 'vitest';
 import { Store, defaultState, parseState } from '../../src/renderer/layout/store';

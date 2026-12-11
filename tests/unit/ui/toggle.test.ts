@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createToggle } from '../../../src/renderer/ui/toggle';
 import { keyEvent } from './helpers';

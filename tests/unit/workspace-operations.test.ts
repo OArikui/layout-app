@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { dicts } from '../../src/renderer/i18n';
 import { Store } from '../../src/renderer/layout/store';

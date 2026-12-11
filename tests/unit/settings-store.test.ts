@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { categoryForDataName } from '../../src/shared/storage';
 import type { HostAPI } from '../../src/shared/host';

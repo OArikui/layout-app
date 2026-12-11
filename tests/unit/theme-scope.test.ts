@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFakeHost } from './fake-host';
 import { applyPalette } from '../../src/renderer/theme/theme';

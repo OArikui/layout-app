@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeLayoutDialog, showLayoutDialog } from '../../../src/renderer/dialog';
 import { Store } from '../../../src/renderer/layout/store';
