@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,
 third-party notices. **No tag or GitHub Release has been created.**
 
+- P1: real-app drag frame measurement `tests/e2e/drag-frames.spec.ts`. Real Electron app; 12 clock
+  areas in a 4x3 grid; headers visible; scenario (a) border back/forth 120 moves ~2 s; scenario (b)
+  corner split preview 60 moves; scenario (c) (a) at UI font size 24; 3 runs/scenario; per-run
+  frame mean / p50 / p95 / p99 / max / dropped (>20 ms) + long tasks; CDP `LayoutCount`,
+  `LayoutDuration`, `RecalcStyleCount`, `RecalcStyleDuration`, `ScriptDuration`, `TaskDuration`;
+  raw JSON. CI `workflow_dispatch`, `windows-latest`, run `48919688320`. CI median p95
+  (a/b/c) **15.7 ms**; max across runs (a/b/c) **15.8 / 15.7 / 15.7 ms**; p95 <= 20; scenario
+  (a)/(b) max <= 50; `longTasks` + `droppedOver20ms` = 0. Condition `median p95 <= 16.7 ms` met
+  with margin; **keep `left/top`; no renderer change.** **[ADR-0007](docs/adr/0007-drag-positioning.md).**
+  Requirements §3 wording updated to `drag holds 60fps (p95 frame <= 20 ms); positioning may use
+  left/top or transform`. Local `LAYOUTAPP_PERF_E2E=1` runs: 3. Synthetic PR24 closed + not reused.
 - T11: docs and release preparation for v0.2.0. Rewrote README (Japanese primary + short English;
   generated keyboard-shortcuts table tested against `src/renderer/keymap.ts`; features; Windows 10/11;
   installer vs portable; SmartScreen; data/storage locations `Settings > Storage`, `LAYOUTAPP_DATA`,
