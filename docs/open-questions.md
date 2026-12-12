@@ -92,11 +92,11 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   still replace only a few lightweight overlay preview nodes per move (never area/editor nodes) and
   confirm on pointerdown by design. Assumption: the overlay nodes are cheap enough for 60 fps; no
   area/editor DOM is rebuilt during any drag.
-  - Re-dated 2026-12-11 (T11): **resolved by T09 tests** (`tests/unit/drag-perf.test.ts`; perf E2E;
-    `docs/e2e-coverage.md`); **remaining doc conflict only**: v0.1.0 §3.2 says `transform`, code uses
-    absolute `left/top`. Hard-screenshot FPS not claimed; DPR=2 + pixel-for-pixel checks are
-    partially manual. DESIGN §5 corrected. Whether to switch to `transform` remains **owner decision**
-    (would need a separate implementation; not v0.2.0 doc-only).
+  - Re-dated 2026-12-12 (P1): renderer facts still current. **Doc conflict resolved:** v0.1.0 §3
+    originally said `transform`; P1 real-app measurement keeps `left/top`, and requirement wording is
+    relaxed to `left/top or transform` + p95 <= 20. See [ADR-0007](adr/0007-drag-positioning.md) +
+    matching P1 entry. T09 regression facts remain. Hard-screenshot FPS not claimed; DPR=2 +
+    pixel-for-pixel checks are partially manual. DESIGN §5 corrected.
 - 2026-12-02 (opencode, T10): code signing is undecided. The Windows portable exe is built unsigned,
   so SmartScreen may warn on first run. A certificate/secret and CI signing step are needed before a
   public release; not added in T10.
@@ -236,8 +236,15 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
     subsetting. Also Inter + JetBrains Mono WOFF2 + OFL notices added/confirmed. If size reduction
     is pursued, owner must choose subset policy + fallback + testing (glyph coverage, Japanese,
     icons) + which fonts.
-- 2026-12-11 (opencode, T11): requirements §3 says positions use `transform`; the renderer uses
-  `left/top`; to be decided by P1 (frame-time measurement).
+- 2026-12-12 (opencode, P1): requirements §3 says positions use `transform`; renderer uses `left/top`.
+  **Resolved by [ADR-0007](adr/0007-drag-positioning.md).** Real-app P1 measurement on CI
+  `windows-latest`, run `48919688320`, 12 clocks in a 4x3 grid, headers visible; scenarios
+  (a) border 120 moves / ~2 s, (b) corner split preview 60 moves, (c) (a) at UI font size 24; 3 runs
+  each. `tests/e2e/drag-frames.spec.ts`. Median p95 (a/b/c) **15.7 ms**; max across runs (a/b/c)
+  **15.8 / 15.7 / 15.7 ms**; scenario (a)/(b) `medianP95 <= 16.7`, `p95 <= 20`, `max <= 50`; all
+  `longTasks` + `droppedOver20ms` = 0. **Rule taken: margin branch; keep `left/top`.** Requirement
+  wording changed to `drag holds 60fps (p95 frame <= 20 ms); positioning may use left/top or
+  transform`; no renderer change. PR24 synthetic numbers closed + not reused.
 - 2026-12-11 (opencode, T11): **AGENTS.md vs AGENT.md.** `AGENTS.md` remains canonical;
   `AGENT.md` is retained as a one-line pointer (not removed because docs reference it); DESIGN §9
   updated. No conflicting instructions. **Owner** can remove `AGENT.md` + references if preferred.

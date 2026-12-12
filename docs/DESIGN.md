@@ -125,10 +125,11 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
    `JetBrains Mono`。ライセンス表示はパッケージ内 `THIRD_PARTY_NOTICES.md`。
 4. **テーマ**: すべての色・寸法を CSS 変数(デザイントークン)で定義。標準はダーク。テーマ切替
    （`dark` / `dark-contrast` / user themes `themes/theme.<name>.json`）と外観設定（T12）。
-5. **性能**: ドラッグ中は 60fps。レイアウト再計算とレンダラの書き換えを最小化。配置は
-   **absolute `left/top/width/height`**（`setRect`）+ 1 rAF / frame の更新、DOM は毎 move 再構築しない。
-   （初期案の `transform` とは差分。）`ResizeObserver` で通知。Split/join/swap は軽量オーバーレイのみ。
-   要件 v0.1 §3.2 の `transform` との差分は `docs/e2e-coverage.md` を参照。
+5. **性能**: ドラッグ中は **60fps (p95 frame <= 20 ms)**。レイアウト再計算とレンダラの書き換えを最小化。
+   配置は **absolute `left/top/width/height`**（`setRect`; `left/top` または `transform` でも要件充足だが
+   実装は `left/top`）+ 1 rAF / frame の更新、DOM は毎 move 再構築しない。`ResizeObserver` で通知。
+   Split/join/swap は軽量オーバーレイのみ。P1 real-app 実測（CI windows; 12 clocks; a/b/c; median p95
+   **15.7 ms**; max <= 50; `docs/adr/0007-drag-positioning.md`）。
 6. **入力**: IME 変換中にショートカットを発火させない（`e.isComposing`）。ホバーフォーカスとキーボード
    フォーカスの区別を明確にする。文字入力中は Ctrl/Alt/Meta 付き + F キーのみ（`whileTyping`）。
    `contextmenu` / Shift+F10。ワークスペースタブは roving tabindex + tablist。
@@ -286,7 +287,8 @@ layout-app/
 
 - **Product**: タスクデータ保存形式（JSON vs SQLite; task editor 前）; app license; Blender アイコン/
   アセットのライセンス（現状使用なし）; code signing; auto-update; UI framework 再評価（据え置き）。
-- **Drag positioning**: v0.1.0 §3 says `transform`; renderer uses `left/top`; see
-  [docs/open-questions.md](open-questions.md); no v0.2.0 change.
+- **Drag positioning**: resolved by [ADR-0007](adr/0007-drag-positioning.md); real-app CI p95/max
+  measured; `left/top` retained; requirement allows `left/top or transform` + p95 <= 20; no renderer
+  change. See [docs/open-questions.md](open-questions.md).
 - **Future**: per-area settings; settings broadcast; keymap rebind; font enumeration; plugin manifest /
   sandbox; `sessionData` relocation; Linux（T14）. 詳細と re-date は open-questions。
