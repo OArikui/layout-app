@@ -11,7 +11,11 @@ T11 prepared v0.2.0 but created no tag / release. Packaging details: [docs/packa
 - Clean tree. Owner approval. Windows packaging runs on **GitHub Actions only** (not on a local PC;
   disk-usage policy; AGENTS "GitHub Actions heavy"). No release artifacts are built locally.
 - Bundled-font + third-party notices current (`THIRD_PARTY_NOTICES.md`, `src/renderer/assets/fonts/*`);
-  app license decision made separately if required by owner; no Blender assets/code.
+  app license is **GPL-3.0-or-later** (`LICENSE`, shipped byte-identical in the package); no Blender
+  assets/code.
+- **GPL source offer:** source for each release = the tagged commit + the source archive GitHub
+  attaches automatically to each release. Keep the repository public, or provide the source another
+  way when distributing binaries.
 - `docs/RELEASING.md`, `docs/packaging.md`, `README.md`, `CHANGELOG.md` match version; electron-builder
   artifact names derive from `${version}` (no hard-coded old version).
 
@@ -132,10 +136,11 @@ See `.github/workflows/ci.yml` `package`. Windows `windows-latest`, `contents: w
    changelog link.)
 2. Sanity-check one portable + one installer on clean Windows 10/11 if possible: first-run
    SmartScreen → More info → Run anyway; installer data folder; uninstall keeps data. Confirm
-   bundled `THIRD_PARTY_NOTICES.md`, `LICENSE.electron.txt`, `LICENSES.chromium.html` in packaged
-   output if required (app `LICENSE` is separate; third-party font notices are in `app.asar`; Electron
-   provides its own runtime licenses in the Electron distribution; **owner** confirms final legal
-   packaging requirements).
+   bundled `LICENSE` (GPL-3.0-or-later; same bytes as the repo file), `THIRD_PARTY_NOTICES.md`,
+   `LICENSE.electron.txt`, `LICENSES.chromium.html` in packaged output (`node
+   scripts/check-packaged-licenses.mjs` checks this in CI; third-party font notices are in
+   `app.asar`; Electron provides its own runtime licenses in the Electron distribution; **owner**
+   confirms final legal packaging requirements).
 3. **Publish**: GitHub Releases → find draft `vX.Y.Z` → edit notes → **Publish release**. Publishing
    is **owner action**; agents do not publish.
 4. After publish, verify release URL + downloads; `workflow_dispatch` artifacts are not release

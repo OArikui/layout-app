@@ -19,6 +19,11 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
     `UNLICENSED`; no app `LICENSE` file added. This task confirms bundled-font licenses in the
     packaged app, not the app's own license. (No Blender code copied; app license choice doesn't
     affect OFL font obligations.)
+  - Resolved 2026-12-13 (L1): **owner decided GPL-3.0-or-later, copyright "OArikui", year 2026.**
+    Root `LICENSE` holds the verbatim GNU GPL v3 text; `package.json` + `package-lock.json`
+    `license` is `GPL-3.0-or-later`; README / `THIRD_PARTY_NOTICES.md` state the same; the packaged
+    app ships `LICENSE` and CI compares its SHA-256; `electron-builder.yml` sets the copyright.
+    Applies from v0.2.0 (v0.1.0 shipped without a license file).
 - 2026-11-29 (Claude): version label — the requirement doc and tasks use `0.1.0` (valid semver).
   - Resolved 2026-12-11 (T11): v0.1.0 released; **v0.2.0 preparation bumps `package.json` +
     `package-lock.json` to `0.2.0`**; release tags are `vX.Y.Z` matching `package.json` `version`
@@ -258,4 +263,7 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   `LICENSES.chromium.html` is retained in packaged output). **Owner** should confirm final legal
   packaging requirements; CI check `scripts/check-packaged-licenses.mjs` verifies presence. Font
   notices are separately listed in `THIRD_PARTY_NOTICES.md`; not duplicated.
+  - Resolved 2026-12-13 (L1): app `LICENSE` added as **GPL-3.0-or-later** (owner decision);
+    `scripts/check-packaged-licenses.mjs` now also requires `LICENSE` in `app.asar` and a matching
+    SHA-256. Third-party inventory unchanged (bundled fonts + Electron/Chromium runtime licenses).
 

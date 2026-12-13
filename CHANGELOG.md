@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,
 third-party notices. **No tag or GitHub Release has been created.**
 
+- License: the project is now GPL-3.0-or-later.
+
 - P1: real-app drag frame measurement `tests/e2e/drag-frames.spec.ts`. Real Electron app; 12 clock
   areas in a 4x3 grid; headers visible; scenario (a) border back/forth 120 moves ~2 s; scenario (b)
   corner split preview 60 moves; scenario (c) (a) at UI font size 24; 3 runs/scenario; per-run
@@ -81,6 +83,8 @@ third-party notices. **No tag or GitHub Release has been created.**
 First public release (tag `v0.1.0`, published with unsigned Windows **portable** + **NSIS installer**
 artifacts `layout-app-0.1.0-portable.exe` / `layout-app-0.1.0-setup.exe`; contents: T01–T13 plus
 hardening; Windows; no Linux). Release notes: https://github.com/OArikui/layout-app/releases/tag/v0.1.0
+
+Note: published without a license file (all rights reserved); the license applies from 0.2.0.
 
 - T13: configurable storage locations. Added category folders (`layouts`, `presets`, `themes`,
   `keymap`, `settings`, `logs`) under a configurable base, a fixed `location.json` bootstrap

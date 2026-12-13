@@ -41,6 +41,7 @@ folder and the data folder (see below).
 
 - `out/` (electron-vite output, including bundled fonts and renderer assets)
 - `package.json`
+- `LICENSE` (the app's GPL-3.0-or-later text, byte-identical to the repo file)
 - `THIRD_PARTY_NOTICES.md` (bundled font licenses)
 - the app icon from `build/icon.ico`, embedded in the executable (electron-builder `buildResources`;
   not inside `app.asar`)
@@ -63,6 +64,9 @@ The `package` job in `.github/workflows/ci.yml`:
   `location.json`, `HostAPI.dataPath()` and that saved layouts/presets land in the chosen folder;
 - uploads the portable exe (`layout-app-portable`) and installer (`layout-app-installer`) as
   artifacts (14 days);
+- runs `node scripts/check-packaged-licenses.mjs` before the smoke tests: `LICENSE` and
+  `THIRD_PARTY_NOTICES.md` must be in `app.asar`, the packaged `LICENSE` SHA-256 must match the repo
+  file, and Electron's `LICENSE.electron.txt` / `LICENSES.chromium.html` must be present;
 - uploads the Playwright report if a packaged smoke test fails;
 - on tag pushes, attaches both exes to a **draft** GitHub Release.
 

@@ -1,5 +1,12 @@
 # Third-Party Notices
 
+The application **layout-app** itself is free software under the **GNU General Public License,
+version 3 or later** (GPL-3.0-or-later). Copyright (C) 2026 OArikui. The full license text is in
+`LICENSE` at the repository root and is shipped inside the packaged app.
+
+Bundled third-party components — **Electron**, **Chromium**, **Inter**, **Noto Sans JP** and
+**JetBrains Mono** — keep their own licenses. The GPL does not replace them.
+
 This application bundles the following third-party components. Each is distributed under its own
 license, reproduced in full below. No Blender code, icons or assets are used (ADR-0002).
 
@@ -14,7 +21,8 @@ removed):
   (https://github.com/JetBrains/JetBrainsMono). License source:
   `src/renderer/assets/fonts/JetBrainsMono-LICENSE.txt`.
 
-The application's own license is separate; see `docs/open-questions.md` (app license still undecided).
+The application's own license is GPL-3.0-or-later (see `LICENSE`); the third-party licenses below
+are separate and remain in force for their respective components.
 
 
 ---

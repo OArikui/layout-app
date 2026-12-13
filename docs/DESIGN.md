@@ -253,7 +253,7 @@ layout-app/
   electron-builder.yml electron.vite.config.ts package.json
   AGENTS.md                   コーディングエージェント規約（canonical）
   AGENT.md                    one-line pointer → AGENTS.md
-  README.md CHANGELOG.md THIRD_PARTY_NOTICES.md LICENSE（未追加; app license 未決）
+  README.md CHANGELOG.md THIRD_PARTY_NOTICES.md LICENSE（GPL-3.0-or-later）
 ```
 
 ## 10. 移行ノート（Tauri 版 M2 → Electron; 完了。v0.1.0 出荷済み）
@@ -285,8 +285,10 @@ layout-app/
 
 現在の未決・owner 決定は [docs/open-questions.md](open-questions.md)。ここでは分類のみ:
 
-- **Product**: タスクデータ保存形式（JSON vs SQLite; task editor 前）; app license; Blender アイコン/
+- **Product**: タスクデータ保存形式（JSON vs SQLite; task editor 前）; Blender アイコン/
   アセットのライセンス（現状使用なし）; code signing; auto-update; UI framework 再評価（据え置き）。
+- **License**: resolved 2026-12-13 (L1) — GPL-3.0-or-later (`LICENSE`); see
+  [docs/open-questions.md](open-questions.md).
 - **Drag positioning**: resolved by [ADR-0007](adr/0007-drag-positioning.md); real-app CI p95/max
   measured; `left/top` retained; requirement allows `left/top or transform` + p95 <= 20; no renderer
   change. See [docs/open-questions.md](open-questions.md).
