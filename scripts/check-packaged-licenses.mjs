@@ -2,7 +2,8 @@
 // Run in CI `package` after `npm run dist:win`. Local `npm run pack` would also work.
 import { Buffer } from 'node:buffer';
 import console from 'node:console';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import asar from '@electron/asar';
@@ -27,6 +28,7 @@ const normalizedEntries = new Set(
 const files = [...normalizedEntries];
 if (!files.includes('THIRD_PARTY_NOTICES.md'))
   fail('THIRD_PARTY_NOTICES.md missing inside app.asar');
+if (!files.includes('LICENSE')) fail('LICENSE missing inside app.asar');
 if (!files.includes('package.json')) fail('package.json missing inside app.asar');
 
 const fontFiles = files.filter(
@@ -57,11 +59,33 @@ for (const needle of [
   if (!notices.includes(needle)) fail(`THIRD_PARTY_NOTICES.md missing "${needle}"`);
 }
 
+// The app's own GPL text goes into the package unchanged. Compare the bytes against the repo file so a
+// truncated, reflowed or stale copy cannot ship silently.
+const repoLicensePath = join(root, 'LICENSE');
+if (!existsSync(repoLicensePath)) fail(`repo LICENSE not found: ${repoLicensePath}`);
+const repoLicense = readFileSync(repoLicensePath);
+const repoLicenseSha = createHash('sha256').update(repoLicense).digest('hex');
+
+let packagedLicense;
+try {
+  const extracted = asar.extractFile(appAsar, 'LICENSE');
+  if (!Buffer.isBuffer(extracted)) fail('LICENSE inside app.asar is not a regular file');
+  packagedLicense = extracted;
+} catch (err) {
+  const message = err instanceof Error ? err.message : String(err);
+  fail(`could not read LICENSE from app.asar: ${message}`);
+}
+const packagedLicenseSha = createHash('sha256').update(packagedLicense).digest('hex');
+if (packagedLicenseSha !== repoLicenseSha)
+  fail(`LICENSE SHA-256 mismatch: packaged ${packagedLicenseSha}, repo ${repoLicenseSha}`);
+
 for (const electronNotice of ['LICENSE.electron.txt', 'LICENSES.chromium.html']) {
   if (!existsSync(join(appRoot, electronNotice)))
     fail(`Electron ${electronNotice} not found in ${appRoot}`);
 }
 
 console.log('check-packaged-licenses: ok');
-console.log(`  app.asar THIRD_PARTY_NOTICES.md + ${fontFiles.length} WOFF2 fonts + package.json`);
+console.log(
+  `  app.asar LICENSE (sha256 ${packagedLicenseSha}) + THIRD_PARTY_NOTICES.md + ${fontFiles.length} WOFF2 fonts + package.json`,
+);
 console.log('  Electron LICENSE.electron.txt + LICENSES.chromium.html');
