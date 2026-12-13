@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "description": "Blender-style desktop app with a freely splittable layout of editor areas",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-or-later",
   "author": "layout-app",
   "main": "./out/main/index.js",
   "engines": {
