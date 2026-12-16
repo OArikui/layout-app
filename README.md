@@ -170,7 +170,8 @@ tests/
 docs/          設計・要件・ADR・仕様・パッケージ・リリース
 build/         アイコン + NSIS include
 .github/       CI + PR template
-THIRD_PARTY_NOTICES.md  同梱サードパーティ（フォント）のライセンス
+THIRD_PARTY_NOTICES.md  同梱サードパーティ（フォント・Electron 等）のライセンス
+LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 ```
 
 ## ドキュメント
@@ -215,6 +216,20 @@ undo / redo; full generated table above. **Linux is not supported yet** (unless 
 
 ## License
 
-アプリ自体のライセンスは未決（owner decision。`docs/open-questions.md`）。同梱サードパーティの
-ライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Blender のコード・アイコン・アセットは
-使用していません。
+**GPL-3.0-or-later**（全文: [LICENSE](LICENSE)）。layout-app は **GNU GPL v3 以降**のフリーソフトウェアです。
+Copyright (C) 2026 OArikui。
+
+- **対応するソース**: 各リリースのタグ（例 `v0.2.0`）のコミット、または各 GitHub Release に自動で添付される
+  ソースアーカイブ（*Source code (zip)* / *Source code (tar.gz)*）。リポジトリ:
+  <https://github.com/OArikui/layout-app>。
+- **無保証**: このソフトウェアは**無保証**です。適用法が許す限り、商品性・特定目的への適合性を含め、
+  いかなる保証もありません（GPL v3 §15–§17 を参照）。
+- 同梱サードパーティ（Inter / Noto Sans JP / JetBrains Mono、Electron / Chromium）はそれぞれの
+  ライセンスに従います。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) と、パッケージ内の
+  `LICENSE.electron.txt` / `LICENSES.chromium.html`。アプリ本体の `LICENSE` もパッケージに同梱されます。
+  Blender のコード・アイコン・アセットは使用していません。
+
+**English:** layout-app is free software under the GNU GPL v3 or later. Copyright (C) 2026 OArikui.
+The corresponding source for any release is the tagged commit (for example `v0.2.0`) and the source
+archive attached automatically to each GitHub Release. This software comes with **no warranty**, to
+the extent permitted by law.

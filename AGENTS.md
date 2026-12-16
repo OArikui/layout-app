@@ -69,6 +69,7 @@ Push the branch and read the Actions result instead of building packages locally
   `Store`, `Screen`, `Keymap` shapes.
 - Error handling: one editor failing must not crash the app (editors are mounted in try/catch).
 - Comments explain *why*. UI strings and code comments may be Japanese or English; identifiers are English.
+- New source files do not need per-file license headers; the repo-level `LICENSE` (GPL-3.0-or-later) applies.
 
 ## Blender policy (ADR-0002)
 - **Never copy Blender source code, icons, or assets.** Read Blender's behavior only to write down the *rule* in

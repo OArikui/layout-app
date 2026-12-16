@@ -1,3 +1,4 @@
 * text=auto eol=lf
+LICENSE text eol=lf
 *.bat text eol=crlf
 *.xlsx binary
