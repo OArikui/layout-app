@@ -58,6 +58,9 @@ const host: HostAPI = {
   openWindow: (label, title) =>
     ipcRenderer.invoke(IPC_CHANNELS.openWindow, label, title) as Promise<void>,
 
+  setTrayOptions: (options) =>
+    ipcRenderer.invoke(IPC_CHANNELS.setTrayOptions, options) as Promise<void>,
+
   setFullscreen: (on) => ipcRenderer.invoke(IPC_CHANNELS.setFullscreen, on) as Promise<void>,
   isFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.isFullscreen) as Promise<boolean>,
 

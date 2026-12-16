@@ -13,6 +13,7 @@ import type {
   StorageInfo,
   StoragePreview,
 } from './storage';
+import type { TrayOptions } from './tray';
 
 export type HostKind = 'electron' | 'browser';
 
@@ -50,6 +51,9 @@ export interface HostAPI {
   listWindows(): Promise<string[]>;
   /** Opens (or focuses) an extra window. */
   openWindow(label: string, title: string): Promise<void>;
+
+  /** Tray behavior (T15). The main process validates the object again. */
+  setTrayOptions(options: TrayOptions): Promise<void>;
 
   setFullscreen(on: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;

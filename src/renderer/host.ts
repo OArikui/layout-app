@@ -17,6 +17,7 @@ import type {
   StoragePreview,
 } from '../shared/storage';
 import { STORAGE_CATEGORIES } from '../shared/storage';
+import type { TrayOptions } from '../shared/tray';
 
 const STORAGE_PREFIX = 'layoutapp.';
 const BROWSER_DATA_PATH = '(browser localStorage)';
@@ -149,6 +150,10 @@ export class BrowserHost implements HostAPI {
   async openWindow(label: string, _title: string): Promise<void> {
     const url = `${window.location.pathname}?win=${encodeURIComponent(label)}`;
     window.open(url, `layoutapp-${label}`, 'popup,width=1000,height=700');
+  }
+
+  async setTrayOptions(_options: TrayOptions): Promise<void> {
+    /* A browser tab has no tray. */
   }
 
   async setFullscreen(on: boolean): Promise<void> {

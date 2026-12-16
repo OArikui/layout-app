@@ -116,6 +116,7 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 | global | Ctrl+Shift+S | `app.layoutDialog` |  |
 | global | Ctrl+, | `app.settings` |  |
 | global | Ctrl+0 | `app.resetUiSize` |  |
+| global | Ctrl+Q | `app.quit` |  |
 | tabs | Left | `workspace.tabFocusPrev` |  |
 | tabs | Right | `workspace.tabFocusNext` |  |
 | tabs | Alt+Left | `workspace.tabMoveLeft` |  |
@@ -201,7 +202,7 @@ LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 |---|---|
 | [docs/requirements-v0.1.0.md](docs/requirements-v0.1.0.md) | v0.1.0 完了要件（ヘッダー / 対象外を更新） |
 | [docs/DESIGN.md](docs/DESIGN.md) | アーキテクチャ・操作・UI 品質基準・永続化 |
-| [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0006） |
+| [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0008） |
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Blender 由来の挙動仕様（検証状況つき） |
 | [docs/packaging.md](docs/packaging.md) | Windows 配布・データ配置・CI packaging |
 | [docs/RELEASING.md](docs/RELEASING.md) | リリース手順・rollback |

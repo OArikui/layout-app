@@ -57,7 +57,16 @@ export function buildAppSections(themeNames: ReadonlyArray<string>): SettingSect
     {
       id: 'general',
       title: text('settings.general'),
-      fields: [language],
+      fields: [
+        language,
+        {
+          key: 'closeToTray',
+          type: 'boolean',
+          label: text('settings.general.closeToTray'),
+          description: text('settings.general.closeToTrayDesc'),
+          default: true,
+        },
+      ],
     },
     {
       id: 'appearance',

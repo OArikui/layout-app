@@ -69,7 +69,7 @@
 
 ### 3.2 HostAPI(Host 層。差し替えの境界)
 
-`kind / windowLabel / load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / setFullscreen / isFullscreen / onBeforeQuit / quit`
+`kind / windowLabel / load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / setTrayOptions / setFullscreen / isFullscreen / onBeforeQuit / quit`
 
 - `ElectronHost`: preload（`src/preload/index.ts`）が `contextBridge.exposeInMainWorld('layoutHost', host)`
   で公開し、IPC で main に渡す。renderer は `window.layoutHost`（`createHost()`）。renderer から
@@ -156,7 +156,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
 - 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
-- メインを閉じる = アプリ終了。`before-quit` で全ウィンドウに保存を要求し、完了を待って(上限 1.5 秒)終了する。
+- メインを閉じる = 既定ではトレイに隠す(close-to-tray、既定 `true`、Settings > General で変更可)。`Ctrl+Q`・トレイメニューの終了・close-to-tray 無効時のメインクローズはアプリ終了で、`before-quit` で全ウィンドウに保存を要求し、完了を待って(上限 1.5 秒)終了する。保存がタイムアウトしても終了しない場合は 3 秒後に強制終了するフォールバックがある(ADR-0008)。トレイは表示/非表示/終了、初回非表示の通知を持ち、二重起動は既存ウィンドウを表示する(単一インスタンス)。
 
 ## 7. セキュリティ方針
 

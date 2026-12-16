@@ -10,6 +10,8 @@ import { IPC_CHANNELS } from '../shared/ipc';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
 import { isStorageCategory } from '../shared/storage';
 import type { StorageCategory } from '../shared/storage';
+import { isTrayOptions } from '../shared/tray';
+import type { TrayOptions } from '../shared/tray';
 import { requireExtraWindowLabel } from '../shared/window-label';
 import type { DataStore } from './data';
 import { requireTrustedSender, runIfTrustedSender } from './sender';
@@ -80,6 +82,7 @@ export interface IpcDependencies {
   readonly senderPolicy: SenderPolicy;
   readonly listWindows: () => Promise<string[]>;
   readonly openWindow: (label: string, title: string) => void;
+  readonly setTrayOptions: (options: TrayOptions) => void;
   readonly ackQuitFrom: (sender: WebContents) => void;
   readonly isDiscardingSender: (sender: WebContents) => boolean;
 }
@@ -163,6 +166,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   handle(IPC_CHANNELS.openWindow, (_event, label, title) => {
     deps.openWindow(requireExtraWindowLabel(label), requireString(title, 'title'));
+  });
+
+  handle(IPC_CHANNELS.setTrayOptions, (_event, options) => {
+    if (!isTrayOptions(options)) throw new TypeError('tray options are invalid');
+    deps.setTrayOptions(options);
   });
 
   handle(IPC_CHANNELS.setFullscreen, (event, on) => {
