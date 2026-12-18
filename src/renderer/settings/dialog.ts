@@ -337,31 +337,54 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
         break;
       }
       case 'number': {
+        const stored = (): number => {
+          const value = currentValue(category, field);
+          return typeof value === 'number' && Number.isFinite(value) ? value : Number(field.default);
+        };
+        const parse = (raw: string): number | null => {
+          const trimmed = raw.trim();
+          if (trimmed.length === 0) return null;
+          const parsed = Number(trimmed);
+          return Number.isFinite(parsed) ? parsed : null;
+        };
         const input: TextFieldWidget = createTextField({
-          value: String(currentValue(category, field) ?? ''),
+          value: String(stored()),
           ariaLabel: field.label[lang],
           className: 'settings-number',
           onCancel: () => closeSettingsDialog(),
-          onInput: (value) => {
-            const raw = value.trim();
-            const parsed = Number(raw);
-            if (raw.length === 0 || !Number.isFinite(parsed)) {
-              input.setInvalid(true);
+          // Keep the draft untouched while typing: clamp and save only on Enter/blur.
+          onInput: () => input.setInvalid(false),
+          onSubmit: (raw) => {
+            const parsed = parse(raw);
+            if (parsed === null) {
+              input.setValue(String(stored()));
+              input.setInvalid(false);
               return;
             }
-            input.setInvalid(false);
             write(parsed);
+            input.setInvalid(false);
+          },
+          onBlur: (raw) => {
+            const parsed = parse(raw);
+            if (parsed === null) {
+              input.setValue(String(stored()));
+              input.setInvalid(false);
+              return;
+            }
+            write(parsed);
+            input.setInvalid(false);
+          },
+          onStep: (direction, raw) => {
+            const parsed = parse(raw);
+            write((parsed ?? stored()) + direction);
+            input.setInvalid(false);
           },
         });
         input.input.inputMode = 'numeric';
-        input.input.addEventListener('blur', () => {
-          input.setValue(String(currentValue(category, field) ?? ''));
-          input.setInvalid(false);
-        });
         paneWidgets.push(input);
         control.append(input.el);
         refresh = () => {
-          input.setValue(String(currentValue(category, field) ?? ''));
+          input.setValue(String(stored()));
           input.setInvalid(false);
         };
         resetValue = () => write(field.default);

@@ -115,6 +115,7 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 | global | Ctrl+Alt+T | `app.cycleTheme` |  |
 | global | Ctrl+Shift+S | `app.layoutDialog` |  |
 | global | Ctrl+, | `app.settings` |  |
+| global | Ctrl+0 | `app.resetUiSize` |  |
 | tabs | Left | `workspace.tabFocusPrev` |  |
 | tabs | Right | `workspace.tabFocusNext` |  |
 | tabs | Alt+Left | `workspace.tabMoveLeft` |  |
@@ -133,8 +134,10 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 ## 設定
 
 **Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en）、Appearance
-（テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px、等幅フォント）、
-Keymap（既定 + `keymap.json` 上書きの解決結果、ファイルの場所、フォルダを開く。編集は手動）、Storage（保存先）、
+（テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px（数値は Enter / フォーカス
+移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント）、
+Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と警告、ファイルの場所、フォーマット説明と例、フォルダを
+開く。編集は手動）、Storage（保存先）、
 設定を持つ各エディタ種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
 セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<id>`。
 ウィンドウ間同期なし（ファイル上は last-writer-wins）。詳細は [ADR-0005](docs/adr/0005-settings.md)。

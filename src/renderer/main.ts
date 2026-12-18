@@ -12,7 +12,7 @@ import { Keymap } from './keymap';
 import { Store } from './layout/store';
 import { Screen } from './screen';
 import { mountTopbar } from './topbar';
-import { applyAppearance } from './settings/apply';
+import { applyAppearance, DEFAULT_UI_FONT_SIZE } from './settings/apply';
 import { buildAppSections, storedAppSections } from './settings/app-sections';
 import { collectEditorSections } from './settings/editor-settings';
 import { SettingsStore } from './settings/store';
@@ -77,6 +77,11 @@ async function boot(): Promise<void> {
   registerCommand({ id: 'app.workspaceNext', whileTyping: true, run: () => store.cycleWorkspace(1) });
   registerCommand({ id: 'app.layoutDialog', whileTyping: true, run: () => void showLayoutDialog(host, store) });
   registerCommand({ id: 'app.settings', whileTyping: true, run: openSettings });
+  registerCommand({
+    id: 'app.resetUiSize',
+    whileTyping: true,
+    run: () => settings.set('uiFontSize', DEFAULT_UI_FONT_SIZE),
+  });
   registerCommand({
     id: 'app.cycleTheme',
     whileTyping: true,
