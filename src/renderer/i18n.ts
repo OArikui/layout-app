@@ -34,6 +34,10 @@ const ja = {
   'status.hover': 'カーソル下のエリア',
   'editor.missing': 'エディタが見つかりません(プラグイン未導入?)',
   'editor.empty': '空のエディタ',
+  'editor.title.note': 'メモ',
+  'editor.title.clock': '時計',
+  'editor.title.info': '情報',
+  'editor.title.empty': '空',
   'editor.noteHint': 'ここにメモを書けます',
   'editor.infoSize': 'サイズ',
   'menu.join': '結合…',
@@ -49,6 +53,7 @@ const ja = {
   'modal.split': 'クリックで分割位置を確定 / Esc・右クリックで取消',
   'modal.join': '広げたい方向の矢印をクリック / Esc・右クリックで取消',
   'modal.swap': '入れ替える相手のエリアをクリック / Esc・右クリックで取消',
+  'toast.joinHint': '結合するエリアへ向けてドラッグしてください',
   'btn.back': '↩ 元の表示に戻る',
   'btn.layout': 'レイアウト…',
   'layout.title': 'レイアウトの保存と読込',
@@ -218,6 +223,10 @@ const en: Record<Key, string> = {
   'status.hover': 'Area under cursor',
   'editor.missing': 'Editor not found (plugin not installed?)',
   'editor.empty': 'Empty editor',
+  'editor.title.note': 'Note',
+  'editor.title.clock': 'Clock',
+  'editor.title.info': 'Info',
+  'editor.title.empty': 'Empty',
   'editor.noteHint': 'Write notes here',
   'editor.infoSize': 'Size',
   'menu.join': 'Join Areas…',
@@ -233,6 +242,7 @@ const en: Record<Key, string> = {
   'modal.split': 'Click to place the split / Esc or right-click to cancel',
   'modal.join': 'Click the arrow for the direction to expand / Esc or right-click to cancel',
   'modal.swap': 'Click the area to swap with / Esc or right-click to cancel',
+  'toast.joinHint': 'Drag toward the area to join',
   'btn.back': '↩ Back to previous',
   'btn.layout': 'Layout…',
   'layout.title': 'Save / Load Layout',
@@ -383,8 +393,12 @@ export function setLang(lang: Lang): void {
   for (const fn of listeners) fn();
 }
 
-export function onLangChange(fn: () => void): void {
+/** Returns an unsubscribe function so editors can detach on dispose. */
+export function onLangChange(fn: () => void): () => void {
   listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 export function t(key: Key): string {

@@ -54,6 +54,26 @@ const operationPatterns: Record<Operation, RegExp> = {
   swap: /Swap Areas…|入れ替え…/,
 };
 
+test('join mode click on a target area still joins and shows the drag hint toast', async () => {
+  const launched = await launchApp();
+  const { page } = launched;
+  try {
+    const noteId = await areaIdContaining(page, '.ed-note');
+    const clockId = await areaIdContaining(page, '.ed-clock');
+    const beforeCount = await areaCount(page);
+
+    await openSourceMenu(page, 'header', noteId);
+    await chooseMenu(page, operationPatterns.join);
+    await clickCenter(page, clockId);
+    await expect.poll(() => areaCount(page)).toBe(beforeCount - 1);
+    const toast = page.locator('.toast');
+    await expect(toast).toHaveClass(/show/);
+    await expect(toast).toHaveText(/結合するエリアへ向けてドラッグしてください|Drag toward the area to join/);
+  } finally {
+    await closeAppWithTempData(launched);
+  }
+});
+
 for (const source of ['header', 'boundary'] as const) {
   for (const operation of ['splitRow', 'splitCol', 'join', 'swap'] as const) {
     test(`${source} context menu: ${operation} through modal flow`, async () => {

@@ -829,6 +829,9 @@ export class Screen {
       this.clearOverlay();
       this.swallowClick();
       run?.();
+      // Join also works with a plain click (behavior unchanged), but the gesture is a drag:
+      // point the user at it with a short hint toast.
+      if (e.button === 0 && kind === 'join') this.toast(t('toast.joinHint'));
     };
     const ctx = (e: Event): void => e.preventDefault();
 
@@ -901,7 +904,11 @@ export class Screen {
       const m = mode;
       this.cancelOp = null;
       end();
-      if (!m) return;
+      if (!m) {
+        // A plain click on a corner is not a drag; point the user at the join gesture.
+        this.toast(t('toast.joinHint'));
+        return;
+      }
       if (m.type === 'split') {
         const res = splitArea(root, areaId, m.dir, m.ratio, m.newFirst);
         if (res) this.store.commit(res.root);
