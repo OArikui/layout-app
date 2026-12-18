@@ -91,6 +91,8 @@ async function boot(): Promise<void> {
     whileTyping: true,
     run: async () => host.setFullscreen(!(await host.isFullscreen())),
   });
+  // keymap.json was loaded before commands existed; validate global/tabs commands now.
+  keymap.revalidateCommands();
 
   // Save on quit. The main window also restores the extra windows that were open last time.
   if (label === 'main') {

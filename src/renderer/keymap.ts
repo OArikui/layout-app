@@ -1,5 +1,6 @@
 // キーマップ:既定 + エディタ宣言 + ユーザー上書き(keymap.json)
-import { listEditors } from './editors';
+import { getCommand } from './commands';
+import { getEditor, listEditors } from './editors';
 import type { HostAPI } from '../shared/host';
 
 export interface Binding {
@@ -128,11 +129,71 @@ const GLOBAL_DEFAULTS: Binding[] = [
   { key: 'ctrl+alt+t', command: 'app.cycleTheme' },
   { key: 'ctrl+shift+s', command: 'app.layoutDialog' },
   { key: 'ctrl+,', command: 'app.settings' },
+  { key: 'ctrl+0', command: 'app.resetUiSize' },
 ];
+
+export type KeymapStatus = 'missing' | 'loaded' | 'invalid';
+
+export type KeymapIssueReason =
+  | 'json'
+  | 'shape'
+  | 'badEntry'
+  | 'badKey'
+  | 'badScope'
+  | 'unknownCommand';
+
+export interface KeymapIssue {
+  /** 1-based entry index in `bindings`, when the issue belongs to one entry. */
+  index?: number;
+  reason: KeymapIssueReason;
+  detail?: string;
+}
+
+export interface KeymapDiagnostics {
+  status: KeymapStatus;
+  /** Number of accepted user overrides that are currently applied. */
+  overrides: number;
+  issues: KeymapIssue[];
+}
+
+function isValidKey(raw: string): boolean {
+  const parts = raw
+    .split('+')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  let keys = 0;
+  for (const part of parts) {
+    const token = ALIASES[part] ?? part;
+    if ((MODS as readonly string[]).includes(token)) continue;
+    keys += 1;
+    if (
+      !/^(?:[a-z0-9]|f(?:[1-9]|1[0-9]|2[0-4])|space|escape|enter|tab|backspace|delete|pageup|pagedown|home|end|left|right|up|down|contextmenu|[^a-z0-9])$/.test(
+        token,
+      )
+    ) {
+      return false;
+    }
+  }
+  return keys === 1;
+}
+
+function isValidScope(scope: unknown): scope is string | undefined {
+  if (scope === undefined) return true;
+  if (typeof scope !== 'string') return false;
+  if (scope === 'global' || scope === 'tabs') return true;
+  if (!scope.startsWith('editor:')) return false;
+  const id = scope.slice('editor:'.length);
+  return id.length > 0 && getEditor(id) !== undefined;
+}
 
 export class Keymap {
   private defaults = new Map<string, Binding>();
   private user = new Map<string, Binding>();
+  private rawUser: Array<{ binding: Binding; index: number }> = [];
+  private loadedStatus: KeymapStatus = 'missing';
+  private parseIssues: KeymapIssue[] = [];
+  private diagnosticsState: KeymapDiagnostics = { status: 'missing', overrides: 0, issues: [] };
 
   private static k(scope: string, combo: string): string {
     return `${scope}|${normalizeCombo(combo)}`;
@@ -160,6 +221,56 @@ export class Keymap {
   setUser(bindings: Binding[]): void {
     this.user.clear();
     for (const b of bindings) this.user.set(Keymap.k(b.scope ?? 'global', b.key), b);
+    this.updateDiagnostics(this.parseIssues);
+  }
+
+  /** Current state of keymap.json for the Settings > Keymap pane. */
+  diagnostics(): KeymapDiagnostics {
+    return {
+      status: this.diagnosticsState.status,
+      overrides: this.diagnosticsState.overrides,
+      issues: this.diagnosticsState.issues.map((issue) => ({ ...issue })),
+    };
+  }
+
+  /**
+   * Validate global/tabs commands against the command registry and apply only valid
+   * entries. Editor-scope commands are resolved dynamically by the active editor, so a
+   * non-empty command string is accepted there without registry validation.
+   */
+  revalidateCommands(): void {
+    const issues = [...this.parseIssues];
+    const applied: Binding[] = [];
+    for (const { binding, index } of this.rawUser) {
+      const scope = binding.scope ?? 'global';
+      if (scope !== 'global' && scope !== 'tabs') {
+        applied.push(binding);
+        continue;
+      }
+      if (binding.command === null) {
+        applied.push(binding);
+        continue;
+      }
+      if (!getCommand(binding.command)) {
+        issues.push({ index, reason: 'unknownCommand', detail: binding.command });
+        continue;
+      }
+      applied.push(binding);
+    }
+    this.user.clear();
+    for (const binding of applied) this.user.set(Keymap.k(binding.scope ?? 'global', binding.key), binding);
+    this.updateDiagnostics(issues);
+    for (const issue of issues.slice(this.parseIssues.length)) {
+      console.warn('keymap.json:', formatIssue(issue));
+    }
+  }
+
+  private updateDiagnostics(issues: KeymapIssue[]): void {
+    this.diagnosticsState = {
+      status: this.loadedStatus,
+      overrides: this.user.size,
+      issues: issues.map((issue) => ({ ...issue })),
+    };
   }
 
   /** ユーザー上書き → 既定 の順に探す。command が null なら未割り当て */
@@ -182,32 +293,96 @@ export class Keymap {
 
   async load(host: HostAPI): Promise<void> {
     this.rebuildDefaults();
+    this.user.clear();
+    this.rawUser = [];
+    this.loadedStatus = 'missing';
+    this.parseIssues = [];
+    this.updateDiagnostics([]);
+    let text: string | null;
     try {
-      const text = await host.load('keymap');
-      if (!text) return;
-      const parsed: unknown = JSON.parse(text);
-      const list = (parsed as { bindings?: unknown }).bindings;
-      if (!Array.isArray(list)) return;
-      const ok: Binding[] = [];
-      for (const b of list as unknown[]) {
-        const o = b as Record<string, unknown>;
-        if (typeof o?.key !== 'string') continue;
-        if (o.command !== null && typeof o.command !== 'string') continue;
-        const binding: Binding = {
-          key: o.key,
-          command: o.command as string | null,
-        };
-        if (typeof o.args === 'object' && o.args !== null) {
-          binding.args = o.args as Record<string, unknown>;
-        }
-        if (typeof o.scope === 'string') {
-          binding.scope = o.scope;
-        }
-        ok.push(binding);
-      }
-      this.setUser(ok);
-    } catch {
-      /* 壊れた keymap.json は無視して既定で動く */
+      text = await host.load('keymap');
+    } catch (err) {
+      this.failLoad('json', err instanceof Error ? err.message : String(err));
+      return;
     }
+    if (text === null || text === undefined || text.trim().length === 0) return;
+    // Strip a UTF-8 BOM (editors on Windows often add one); parse CRLF/whitespace normally.
+    const clean = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(clean);
+    } catch (err) {
+      this.failLoad('json', err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      this.failLoad('shape');
+      return;
+    }
+    const list = (parsed as { bindings?: unknown }).bindings;
+    if (!Array.isArray(list)) {
+      this.failLoad('shape');
+      return;
+    }
+    const issues: KeymapIssue[] = [];
+    const entries: Array<{ binding: Binding; index: number }> = [];
+    list.forEach((candidate, i) => {
+      const index = i + 1;
+      if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) {
+        issues.push({ index, reason: 'badEntry' });
+        return;
+      }
+      const o = candidate as Record<string, unknown>;
+      if (typeof o.key !== 'string') {
+        issues.push({ index, reason: 'badKey', detail: String(o.key) });
+        return;
+      }
+      if (!isValidKey(o.key)) {
+        issues.push({ index, reason: 'badKey', detail: o.key });
+        return;
+      }
+      if (o.command !== null && (typeof o.command !== 'string' || o.command.trim().length === 0)) {
+        issues.push({ index, reason: 'badEntry', detail: 'command' });
+        return;
+      }
+      if (!isValidScope(o.scope)) {
+        issues.push({
+          index,
+          reason: 'badScope',
+          detail: o.scope === undefined ? '' : String(o.scope),
+        });
+        return;
+      }
+      if (o.args !== undefined && (typeof o.args !== 'object' || o.args === null || Array.isArray(o.args))) {
+        issues.push({ index, reason: 'badEntry', detail: 'args' });
+        return;
+      }
+      const binding: Binding = {
+        key: o.key,
+        command: o.command as string | null,
+      };
+      if (o.args !== undefined) binding.args = o.args as Record<string, unknown>;
+      if (o.scope !== undefined) binding.scope = o.scope as string;
+      entries.push({ binding, index });
+    });
+    this.loadedStatus = 'loaded';
+    this.parseIssues = issues;
+    this.rawUser = entries;
+    this.setUser(entries.map((entry) => entry.binding));
+    for (const issue of issues) console.warn('keymap.json:', formatIssue(issue));
   }
+
+  private failLoad(reason: 'json' | 'shape', detail?: string): void {
+    this.loadedStatus = 'invalid';
+    const issue: KeymapIssue = detail === undefined ? { reason } : { reason, detail };
+    this.parseIssues = [issue];
+    this.updateDiagnostics(this.parseIssues);
+    console.warn('keymap.json:', formatIssue(issue));
+  }
+}
+
+function formatIssue(issue: KeymapIssue): string {
+  const where = issue.index !== undefined ? `entry ${issue.index}: ` : '';
+  const detail = issue.detail !== undefined ? ` (${issue.detail})` : '';
+  return `${where}${issue.reason}${detail}`;
 }

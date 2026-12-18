@@ -514,13 +514,25 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     return scope;
   }
 
+  function formatText(key: Key, vars: Record<string, string | number>): string {
+    let text = t(key);
+    for (const [name, value] of Object.entries(vars)) {
+      text = text.split(`{${name}}`).join(String(value));
+    }
+    return text;
+  }
+
   function renderKeymap(category: DialogCategory): void {
     pane.append(h('div', 'settings-section-title', category.title[getLang()]));
     pane.append(h('div', 'settings-note', t('settings.keymap.note')));
+    const diagnostics = deps.keymap.diagnostics();
 
     const pathRow = h('div', 'settings-path-row');
     const pathLabel = h('div', 'settings-label', t('settings.keymap.path'));
     const pathValue = h('code', 'settings-path-value', t('settings.keymap.loading'));
+    const statusLine = h('div', 'settings-keymap-status', t('settings.keymap.loading'));
+    statusLine.dataset.keymapStatus = 'true';
+    statusLine.dataset.keymapState = diagnostics.status;
     const open = createButton({
       label: t('settings.keymap.openFolder'),
       disabled: true,
@@ -530,11 +542,56 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     });
     paneWidgets.push(open);
     pathRow.append(pathLabel, pathValue, open.el);
+    pane.append(pathRow, statusLine);
     void host.storageInfo().then((info) => {
       if (dialogClosed) return;
-      pathValue.textContent = joinDisplayPath(info.categories.keymap.path, 'keymap.json');
+      const filePath = joinDisplayPath(info.categories.keymap.path, 'keymap.json');
+      pathValue.textContent = filePath;
+      statusLine.textContent = formatText(
+        `settings.keymap.status.${diagnostics.status}` as Key,
+        { path: filePath, count: diagnostics.overrides },
+      );
       open.setDisabled(false);
     });
+
+    if (diagnostics.issues.length > 0) {
+      const issues = h('div', 'settings-keymap-issues');
+      issues.dataset.keymapIssues = 'true';
+      issues.append(h('div', 'settings-label', t('settings.keymap.issuesTitle')));
+      const list = h('ul', 'settings-keymap-issue-list');
+      for (const issue of diagnostics.issues) {
+        const item = h(
+          'li',
+          'settings-keymap-issue',
+          formatText(`settings.keymap.issue.${issue.reason}` as Key, {
+            index: issue.index ?? '',
+            detail: issue.detail ?? '',
+          }),
+        );
+        item.dataset.keymapIssueReason = issue.reason;
+        if (issue.index !== undefined) item.dataset.keymapIssueIndex = String(issue.index);
+        list.append(item);
+      }
+      issues.append(list);
+      pane.append(issues);
+    }
+
+    const help = h('div', 'settings-keymap-help');
+    help.append(
+      h('div', 'settings-label', t('settings.keymap.formatTitle')),
+      h('div', 'settings-note', t('settings.keymap.formatDesc')),
+      h('div', 'settings-label', t('settings.keymap.exampleTitle')),
+    );
+    const example = h('pre', 'settings-keymap-example');
+    example.textContent = `{
+  "bindings": [
+    { "key": "ctrl+alt+t", "command": "app.cycleTheme" },
+    { "key": "x", "command": "refresh", "scope": "editor:info" },
+    { "key": "r", "command": null, "scope": "editor:info" },
+    { "key": "f11", "command": null }
+  ]
+}`;
+    help.append(example, h('div', 'settings-note', t('settings.keymap.limitNote')));
 
     const userByKey = new Map<string, Binding>();
     for (const binding of deps.keymap.allUser()) {
@@ -581,7 +638,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
       list.append(row);
     }
 
-    pane.append(pathRow, list);
+    pane.append(list, help);
   }
 
   function renderPane(): void {

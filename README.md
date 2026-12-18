@@ -70,11 +70,29 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 エリア**に働く（ホバーフォーカス）。文字入力中 / IME 変換中は Ctrl / Alt / Meta 付きと F キーのみ
 （対応コマンドは `whileTyping`）。右クリック / ContextMenu もメニューを開く。
 
-ユーザー上書きは `<keymap カテゴリ>/keymap.json`:
+ユーザー上書きは `<keymap カテゴリ>/keymap.json`（既定では
+`%APPDATA%\layout-app\keymap\keymap.json`。Settings > Storage でカテゴリの保存先を確認でき、
+Settings > Keymap の「フォルダを開く」からも開けます。編集後はアプリを再起動）。
+UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 
 ```json
-{ "bindings": [ { "key": "ctrl+space", "command": null }, { "key": "x", "command": "refresh", "scope": "editor:info" } ] }
+{
+  "bindings": [
+    { "key": "ctrl+space", "command": null },
+    { "key": "x", "command": "refresh", "scope": "editor:info" },
+    { "key": "r", "command": null, "scope": "editor:info" }
+  ]
+}
 ```
+
+- `key`: 必須。`ctrl+` / `alt+` / `shift+` / `meta+` と 1 つのキー（`a`–`z`、`0`–`9`、`f1`–`f24`、
+  `space`、`enter`、`escape`、`tab` など）。
+- `command`: 必須。コマンド ID（例: `screen.maximizeArea`、`app.cycleTheme`）または `null`（未割り当て）。
+- `scope`: 省略時は `global`。`global` / `tabs` / `editor:<エディタ ID>`（例: `editor:info`）。
+- `args`: 省略可。コマンドに渡す引数オブジェクト。
+- 不正な JSON・形・キー・スコープや不明なコマンド（global / tabs）はその項目だけ無視され、
+  Settings > Keymap に警告が表示されます（既定キーは有効のまま）。`editor:<id>` のコマンドは
+  実行時にエディタが解決するため、ここではコマンド名の存在確認を行いません。
 
 <!-- keymap:start -->
 | スコープ | ショートカット | コマンド | 引数 |
