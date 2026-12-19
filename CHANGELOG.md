@@ -16,6 +16,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behavior. Added [ADR-0008](docs/adr/0008-tray-and-close-to-tray.md) (including the
   Part A lingering-process finding: not reproducible on v0.2.0; GUI verification found
   0 leftover processes), unit tests and `tests/e2e/tray.spec.ts`.
+- T16: resource saving and window geometry. Settings > Resources adds the
+  `ready` / `balanced` / `saver` / `custom` modes and settings `resources.mode`,
+  `releaseWhenHidden` (never / immediately / 1 / 5 / 15 / 30 min), `hardwareAcceleration`,
+  `lowerPriorityWhenHidden`, `backgroundEditors`, `trimMemoryWhenHidden`, and
+  experimental startup-only `lowMemoryMode` (default off; `LAYOUTAPP_DISABLE_GPU=1`
+  and `LAYOUTAPP_LOW_MEMORY=1` overrides). Main reads startup switches synchronously,
+  lowers priority, trims HTTP/code caches once per hidden period, pauses or runs
+  hidden-window editor timers, and releases hidden windows only after every renderer
+  confirms layout flush (1.5 s barrier) and geometry is persisted; failures keep the
+  windows and retry after 10 s, and release is skipped without a tray. Show recreates
+  the main and extra windows with a fresh-layout fallback notice; `window.<label>.json`
+  persists sanitized bounds/maximized/fullscreen across a relaunch. Added the
+  2 s polled `appMetrics` monitor, `onFlush`/`onNotice` HostAPI hooks, unit/jsdom tests
+  and `tests/e2e/resources.spec.ts`. Local measurement (`scripts/measure-resources.mjs`)
+  showed hidden release saves ~118 MB on GPU and ~121 MB without GPU; `lowMemoryMode`
+  showed no measurable benefit and remains off by default. Added
+  [ADR-0009](docs/adr/0009-resource-saving.md); docs updated.
 
 ## [0.2.0] - Unreleased
 

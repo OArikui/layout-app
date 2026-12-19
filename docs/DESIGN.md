@@ -1,6 +1,6 @@
 # レイアウトアプリ 設計書(Electron 版)
 
-最終更新: 2026-12-11（T11、v0.2.0 準備）。前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
+最終更新: 2026-12-19（T15 / T16、v0.2.0）。前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
 
 ---
 
@@ -69,7 +69,7 @@
 
 ### 3.2 HostAPI(Host 層。差し替えの境界)
 
-`kind / windowLabel / load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / setTrayOptions / setFullscreen / isFullscreen / onBeforeQuit / quit`
+`kind / windowLabel / load / save / remove / list / dataPath / storageInfo / previewStorage / setStorage / pickFolder / openFolder / restart / listWindows / openWindow / applyResources / appMetrics / setFullscreen / isFullscreen / onFlush / onNotice / onBeforeQuit / quit`
 
 - `ElectronHost`: preload（`src/preload/index.ts`）が `contextBridge.exposeInMainWorld('layoutHost', host)`
   で公開し、IPC で main に渡す。renderer は `window.layoutHost`（`createHost()`）。renderer から
@@ -81,7 +81,33 @@
 - `ElectronHost` の `onBeforeQuit`: main が quit 時に全ウィンドウへ `host:before-quit`、preload が
   全ハンドラ完了後に `host:before-quit-done`、main は全返答 or 1.5 s で終了。保存は各ウィンドウ。
 
-### 3.3 コマンドとキーマップ(M2 から変更なし)
+### 3.3 リソース節約とウィンドウのライフサイクル（T15 / T16）
+
+- **設定**: `settings.json` の `resources.*`（`mode` プリセット `ready` / `balanced` / `saver` / `custom`、
+  `releaseWhenHidden`、`hardwareAcceleration`、`lowerPriorityWhenHidden`、`backgroundEditors`、
+  `trimMemoryWhenHidden`、実験的な `lowMemoryMode`）。既定は `balanced`。プリセット選択は全項目を書き込み、
+  個別項目の変更は `mode` を `custom` にする。スキーマ・検証・プリセットは `src/shared/resources.ts`。
+- **起動時のみ**: `hardwareAcceleration` と `lowMemoryMode` は main が `readStartupSettings()` で同期読みし、
+  `app.whenReady()` 前に適用する（GPU 無効化 / Chromium `enable-low-end-device-mode` + V8
+  `--optimize-for-size`）。設定画面に再起動ボタンを表示。`LAYOUTAPP_DISABLE_GPU=1` /
+  `LAYOUTAPP_LOW_MEMORY=1` は診断用の明示上書き。`lowMemoryMode` は既定・全プリセットで無効。
+- **非表示時の効果**: 全ウィンドウが非表示（`BrowserWindow.isVisible()` が全員 false）の間だけ、
+  プロセス優先度を下げ（復帰時に戻す）、HTTP / コードキャッシュを 1 回破棄し、`backgroundEditors` に応じて
+  エディタタイマーを止める（`run` はウィンドウが生きて非表示の間だけ継続。リリース後はタイマー自体が消える）。
+- **解放（`releaseWhenHidden`）**: 設定時間後に全ウィンドウへ flush を要求し、1.5 s のバリアで全員の
+  保存成功を確認してから、ウィンドウ位置（`layouts/window.<label>.json`、400 ms デバウンス、画面外補正）を
+  保存し、最後にウィンドウを破棄する。flush / geometry 保存の失敗、タイムアウト、ウィンドウクローズでは
+  破棄せず 10 s 後に再試行する。**トレイが利用できない場合は解放しない**（復帰手段を失わない）。
+  表示（トレイ、二重起動、`activate`）は main を再作成し、renderer が追加ウィンドウを復元する。
+  失敗時は新規レイアウト + ステータス通知にフォールバックする。
+- **監視**: `HostAPI.appMetrics()` は main の `app.getAppMetrics()` を有限数へ整形して返す（種別ごとの
+  プロセス数・ワーキングセット MB・CPU %、合計、`windowsReleased`）。Settings > Resources を開いている間
+  だけ 2 秒ごとに取得し、離れる / 閉じると停止する。テレメトリ・ネットワーク通信はない。
+- **安全規則**: 保存未確認のウィンドウは破棄しない / トレイなしで解放しない / 位置保存失敗で破棄しない /
+  終了中は close-to-tray をバイパスし、保存待ち 1.5 s + 強制終了フォールバック 3 s を使う。
+  詳細と実測は [ADR-0009](adr/0009-resource-saving.md)。
+
+### 3.4 コマンドとキーマップ(M2 から変更なし)
 
 - 操作はすべてコマンドとして登録する(`screen.maximizeArea` など)。
 - スコープは `global`、`editor:<エディタID>`、`tabs`(ワークスペースタブにフォーカスがある間だけ)。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「タブ → エディタ固有 → グローバル」。
@@ -148,6 +174,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 |---|---|
 | `layouts/layout.main.json` | メインウィンドウのレイアウト |
 | `layouts/layout.win-*.json` | 追加ウィンドウ(次回起動時に復元) |
+| `layouts/window.<label>.json` | ウィンドウ位置・最大化・フルスクリーン（T16。`version: 1`、画面外は既定位置へ補正） |
 | `presets/preset.<名前>.json` | 保存したプリセット |
 | `themes/theme.<名前>.json` | ユーザーテーマ |
 | `keymap/keymap.json` | ユーザーのキー上書き |
@@ -157,6 +184,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
 - 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
 - メインを閉じる = 既定ではトレイに隠す(close-to-tray、既定 `true`、Settings > General で変更可)。`Ctrl+Q`・トレイメニューの終了・close-to-tray 無効時のメインクローズはアプリ終了で、`before-quit` で全ウィンドウに保存を要求し、完了を待って(上限 1.5 秒)終了する。保存がタイムアウトしても終了しない場合は 3 秒後に強制終了するフォールバックがある(ADR-0008)。トレイは表示/非表示/終了、初回非表示の通知を持ち、二重起動は既存ウィンドウを表示する(単一インスタンス)。
+- ウィンドウ位置は `layouts/window.<label>.json` に保存し、起動時に接続ディスプレイ上（80x40 px 以上の重なり）を確認してから復元する。非表示が続く場合は `releaseWhenHidden` により、layout flush と位置保存の成功を確認してからウィンドウを破棄できる（トレイが使える場合のみ）。表示時は main を再作成し、renderer が追加ウィンドウも復元する。設定・安全規則・実測は [ADR-0009](adr/0009-resource-saving.md)。
 
 ## 7. セキュリティ方針
 
@@ -277,7 +305,7 @@ layout-app/
 | 版 | 内容 |
 |---|---|
 | **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
-| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + editor settings + appearance/fonts + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
+| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + editor settings + appearance/fonts + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
 | v0.3.0 | キーマップ編集 UI、Markdown/LaTeX エディタ、テーマ拡充、プラグイン検討（フォント設定は v0.2.0 済み） |
 | 以降 | タスク管理エディタ、AI 委任、**Linux 版の配布（T14）** |
 

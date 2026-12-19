@@ -19,6 +19,8 @@ export interface SettingField {
   min?: number;
   max?: number;
   step?: number;
+  /** The value is only read at startup; the dialog shows a Restart button. */
+  restartRequired?: boolean;
 }
 
 export interface SettingSection {

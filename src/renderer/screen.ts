@@ -8,6 +8,8 @@ import { uiRowHeight } from './settings/apply';
 import type { SettingsStore } from './settings/store';
 import { createTimerScheduler } from './timers';
 import type { TimerDeps, TimerScheduler } from './timers';
+import { timerVisibleFor } from '../shared/resources';
+import type { BackgroundEditors } from '../shared/resources';
 import { computeVisibleAreas } from './visibility';
 import type { AreaSize } from './visibility';
 import type { HostAPI } from '../shared/host';
@@ -108,6 +110,8 @@ export class Screen {
   private settings: SettingsStore | null;
   private visibilityUpdating = false;
   private visibilityPending = false;
+  /** T16: 'run' keeps editor timers alive while the window is merely hidden. */
+  private backgroundEditors: BackgroundEditors = 'pause';
 
   constructor(
     host: HTMLElement,
@@ -491,6 +495,13 @@ export class Screen {
     });
   }
 
+  /** T16: applied live when the Resources settings change. */
+  setBackgroundEditors(mode: BackgroundEditors): void {
+    if (mode === this.backgroundEditors) return;
+    this.backgroundEditors = mode;
+    this.updateVisibility();
+  }
+
   /** Called after render/layout/maximize/workspace switch/resize/window visibilitychange. */
   private updateVisibility(): void {
     if (this.visibilityUpdating) {
@@ -503,9 +514,10 @@ export class Screen {
       do {
         this.visibilityPending = false;
         const visibility = this.currentVisibility();
+        const windowVisible = document.visibilityState === 'visible';
         for (const v of this.views.values()) {
           const next = visibility.get(v.id) ?? false;
-          v.timers?.setVisible(next);
+          v.timers?.setVisible(timerVisibleFor(next, windowVisible, this.backgroundEditors));
           if (v.inst && v.notifiedVisible !== next) {
             v.notifiedVisible = next;
             this.notifyVisibility(v, next);

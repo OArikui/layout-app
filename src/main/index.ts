@@ -1,6 +1,12 @@
 import { dirname, join } from 'node:path';
+import { setPriority, constants as osConstants } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { app, Notification, session } from 'electron';
+import {
+  readResourceValues,
+  RESOURCE_DEFAULTS,
+  runtimePolicyFromValues,
+} from '../shared/resources';
 import { STORAGE_CATEGORIES } from '../shared/storage';
 import type { StorageCategory } from '../shared/storage';
 import {
@@ -12,6 +18,13 @@ import {
 import { createRoutedDataStore } from './data';
 import { registerIpcHandlers } from './ipc';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
+import {
+  collectAppMetrics,
+  createResourceManager,
+  releaseMsOverrideFromEnv,
+  trimSessionCaches,
+} from './resources';
+import type { ResourceManager } from './resources';
 import { createSenderPolicy } from './sender';
 import { readStartupSettings, startupBoolean } from './startup-settings';
 import { createStorageController } from './storage';
@@ -25,20 +38,45 @@ const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 const envState = parseTrayEnv(process.env);
 const e2eMode = envState.e2e;
 
-// GPU and low-memory switches must be applied before `app.whenReady()`. Reading the
-// settings file synchronously here is the only way to honor them at startup; the
-// renderer remains the only writer of settings.json.
+// GPU switches must be applied before `app.whenReady()`. Reading the settings file
+// synchronously here is the only way to honor them at startup; the renderer remains
+// the only writer of settings.json.
 const startupSettings = readStartupSettings({
   env: process.env,
   argv: process.argv,
   userData: app.getPath('userData'),
   portableDir: process.env.PORTABLE_EXECUTABLE_DIR,
 });
+
+const hardwareAcceleration = startupBoolean(
+  startupSettings,
+  'resources.hardwareAcceleration',
+  true,
+);
+if (process.env['LAYOUTAPP_DISABLE_GPU'] === '1' || !hardwareAcceleration) {
+  // The setting stays in the dialog and LAYOUTAPP_DISABLE_GPU is an explicit
+  // override, so a disabled GPU can always be turned back on.
+  app.disableHardwareAcceleration();
+}
+
+const lowMemoryMode =
+  process.env['LAYOUTAPP_LOW_MEMORY'] === '1' ||
+  startupBoolean(startupSettings, 'resources.lowMemoryMode', RESOURCE_DEFAULTS.lowMemoryMode);
+if (lowMemoryMode) {
+  // Experimental (T16): both switches must be set before app.whenReady().
+  app.commandLine.appendSwitch('enable-low-end-device-mode');
+  app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
+}
+
 let trayCloseToTray = closeToTrayFromEnv(
   process.env,
   startupBoolean(startupSettings, 'closeToTray', DEFAULT_TRAY_OPTIONS.closeToTray),
 );
 const trayEnabled = trayEnabledFromEnv(process.env);
+const startupResources = readResourceValues(
+  (key) => (startupSettings.app as Record<string, unknown>)[key],
+);
+const startupPolicy = runtimePolicyFromValues(startupResources, trayCloseToTray);
 
 // A second instance must not start a second app: it brings the hidden windows back.
 const primaryInstance = app.requestSingleInstanceLock();
@@ -48,6 +86,8 @@ app.on('second-instance', () => {
   if (showExistingWindows) showExistingWindows();
   else showPending = true;
 });
+
+let appWindows: WindowManager | null = null;
 
 // Defense in depth: no window may navigate away, open popups, or attach webviews.
 app.on('web-contents-created', (_event, contents) => {
@@ -111,6 +151,20 @@ if (!primaryInstance) {
     let showAllWindows = (): void => undefined;
     let firstHideNotified = false;
     let firstHideCount = 0;
+    let resources: ResourceManager | null = null;
+
+    const quitMachine = createQuitMachine({
+      schedule: (fn, ms) => setTimeout(fn, ms),
+      cancel: (handle) => clearTimeout(handle),
+      quit: () => {
+        hardExit.arm();
+        // Persist geometry while the windows are still intact; teardown events would
+        // record a maximized/half-closed rectangle (see windows.ts).
+        void (appWindows?.flushGeometry() ?? Promise.resolve())
+          .catch((error: unknown) => console.warn('could not flush geometry', error))
+          .finally(() => app.quit());
+      },
+    });
 
     function notifyFirstHide(): void {
       if (firstHideNotified) return;
@@ -131,35 +185,57 @@ if (!primaryInstance) {
       }
     }
 
-    const quitMachine = createQuitMachine({
-      schedule: (fn, ms) => setTimeout(fn, ms),
-      cancel: (handle) => clearTimeout(handle),
-      quit: requestQuit,
-    });
-    const windowManager: WindowManager = createWindowManager({
+    const windowManager = createWindowManager({
       store: dataStore,
       quitMachine,
       devServerUrl,
       rendererIndexPath,
       shouldHideOnClose: () => trayCloseToTray && trayAvailable,
       onHiddenToTray: notifyFirstHide,
+      onVisibilityChanged: () => resources?.visibilityChanged(),
     });
-    showAllWindows = () => windowManager.showAll();
+    appWindows = windowManager;
+    // Geometry must be in memory before the first window is created.
+    await windowManager.loadGeometry();
+
+    resources = createResourceManager({
+      windows: windowManager,
+      now: () => Date.now(),
+      schedule: (fn, ms) => setTimeout(fn, ms),
+      cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      setPriority: (level) => {
+        try {
+          setPriority(
+            process.pid,
+            level === 'below'
+              ? osConstants.priority.PRIORITY_BELOW_NORMAL
+              : osConstants.priority.PRIORITY_NORMAL,
+          );
+        } catch (error) {
+          // Unsupported platforms or missing permissions: keep the app usable.
+          console.warn('setPriority is not available', error);
+        }
+      },
+      trimMemory: trimSessionCaches,
+      releaseMsOverride: releaseMsOverrideFromEnv(process.env),
+      canReleaseHidden: () => trayAvailable,
+    });
+    resources.update(startupPolicy);
 
     const tray = createTray(
       {
-        show: () => windowManager.showAll(),
+        show: () => showAllWindows(),
         hide: () => windowManager.hideAllToTray(),
         quit: () => requestQuit(),
       },
       { enabled: trayEnabled, lang: startupSettings.lang },
     );
     trayAvailable = tray.isAvailable();
-    showExistingWindows = () => windowManager.showAll();
-    if (showPending) {
-      showPending = false;
-      showExistingWindows();
-    }
+    showAllWindows = () => {
+      if (resources) resources.show();
+      else windowManager.showAll();
+    };
+    showExistingWindows = showAllWindows;
 
     registerIpcHandlers({
       store: dataStore,
@@ -170,16 +246,21 @@ if (!primaryInstance) {
       }),
       listWindows: windowManager.listWindows,
       openWindow: windowManager.openWindow,
-      setTrayOptions: (options) => {
-        trayCloseToTray = closeToTrayFromEnv(process.env, options.closeToTray);
+      applyResources: (policy) => {
+        // `LAYOUTAPP_TRAY` stays an override: the renderer's policy only carries
+        // the stored setting, which must not re-enable tray hiding in tests.
+        trayCloseToTray = closeToTrayFromEnv(process.env, policy.closeToTray);
+        resources?.update(policy);
       },
+      getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),
       ackQuitFrom: windowManager.ackQuitFrom,
+      ackFlushFrom: windowManager.ackFlushFrom,
       isDiscardingSender: windowManager.isDiscardingSender,
     });
 
     if (e2eMode) {
       (globalThis as unknown as Record<string, unknown>)['__layoutAppE2E'] = {
-        trayAvailable: () => tray.isAvailable(),
+        trayAvailable: () => trayAvailable,
         hideToTray: () => windowManager.hideAllToTray(),
         showAll: () => showAllWindows(),
         firstHideCount: () => firstHideCount,
@@ -188,6 +269,10 @@ if (!primaryInstance) {
     }
 
     windowManager.createMainWindow();
+    if (showPending) {
+      showPending = false;
+      showAllWindows();
+    }
 
     app.on('before-quit', (event) => {
       if (quitMachine.quitting) return; // second before-quit is the real one: pass through
@@ -196,17 +281,21 @@ if (!primaryInstance) {
     });
 
     app.on('activate', () => {
-      if (!windowManager.hasWindows()) windowManager.createMainWindow();
-      else windowManager.showAll();
+      showAllWindows();
     });
 
     app.on('will-quit', () => {
       hardExit.cancel();
+      resources?.dispose();
       tray.destroy();
     });
   });
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform === 'darwin') return;
+  // After releaseWhenHidden there are no windows by design; the tray keeps the
+  // app alive until Show recreates them.
+  if (appWindows?.isReleased()) return;
+  app.quit();
 });

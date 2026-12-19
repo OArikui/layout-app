@@ -4,6 +4,7 @@
 import { dicts } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
+import { RESOURCE_DEFAULTS, RESOURCE_KEYS } from '../../shared/resources';
 import type { SettingField, SettingOption, SettingSection } from './schema';
 
 export const LANGUAGE_KEY = 'language';
@@ -48,6 +49,85 @@ const uiFontOptions: SettingOption[] = [
 const monoFontOptions: SettingOption[] = [
   { value: JETBRAINS_MONO_FONT, label: { ja: 'JetBrains Mono', en: 'JetBrains Mono' } },
   { value: SYSTEM_MONO_FONT, label: text('settings.appearance.fontMonoSystem') },
+];
+
+const resourceModeOptions: SettingOption[] = [
+  { value: 'ready', label: text('settings.resources.mode.ready') },
+  { value: 'balanced', label: text('settings.resources.mode.balanced') },
+  { value: 'saver', label: text('settings.resources.mode.saver') },
+  { value: 'custom', label: text('settings.resources.mode.custom') },
+];
+
+const releaseOptions: SettingOption[] = [
+  { value: 'never', label: text('settings.resources.releaseWhenHidden.never') },
+  { value: 'immediately', label: text('settings.resources.releaseWhenHidden.immediately') },
+  { value: '1min', label: text('settings.resources.releaseWhenHidden.1min') },
+  { value: '5min', label: text('settings.resources.releaseWhenHidden.5min') },
+  { value: '15min', label: text('settings.resources.releaseWhenHidden.15min') },
+  { value: '30min', label: text('settings.resources.releaseWhenHidden.30min') },
+];
+
+const backgroundEditorOptions: SettingOption[] = [
+  { value: 'pause', label: text('settings.resources.backgroundEditors.pause') },
+  { value: 'run', label: text('settings.resources.backgroundEditors.run') },
+];
+
+/** The T16 resource section. Values are also used by the main process. */
+const resourceFields: SettingField[] = [
+  {
+    key: RESOURCE_KEYS.mode,
+    type: 'enum',
+    label: text('settings.resources.mode'),
+    description: text('settings.resources.modeDesc'),
+    default: RESOURCE_DEFAULTS.mode,
+    options: resourceModeOptions,
+  },
+  {
+    key: RESOURCE_KEYS.releaseWhenHidden,
+    type: 'enum',
+    label: text('settings.resources.releaseWhenHidden'),
+    description: text('settings.resources.releaseWhenHiddenDesc'),
+    default: RESOURCE_DEFAULTS.releaseWhenHidden,
+    options: releaseOptions,
+  },
+  {
+    key: RESOURCE_KEYS.hardwareAcceleration,
+    type: 'boolean',
+    label: text('settings.resources.hardwareAcceleration'),
+    description: text('settings.resources.hardwareAccelerationDesc'),
+    default: RESOURCE_DEFAULTS.hardwareAcceleration,
+    restartRequired: true,
+  },
+  {
+    key: RESOURCE_KEYS.lowerPriorityWhenHidden,
+    type: 'boolean',
+    label: text('settings.resources.lowerPriorityWhenHidden'),
+    description: text('settings.resources.lowerPriorityWhenHiddenDesc'),
+    default: RESOURCE_DEFAULTS.lowerPriorityWhenHidden,
+  },
+  {
+    key: RESOURCE_KEYS.backgroundEditors,
+    type: 'enum',
+    label: text('settings.resources.backgroundEditors'),
+    description: text('settings.resources.backgroundEditorsDesc'),
+    default: RESOURCE_DEFAULTS.backgroundEditors,
+    options: backgroundEditorOptions,
+  },
+  {
+    key: RESOURCE_KEYS.trimMemoryWhenHidden,
+    type: 'boolean',
+    label: text('settings.resources.trimMemoryWhenHidden'),
+    description: text('settings.resources.trimMemoryWhenHiddenDesc'),
+    default: RESOURCE_DEFAULTS.trimMemoryWhenHidden,
+  },
+  {
+    key: RESOURCE_KEYS.lowMemoryMode,
+    type: 'boolean',
+    label: text('settings.resources.lowMemoryMode'),
+    description: text('settings.resources.lowMemoryModeDesc'),
+    default: RESOURCE_DEFAULTS.lowMemoryMode,
+    restartRequired: true,
+  },
 ];
 
 /** App sections; `themeNames` comes from `listThemeNames()` so user themes appear. */
@@ -107,6 +187,11 @@ export function buildAppSections(themeNames: ReadonlyArray<string>): SettingSect
           options: monoFontOptions,
         },
       ],
+    },
+    {
+      id: 'resources',
+      title: text('settings.resources'),
+      fields: resourceFields,
     },
   ];
 }

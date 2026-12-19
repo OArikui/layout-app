@@ -7,11 +7,11 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, OpenDialogOptions, WebContents } from 'electron';
 import { assertValidDataName } from '../shared/data-name';
 import { IPC_CHANNELS } from '../shared/ipc';
+import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
+import { isResourcesRuntimePolicy } from '../shared/resources';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
 import { isStorageCategory } from '../shared/storage';
 import type { StorageCategory } from '../shared/storage';
-import { isTrayOptions } from '../shared/tray';
-import type { TrayOptions } from '../shared/tray';
 import { requireExtraWindowLabel } from '../shared/window-label';
 import type { DataStore } from './data';
 import { requireTrustedSender, runIfTrustedSender } from './sender';
@@ -82,8 +82,10 @@ export interface IpcDependencies {
   readonly senderPolicy: SenderPolicy;
   readonly listWindows: () => Promise<string[]>;
   readonly openWindow: (label: string, title: string) => void;
-  readonly setTrayOptions: (options: TrayOptions) => void;
+  readonly applyResources: (policy: ResourcesRuntimePolicy) => void;
+  readonly getAppMetrics: () => AppMetrics;
   readonly ackQuitFrom: (sender: WebContents) => void;
+  readonly ackFlushFrom: (sender: WebContents, success: boolean) => void;
   readonly isDiscardingSender: (sender: WebContents) => boolean;
 }
 
@@ -104,11 +106,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     });
   }
 
-  function on(channel: string, fn: (event: IpcMainEvent) => void): void {
-    ipcMain.on(channel, (event) => {
+  function on(channel: string, fn: (event: IpcMainEvent, ...args: unknown[]) => void): void {
+    ipcMain.on(channel, (event, ...args: unknown[]) => {
       // Never throw here: ipcMain.on has no promise to reject, and an uncaught
       // exception in main can pop up an Electron error dialog.
-      runIfTrustedSender(event, deps.senderPolicy, fn);
+      runIfTrustedSender(event, deps.senderPolicy, () => fn(event, ...args));
     });
   }
 
@@ -168,10 +170,12 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     deps.openWindow(requireExtraWindowLabel(label), requireString(title, 'title'));
   });
 
-  handle(IPC_CHANNELS.setTrayOptions, (_event, options) => {
-    if (!isTrayOptions(options)) throw new TypeError('tray options are invalid');
-    deps.setTrayOptions(options);
+  handle(IPC_CHANNELS.applyResources, (_event, policy) => {
+    if (!isResourcesRuntimePolicy(policy)) throw new TypeError('resource policy is invalid');
+    deps.applyResources(policy);
   });
+
+  handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());
 
   handle(IPC_CHANNELS.setFullscreen, (event, on) => {
     senderWindow(event).setFullScreen(requireBoolean(on, 'on'));
@@ -185,6 +189,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   on(IPC_CHANNELS.beforeQuitDone, (event) => {
     deps.ackQuitFrom(event.sender);
+  });
+
+  on(IPC_CHANNELS.flushDone, (event, success) => {
+    deps.ackFlushFrom(event.sender, success === true);
   });
 }
 

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { HostAPI } from '../shared/host';
 import { IPC_CHANNELS } from '../shared/ipc';
+import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageChangeResult,
   StorageInfo,
@@ -16,6 +17,8 @@ function readWindowLabel(): string {
 }
 
 const beforeQuitHandlers: Array<() => Promise<void> | void> = [];
+const flushHandlers: Array<() => Promise<void> | void> = [];
+const noticeHandlers: Array<(message: string) => void> = [];
 
 // One listener for all registrations: main waits for a single acknowledgement
 // after every handler has settled, not one acknowledgement per handler.
@@ -31,6 +34,34 @@ ipcRenderer.on(IPC_CHANNELS.beforeQuit, () => {
   ).then(() => {
     ipcRenderer.send(IPC_CHANNELS.beforeQuitDone);
   });
+});
+
+// Release-before-destroy: report failure to main so it keeps the windows.
+ipcRenderer.on(IPC_CHANNELS.flush, () => {
+  void Promise.all(
+    flushHandlers.map((handler) =>
+      Promise.resolve()
+        .then(handler)
+        .then(() => true)
+        .catch((error: unknown) => {
+          console.error('flush handler failed', error);
+          return false;
+        }),
+    ),
+  ).then((results) => {
+    ipcRenderer.send(IPC_CHANNELS.flushDone, results.every(Boolean));
+  });
+});
+
+ipcRenderer.on(IPC_CHANNELS.notice, (_event, message: unknown) => {
+  if (typeof message !== 'string') return;
+  for (const handler of noticeHandlers) {
+    try {
+      handler(message);
+    } catch (error) {
+      console.error('notice handler failed', error);
+    }
+  }
 });
 
 const host: HostAPI = {
@@ -58,14 +89,24 @@ const host: HostAPI = {
   openWindow: (label, title) =>
     ipcRenderer.invoke(IPC_CHANNELS.openWindow, label, title) as Promise<void>,
 
-  setTrayOptions: (options) =>
-    ipcRenderer.invoke(IPC_CHANNELS.setTrayOptions, options) as Promise<void>,
+  applyResources: (policy: ResourcesRuntimePolicy) =>
+    ipcRenderer.invoke(IPC_CHANNELS.applyResources, policy) as Promise<void>,
+
+  appMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.appMetrics) as Promise<AppMetrics>,
 
   setFullscreen: (on) => ipcRenderer.invoke(IPC_CHANNELS.setFullscreen, on) as Promise<void>,
   isFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.isFullscreen) as Promise<boolean>,
 
   onBeforeQuit: (handler) => {
     beforeQuitHandlers.push(handler);
+  },
+
+  onFlush: (handler) => {
+    flushHandlers.push(handler);
+  },
+
+  onNotice: (handler) => {
+    noticeHandlers.push(handler);
   },
 
   quit: () => ipcRenderer.invoke(IPC_CHANNELS.quit) as Promise<void>,

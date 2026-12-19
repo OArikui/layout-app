@@ -13,11 +13,18 @@ export const IPC_CHANNELS = {
   restart: 'host:restart',
   listWindows: 'host:windows-list',
   openWindow: 'host:window-open',
-  setTrayOptions: 'host:tray-options',
+  applyResources: 'host:resources-apply',
+  appMetrics: 'host:resources-metrics',
   setFullscreen: 'host:set-fullscreen',
   isFullscreen: 'host:is-fullscreen',
   beforeQuit: 'host:before-quit',
   /** Renderer -> main acknowledgement after all onBeforeQuit handlers settle. */
   beforeQuitDone: 'host:before-quit-done',
+  /** Main -> renderer: save layouts before releaseWhenHidden destroys the window. */
+  flush: 'host:flush',
+  /** Renderer -> main: the flush finished (success is false when saving failed). */
+  flushDone: 'host:flush-done',
+  /** Main -> renderer: a status-bar notice (for example a failed layout restore). */
+  notice: 'host:notice',
   quit: 'host:quit',
 } as const;

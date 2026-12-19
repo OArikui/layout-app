@@ -7,6 +7,7 @@
  */
 import { assertValidDataName } from '../shared/data-name';
 import type { HostAPI } from '../shared/host';
+import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageApplyOptions,
   StorageCategory,
@@ -17,7 +18,6 @@ import type {
   StoragePreview,
 } from '../shared/storage';
 import { STORAGE_CATEGORIES } from '../shared/storage';
-import type { TrayOptions } from '../shared/tray';
 
 const STORAGE_PREFIX = 'layoutapp.';
 const BROWSER_DATA_PATH = '(browser localStorage)';
@@ -152,8 +152,27 @@ export class BrowserHost implements HostAPI {
     window.open(url, `layoutapp-${label}`, 'popup,width=1000,height=700');
   }
 
-  async setTrayOptions(_options: TrayOptions): Promise<void> {
-    /* A browser tab has no tray. */
+  async applyResources(_policy: ResourcesRuntimePolicy): Promise<void> {
+    /* A browser tab has no main process to save resources in. */
+  }
+
+  async appMetrics(): Promise<AppMetrics> {
+    return {
+      available: false,
+      at: 0,
+      processes: [],
+      totalWorkingSetMb: 0,
+      totalCpuPercent: 0,
+      windowsReleased: false,
+    };
+  }
+
+  onFlush(_handler: () => Promise<void> | void): void {
+    /* The browser tab is never destroyed by the app. */
+  }
+
+  onNotice(_handler: (message: string) => void): void {
+    /* No main process to send notices. */
   }
 
   async setFullscreen(on: boolean): Promise<void> {
