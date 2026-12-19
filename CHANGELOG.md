@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- T15: system tray and close-to-tray. Closing the main window hides it to the tray
+  by default (Settings > General > close-to-tray, default true, ja/en). Added the
+  localized tray icon/menu (Show / Hide to tray / Quit), first-hide notification,
+  `Ctrl+Q` quit command, single-instance lock that restores hidden windows, a
+  best-effort tray fallback when no tray is available, and a 3 s hard-exit fallback
+  for a stuck graceful quit. `LAYOUTAPP_TRAY` and `LAYOUTAPP_E2E` control E2E tray
+  behavior. Added [ADR-0008](docs/adr/0008-tray-and-close-to-tray.md) (including the
+  Part A lingering-process finding: not reproducible on v0.2.0; GUI verification found
+  0 leftover processes), unit tests and `tests/e2e/tray.spec.ts`.
+
 ## [0.2.0] - Unreleased
 
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,

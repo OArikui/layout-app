@@ -20,6 +20,7 @@ function childEnv(): Record<string, string> {
   // silently override the data folder.
   delete env.LAYOUTAPP_DATA;
   delete env.PORTABLE_EXECUTABLE_DIR;
+  env['LAYOUTAPP_E2E'] = '1';
   return env;
 }
 

@@ -2,6 +2,15 @@
 
 Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner or Claude resolves them.
 
+- 2026-12-19 (opencode, T15): the task named `LAYOUTAPP_E2E`/`LAYOUTAPP_TRAY` env
+  switches without spelling out their values. Assumption: `LAYOUTAPP_TRAY=0|1`
+  disables or forces the tray and close-to-tray; `LAYOUTAPP_E2E=1` is test mode and
+  makes close-to-tray default off (preserving close-to-quit E2E) unless
+  `LAYOUTAPP_TRAY=1` overrides it, and exposes read-only test hooks in main. Existing
+  E2E launches set `LAYOUTAPP_E2E=1`. Also assumed: the lingering-process report could
+  not be reproduced on v0.2.0 (GUI verification: 0 leftover processes); the hard-exit
+  fallback is a safety net only. See ADR-0008.
+
 - 2026-11-29 (Claude): UI framework for editors (Svelte/Solid/React/plain DOM) — v0.1.0 uses plain DOM + own widgets.
   - Resolved 2026-12-11 (T11): v0.1.0 + v0.2.0 ship **plain DOM + own widgets**; no framework added.
     Re-evaluation is an **owner decision** if a future editor needs it; DESIGN §2 records "not adopted".

@@ -13,6 +13,7 @@ export const IPC_CHANNELS = {
   restart: 'host:restart',
   listWindows: 'host:windows-list',
   openWindow: 'host:window-open',
+  setTrayOptions: 'host:tray-options',
   setFullscreen: 'host:set-fullscreen',
   isFullscreen: 'host:is-fullscreen',
   beforeQuit: 'host:before-quit',

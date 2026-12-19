@@ -128,6 +128,9 @@ const ja = {
   'settings.appearance': '外観',
   'settings.general.language': '表示言語',
   'settings.general.languageDesc': '画面の表示言語を切り替えます。',
+  'settings.general.closeToTray': '閉じるときトレイに隠す',
+  'settings.general.closeToTrayDesc':
+    'メインウィンドウを閉じても終了せず、タスクトレイに残します。',
   'settings.appearance.theme': 'テーマ',
   'settings.appearance.themeDesc': 'アプリ全体の配色です。すぐに適用されます。',
   'settings.appearance.themeDark': 'Dark',
@@ -317,6 +320,9 @@ const en: Record<Key, string> = {
   'settings.appearance': 'Appearance',
   'settings.general.language': 'Language',
   'settings.general.languageDesc': 'Changes the language of the interface.',
+  'settings.general.closeToTray': 'Close to tray',
+  'settings.general.closeToTrayDesc':
+    'Keep the app running in the taskbar tray when the main window is closed.',
   'settings.appearance.theme': 'Theme',
   'settings.appearance.themeDesc': 'Palette for the whole app. Applied immediately.',
   'settings.appearance.themeDark': 'Dark',

@@ -130,6 +130,7 @@ const GLOBAL_DEFAULTS: Binding[] = [
   { key: 'ctrl+shift+s', command: 'app.layoutDialog' },
   { key: 'ctrl+,', command: 'app.settings' },
   { key: 'ctrl+0', command: 'app.resetUiSize' },
+  { key: 'ctrl+q', command: 'app.quit' },
 ];
 
 export type KeymapStatus = 'missing' | 'loaded' | 'invalid';

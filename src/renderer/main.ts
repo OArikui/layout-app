@@ -43,6 +43,14 @@ async function boot(): Promise<void> {
   );
   applyAppearance(settings.appValues(), appSections);
 
+  // The main process needs the tray setting before any renderer message arrives.
+  const applyTrayOptions = (): void => {
+    void host
+      .setTrayOptions({ closeToTray: settings.get('closeToTray') === true })
+      .catch((err: unknown) => console.warn('tray options failed', err));
+  };
+  applyTrayOptions();
+
   let currentTheme = typeof settings.get('theme') === 'string' ? String(settings.get('theme')) : 'dark';
   const applyTheme = async (name: string): Promise<void> => {
     currentTheme = name;
@@ -62,6 +70,10 @@ async function boot(): Promise<void> {
 
   settings.subscribe((change) => {
     if (change.scope !== 'app') return;
+    if (change.key === 'closeToTray') {
+      applyTrayOptions();
+      return;
+    }
     if (change.key === 'theme') {
       void applyTheme(String(change.value));
       return;
@@ -95,6 +107,11 @@ async function boot(): Promise<void> {
     id: 'app.toggleWindowFullscreen',
     whileTyping: true,
     run: async () => host.setFullscreen(!(await host.isFullscreen())),
+  });
+  registerCommand({
+    id: 'app.quit',
+    whileTyping: true,
+    run: () => host.quit(),
   });
   // keymap.json was loaded before commands existed; validate global/tabs commands now.
   keymap.revalidateCommands();
