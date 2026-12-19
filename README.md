@@ -12,10 +12,14 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 - **エリア**: 最大化、エリアフルスクリーン、ウィンドウフルスクリーン、別ウィンドウ複製。
 - **ワークスペースタブ**: 名前変更、複製、左右移動、確認つき削除、新規、並べ替え（ドラッグ / Alt + ←→ /
   メニュー）。各変更は 1 Undo ステップ。
-- **設定（Settings、`Ctrl+,` / 歯車ボタン）**: 一般（言語）、外観（テーマ・UI フォント / サイズ・等幅フォント）、
+- **設定（Settings、`Ctrl+,` / 歯車ボタン）**: 一般（言語・close-to-tray）、外観（テーマ・UI フォント / サイズ・等幅フォント）、
+  リソース（プリセット・非表示時の解放 / 優先度 / キャッシュ破棄 / エディタタイマー・GPU・実験的低メモリモード・使用量監視）、
   キーマップ（読み取り専用 + `keymap.json` 上書きの確認）、保存先（Storage）、エディタ別設定（時計など）。
   スキーマ駆動、即時保存、項目 / セクションのリセット、検索。同梱フォント: Inter / Noto Sans JP /
   JetBrains Mono。
+- **負荷とメモリ**: ウィンドウ位置を記憶し、トレイに隠れている間は優先度・キャッシュ・エディタタイマーを設定に従って抑えます。
+  `releaseWhenHidden` は保存を確認してから非表示のウィンドウを解放し、表示時にレイアウトと追加ウィンドウを復元します
+  （トレイが使える場合のみ）。詳細と実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
 - **データ**: レイアウト / プリセット / テーマ / キーマップ / 設定 / ログのカテゴリフォルダ。一時ファイル +
   rename の原子的書き込み。保存先は設定または `location.json` / `LAYOUTAPP_DATA` / `--data-dir` で変更可。
 
@@ -134,14 +138,18 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 
 ## 設定
 
-**Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en）、Appearance
+**Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en、close-to-tray）、Appearance
 （テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px（数値は Enter / フォーカス
 移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント）、
+Resources（`ready` / `balanced` / `saver` / `custom` プリセット、非表示時のウィンドウ解放 `releaseWhenHidden`、GPU
+ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・エディタタイマー、実験的な低メモリモード
+（起動時のみ、既定オフ）、2 秒更新のプロセス使用量モニター）、
 Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と警告、ファイルの場所、フォーマット説明と例、フォルダを
 開く。編集は手動）、Storage（保存先）、
 設定を持つ各エディタ種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
 セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<id>`。
-ウィンドウ間同期なし（ファイル上は last-writer-wins）。詳細は [ADR-0005](docs/adr/0005-settings.md)。
+ウィンドウ間同期なし（ファイル上は last-writer-wins）。詳細は [ADR-0005](docs/adr/0005-settings.md)、
+リソース設定と安全性・実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
 
 ## 開発
 

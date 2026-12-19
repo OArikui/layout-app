@@ -307,4 +307,16 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   Alt+Arrow during rename, tab-strip scrolling, dropdown Home/End/typeahead, extra-window restore,
   move conflicts, Settings focus return, `Ctrl+Alt+T` in dialogs, installer/uninstaller UI). Keep
   them unchecked in the release PR until the owner verifies; no automated claim is made for them.
+- 2026-12-19 (opencode, T16): the summary's experimental `lowMemoryMode` was not defined in the
+  repository or the WIP code. Assumption: it is a `resources.lowMemoryMode` boolean setting,
+  default and all presets `false`, startup-only (Restart badge), enabled by the explicit
+  `LAYOUTAPP_LOW_MEMORY=1` override, and maps to Chromium `enable-low-end-device-mode` plus V8
+  `--optimize-for-size`. Local measurement showed no measurable memory benefit (243.8 vs 241.0 MB
+  on GPU, 201.5 vs 201.7 MB without GPU), so it stays experimental and off by default; the owner
+  can ask to remove it or change the preset mapping later.
+- 2026-12-19 (opencode, T16): `releaseWhenHidden` is treated as applying only when a tray is
+  available, because the tray is the documented recovery route after windows are destroyed.
+  Minimized windows without a tray are therefore never released; other hidden-state actions
+  (lower priority, trim caches) still apply. The owner can request macOS Dock/other restore routes
+  in a later task.
 
