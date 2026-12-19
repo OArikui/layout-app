@@ -34,6 +34,10 @@ const ja = {
   'status.hover': 'カーソル下のエリア',
   'editor.missing': 'エディタが見つかりません(プラグイン未導入?)',
   'editor.empty': '空のエディタ',
+  'editor.title.note': 'メモ',
+  'editor.title.clock': '時計',
+  'editor.title.info': '情報',
+  'editor.title.empty': '空',
   'editor.noteHint': 'ここにメモを書けます',
   'editor.infoSize': 'サイズ',
   'menu.join': '結合…',
@@ -49,6 +53,7 @@ const ja = {
   'modal.split': 'クリックで分割位置を確定 / Esc・右クリックで取消',
   'modal.join': '広げたい方向の矢印をクリック / Esc・右クリックで取消',
   'modal.swap': '入れ替える相手のエリアをクリック / Esc・右クリックで取消',
+  'toast.joinHint': '結合するエリアへ向けてドラッグしてください',
   'btn.back': '↩ 元の表示に戻る',
   'btn.layout': 'レイアウト…',
   'layout.title': 'レイアウトの保存と読込',
@@ -147,6 +152,22 @@ const ja = {
   'settings.keymap.default': '既定',
   'settings.keymap.unbound': '未割り当て',
   'settings.keymap.empty': 'コマンドがありません。',
+  'settings.keymap.status.loaded': 'keymap.json: {path} — 読み込み済み、{count} 件の上書き',
+  'settings.keymap.status.missing': 'keymap.json: {path} — 見つかりません(既定値で動作)',
+  'settings.keymap.status.invalid': 'keymap.json: {path} — 読み込めません(既定値で動作)',
+  'settings.keymap.issue.json': 'JSON を解析できません: {detail}',
+  'settings.keymap.issue.shape': '形式が正しくありません({"bindings": [...]} が必要です)',
+  'settings.keymap.issue.badEntry': '{index} 件目: 項目の形式が正しくありません',
+  'settings.keymap.issue.badKey': '{index} 件目: キーが正しくありません: {detail}',
+  'settings.keymap.issue.badScope': '{index} 件目: スコープが正しくありません: {detail}',
+  'settings.keymap.issue.unknownCommand': '{index} 件目: 不明なコマンド: {detail}',
+  'settings.keymap.formatTitle': 'keymap.json の形式',
+  'settings.keymap.formatDesc':
+    '保存先は上記のファイルです。scope を省略すると global になります。scope は global / tabs / editor:<エディタID> のいずれか、command を null にすると割り当てを外します。編集後はアプリを再起動してください。',
+  'settings.keymap.exampleTitle': '記述例',
+  'settings.keymap.issuesTitle': '警告',
+  'settings.keymap.limitNote':
+    'editor:<ID> スコープのコマンドはエディタごとに実行時に解決されるため、ここでは名前の存在確認を行いません。',
   'settings.editor.clock.title': '時計',
   'settings.editor.clock.hour24': '24時間表示',
   'settings.editor.clock.hour24Desc': '時計を24時間表記にします。',
@@ -202,6 +223,10 @@ const en: Record<Key, string> = {
   'status.hover': 'Area under cursor',
   'editor.missing': 'Editor not found (plugin not installed?)',
   'editor.empty': 'Empty editor',
+  'editor.title.note': 'Note',
+  'editor.title.clock': 'Clock',
+  'editor.title.info': 'Info',
+  'editor.title.empty': 'Empty',
   'editor.noteHint': 'Write notes here',
   'editor.infoSize': 'Size',
   'menu.join': 'Join Areas…',
@@ -217,6 +242,7 @@ const en: Record<Key, string> = {
   'modal.split': 'Click to place the split / Esc or right-click to cancel',
   'modal.join': 'Click the arrow for the direction to expand / Esc or right-click to cancel',
   'modal.swap': 'Click the area to swap with / Esc or right-click to cancel',
+  'toast.joinHint': 'Drag toward the area to join',
   'btn.back': '↩ Back to previous',
   'btn.layout': 'Layout…',
   'layout.title': 'Save / Load Layout',
@@ -315,6 +341,22 @@ const en: Record<Key, string> = {
   'settings.keymap.default': 'Default',
   'settings.keymap.unbound': 'Unbound',
   'settings.keymap.empty': 'No commands.',
+  'settings.keymap.status.loaded': 'keymap.json: {path} — loaded, {count} overrides',
+  'settings.keymap.status.missing': 'keymap.json: {path} — not found (using defaults)',
+  'settings.keymap.status.invalid': 'keymap.json: {path} — could not be read (using defaults)',
+  'settings.keymap.issue.json': 'Could not parse JSON: {detail}',
+  'settings.keymap.issue.shape': 'Unexpected format (an object with a "bindings" array is required)',
+  'settings.keymap.issue.badEntry': 'Entry {index}: invalid entry',
+  'settings.keymap.issue.badKey': 'Entry {index}: invalid key: {detail}',
+  'settings.keymap.issue.badScope': 'Entry {index}: invalid scope: {detail}',
+  'settings.keymap.issue.unknownCommand': 'Entry {index}: unknown command: {detail}',
+  'settings.keymap.formatTitle': 'keymap.json format',
+  'settings.keymap.formatDesc':
+    'The file lives at the path above. Omit scope for global. scope is one of global, tabs, or editor:<editor id>; set command to null to unbind a key. Restart the app after editing.',
+  'settings.keymap.exampleTitle': 'Example',
+  'settings.keymap.issuesTitle': 'Warnings',
+  'settings.keymap.limitNote':
+    'Commands in editor:<id> scopes are resolved by the active editor at runtime, so their names are not checked here.',
   'settings.editor.clock.title': 'Clock',
   'settings.editor.clock.hour24': '24-hour clock',
   'settings.editor.clock.hour24Desc': 'Show the clock in 24-hour time.',
@@ -351,8 +393,12 @@ export function setLang(lang: Lang): void {
   for (const fn of listeners) fn();
 }
 
-export function onLangChange(fn: () => void): void {
+/** Returns an unsubscribe function so editors can detach on dispose. */
+export function onLangChange(fn: () => void): () => void {
   listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 export function t(key: Key): string {

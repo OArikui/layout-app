@@ -58,6 +58,12 @@ work where tests exist. These are covered, not newly implemented by T09.
 
 ## Explicitly manual-only
 
+- **v0.2.0 GUI verification leftovers**: [`docs/manual-checklist.md`](manual-checklist.md) lists the
+  remaining human checks (IME in rename/search/dialogs, drag smoothness, tab drag Escape, Alt+Arrow
+  during rename, tab-strip scrolling, dropdown Home/End/typeahead, extra-window restore, storage
+  move conflicts, Settings focus return, `Ctrl+Alt+T` in dialogs, high-DPI sharpness, installer
+  localization/Browse keyboard access, uninstall keeps data). Keep them unchecked in the release PR
+  until the owner verifies them.
 - **High-DPI pixel-for-pixel blur** (§3.6): automated DPR=2 checks verify CSS-pixel geometry, a 1px
   CSS probe, vector fonts and preservation of app rectangles. A human screenshot comparison on a
   physical/fractional-scale display is still required for actual raster blur; no pixel-for-pixel

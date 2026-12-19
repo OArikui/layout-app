@@ -12,7 +12,7 @@ import { Keymap } from './keymap';
 import { Store } from './layout/store';
 import { Screen } from './screen';
 import { mountTopbar } from './topbar';
-import { applyAppearance } from './settings/apply';
+import { applyAppearance, DEFAULT_UI_FONT_SIZE } from './settings/apply';
 import { buildAppSections, storedAppSections } from './settings/app-sections';
 import { collectEditorSections } from './settings/editor-settings';
 import { SettingsStore } from './settings/store';
@@ -78,6 +78,11 @@ async function boot(): Promise<void> {
   registerCommand({ id: 'app.layoutDialog', whileTyping: true, run: () => void showLayoutDialog(host, store) });
   registerCommand({ id: 'app.settings', whileTyping: true, run: openSettings });
   registerCommand({
+    id: 'app.resetUiSize',
+    whileTyping: true,
+    run: () => settings.set('uiFontSize', DEFAULT_UI_FONT_SIZE),
+  });
+  registerCommand({
     id: 'app.cycleTheme',
     whileTyping: true,
     run: async () => {
@@ -91,6 +96,8 @@ async function boot(): Promise<void> {
     whileTyping: true,
     run: async () => host.setFullscreen(!(await host.isFullscreen())),
   });
+  // keymap.json was loaded before commands existed; validate global/tabs commands now.
+  keymap.revalidateCommands();
 
   // Save on quit. The main window also restores the extra windows that were open last time.
   if (label === 'main') {

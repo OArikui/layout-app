@@ -266,4 +266,36 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   - Resolved 2026-12-13 (L1): app `LICENSE` added as **GPL-3.0-or-later** (owner decision);
     `scripts/check-packaged-licenses.mjs` now also requires `LICENSE` in `app.asar` and a matching
     SHA-256. Third-party inventory unchanged (bundled fonts + Electron/Chromium runtime licenses).
+- 2026-12-18 (opencode, FX1 F-5): UI font-size number field now treats typing as a draft and
+  commits/clamps only on Enter or blur; ↑/↓ step by 1 and invalid/empty text reverts to the stored
+  value. `app.resetUiSize` (global `Ctrl+0`) resets to `DEFAULT_UI_FONT_SIZE` (12). This is the
+  conservative interpretation of "cannot be changed back": reset is available both per field and
+  globally; no new requirement/design text changed (owner can adjust the default shortcut).
+- 2026-12-18 (opencode, FX1 E-3): keymap validation checks `global`/`tabs` commands against
+  `getCommand` after app commands register, and drops unknown ones with a `keymap.json` warning.
+  `editor:<id>` commands are resolved by the editor at runtime, so only the scope shape, an
+  existing editor id, and a non-empty command (or `null`) are validated; an unknown editor id is
+  reported as a bad scope. A future plugin editor's scope entry written before the plugin
+  registers is therefore rejected at launch with a visible notice; no keymap schema change.
+- 2026-12-18 (opencode, FX1 A-3): installer/uninstaller strings use NSIS `LangString` numeric
+  LCIDs 1033/1041 (`installerLanguages: [en_US, ja_JP]`); NSIS selects by OS UI language with
+  English fallback, and `displayLanguageSelector` is deliberately not enabled. The uninstaller
+  confirmation is inserted via `customUnInit` and skipped when `${Silent}` (`/S`), leaving silent
+  install/uninstall and `/DATADIR` behavior unchanged. Local verification was compile-only with
+  the cached NSIS (and tiny NSIS harnesses); the generated installer/uninstaller UI, Browse
+  keyboard path and installed-app behavior remain for the CI `package` job and owner manual
+  checklist.
+- 2026-12-18 (opencode, FX1 B-4): in join mode, clicking a target area still performs the join
+  (behavior unchanged) and now also shows a short localized hint toast telling the user to drag
+  toward the area to join; a plain corner click without a drag also shows the same hint.
+  **Assumption:** the prompt asks for a hint on click while keeping join behavior, so the toast
+  accompanies the action; owner can request hint-only-on-click later via a follow-up task.
+- 2026-12-18 (opencode, FX1 F-7): built-in editor titles come from the i18n dict
+  (`editor.title.*`) and the memo placeholder re-applies on `onLangChange`; the subscription is
+  disposed with the editor. The ja/en parity test covers built-in editors and their settings.
+- 2026-12-18 (opencode, FX1): remaining human checks from the v0.2.0 GUI verification report live
+  in `docs/manual-checklist.md` (IME, drag smoothness, high-DPI sharpness, tab drag/Escape,
+  Alt+Arrow during rename, tab-strip scrolling, dropdown Home/End/typeahead, extra-window restore,
+  move conflicts, Settings focus return, `Ctrl+Alt+T` in dialogs, installer/uninstaller UI). Keep
+  them unchecked in the release PR until the owner verifies; no automated claim is made for them.
 

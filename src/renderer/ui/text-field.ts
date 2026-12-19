@@ -13,6 +13,9 @@ export interface TextFieldOptions {
   onSubmit?: (value: string) => void;
   onCancel?: () => void;
   onInput?: (value: string) => void;
+  onBlur?: (value: string) => void;
+  /** ArrowUp/ArrowDown: +1/-1. The widget must not clamp or write while typing. */
+  onStep?: (direction: 1 | -1, value: string) => void;
 }
 
 export interface TextFieldWidget {
@@ -40,6 +43,7 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
   el.classList.toggle('is-invalid', invalid);
   input.setAttribute('aria-invalid', String(invalid));
   let composing = false;
+  let destroyed = false;
 
   const onCompositionStart = (): void => {
     composing = true;
@@ -51,6 +55,9 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
   const onFocus = (): void => {
     if (options.selectAllOnFocus) input.select();
   };
+  const onBlur = (): void => {
+    if (!destroyed) options.onBlur?.(input.value);
+  };
   const onKeyDown = (e: KeyboardEvent): void => {
     if (composing || e.isComposing) return;
     if (e.key === 'Enter') {
@@ -61,14 +68,18 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
       e.preventDefault();
       e.stopPropagation();
       options.onCancel?.();
+    } else if (options.onStep && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      e.stopPropagation();
+      options.onStep(e.key === 'ArrowUp' ? 1 : -1, input.value);
     }
   };
   input.addEventListener('compositionstart', onCompositionStart);
   input.addEventListener('compositionend', onCompositionEnd);
   input.addEventListener('input', onInput);
   input.addEventListener('focus', onFocus);
+  input.addEventListener('blur', onBlur);
   input.addEventListener('keydown', onKeyDown);
-  let destroyed = false;
 
   return {
     el,
@@ -97,6 +108,7 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
       input.removeEventListener('compositionend', onCompositionEnd);
       input.removeEventListener('input', onInput);
       input.removeEventListener('focus', onFocus);
+      input.removeEventListener('blur', onBlur);
       input.removeEventListener('keydown', onKeyDown);
       el.remove();
     },

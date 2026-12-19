@@ -159,6 +159,14 @@ The NSIS installer shows a **Data folder** page after the install-directory page
 (`build/installer.nsh`). It writes `location.json` only when the chosen folder differs from the
 default. Uninstall keeps the data folder and `location.json`.
 
+The page, its Browse button/folder picker, the hint under the field and the uninstall confirmation
+are localized in **English and Japanese** (`installerLanguages: [en_US, ja_JP]` in
+`electron-builder.yml`; numeric `LangString` LCIDs in `build/installer.nsh`). NSIS selects the table
+from the OS UI language and falls back to English; no language-selection dialog is shown. The hint
+under the field and the uninstall confirmation both say that the data folder is kept on uninstall.
+The Browse button is a real button: it works with the mouse and with keyboard activation (Tab to
+focus, Space/Enter) because it is wired through `NSD_OnClick`, not a mouse-only click handler.
+
 Silent install:
 
 ```
@@ -167,6 +175,8 @@ Setup.exe /S /DATADIR="D:\layout-app-data" /D=C:\path\to\layout-app
 
 NSIS requires `/D=` to be the last argument, so `/DATADIR=` must come before it. The CI package job
 uses exactly this form and then checks that the installed app reads and writes the chosen folder.
+Silent install and silent uninstall (`/S`) are unchanged: no pages or message boxes are shown, and
+the uninstaller still keeps the data folder.
 
 ## Unsigned executable
 

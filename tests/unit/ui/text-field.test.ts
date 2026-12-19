@@ -54,6 +54,40 @@ describe('TextField widget', () => {
     f.destroy();
   });
 
+  it('commits on blur and steps with ArrowUp/ArrowDown, ignoring IME composition', () => {
+    const onBlur = vi.fn();
+    const onStep = vi.fn();
+    const f = createTextField({ ariaLabel: 'Size', value: '12', onBlur, onStep });
+    document.body.append(f.el);
+    f.focus();
+    f.input.value = '2';
+    const globalKey = vi.fn();
+    window.addEventListener('keydown', globalKey);
+
+    f.input.dispatchEvent(keyEvent('ArrowUp'));
+    expect(onStep).toHaveBeenLastCalledWith(1, '2');
+    f.input.dispatchEvent(keyEvent('ArrowDown'));
+    expect(onStep).toHaveBeenLastCalledWith(-1, '2');
+    expect(globalKey).not.toHaveBeenCalled();
+
+    // IME composition must not trigger stepping.
+    onStep.mockClear();
+    f.input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    f.input.dispatchEvent(keyEvent('ArrowUp'));
+    expect(onStep).not.toHaveBeenCalled();
+    f.input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+
+    f.input.blur();
+    expect(onBlur).toHaveBeenCalledWith('2');
+    window.removeEventListener('keydown', globalKey);
+
+    // Detached fields no longer receive blur callbacks.
+    onBlur.mockClear();
+    f.destroy();
+    f.input.blur();
+    expect(onBlur).not.toHaveBeenCalled();
+  });
+
   it('styles invalid state, selects all on focus when asked, and cleans up on destroy', () => {
     const f = createTextField({ ariaLabel: 'Name', value: 'abc', invalid: true, selectAllOnFocus: true });
     document.body.append(f.el);

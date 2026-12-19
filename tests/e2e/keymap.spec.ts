@@ -51,6 +51,65 @@ test('editor switch shortcuts apply to the hovered area', async () => {
   }
 });
 
+test('keymap.json with BOM, minified override, bad entries and unknown command shows diagnostics and applies valid overrides', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-keymap-diag-e2e-'));
+  const keymapDir = join(dataDir, 'keymap');
+  mkdirSync(keymapDir, { recursive: true });
+  const json = JSON.stringify({
+    bindings: [
+      { key: 'ctrl+alt+m', command: 'screen.maximizeArea' },
+      { key: 'notakey', command: 'app.settings' },
+      { key: 'q', command: 'app.settings', scope: 'scope:bad' },
+      { key: 'u', command: 'app.doesNotExist' },
+      { key: 'v', command: null, scope: 'editor:info' },
+    ],
+  }).replace('{"bindings"', '{\r\n"bindings"');
+  writeFileSync(join(keymapDir, 'keymap.json'), `\uFEFF${json}`, 'utf8');
+
+  const launched = await launchApp({ dataDir });
+  const { page } = launched;
+  try {
+    const gear = page.getByRole('button', { name: /設定|Settings/ }).first();
+    await gear.focus();
+    await page.keyboard.press('Control+,');
+    const dialog = page.locator('[data-settings-dialog]');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('[data-category-id="keymap"]').click();
+
+    const status = dialog.locator('[data-keymap-status]');
+    await expect(status).toHaveAttribute('data-keymap-state', 'loaded');
+    await expect(status).toContainText(/2 件の上書き|2 overrides/);
+    await expect(status).toContainText('keymap.json');
+    await expect(dialog.locator('.settings-path-value')).toContainText('keymap.json');
+    await expect(dialog.locator('.settings-path-row button')).toBeEnabled();
+
+    const issues = dialog.locator('[data-keymap-issues] .settings-keymap-issue');
+    await expect(issues).toHaveCount(3);
+    expect(
+      await issues.evaluateAll((els) =>
+        els.map((el) => (el as HTMLElement).dataset.keymapIssueReason),
+      ),
+    ).toEqual(['badKey', 'badScope', 'unknownCommand']);
+    await expect(dialog.locator('.settings-keymap-example')).toContainText('"bindings"');
+    await expect(dialog.locator('.settings-keymap-example')).toContainText('app.cycleTheme');
+
+    // The valid override is applied through the global command registry.
+    const row = dialog.locator('[data-keymap-key="ctrl+alt+m"]');
+    await expect(row.locator('.settings-keymap-command')).toHaveText('screen.maximizeArea');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    const area = page.locator('#screen .area[data-area-id]').first();
+    await area.hover();
+    await page.keyboard.press('Control+Alt+m');
+    await expect(page.locator('#screen .area.maximized')).toHaveCount(1);
+    await page.keyboard.press('Control+Alt+m');
+    await expect(page.locator('#screen .area.maximized')).toHaveCount(0);
+  } finally {
+    await closeApp(launched.app);
+    removeDataDir(dataDir);
+  }
+});
+
 test('editor-specific keys work only over hovered area; keymap.json overrides defaults before launch', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-keymap-e2e-'));
   const keymapDir = join(dataDir, 'keymap');

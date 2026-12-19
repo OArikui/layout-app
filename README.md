@@ -70,11 +70,29 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 エリア**に働く（ホバーフォーカス）。文字入力中 / IME 変換中は Ctrl / Alt / Meta 付きと F キーのみ
 （対応コマンドは `whileTyping`）。右クリック / ContextMenu もメニューを開く。
 
-ユーザー上書きは `<keymap カテゴリ>/keymap.json`:
+ユーザー上書きは `<keymap カテゴリ>/keymap.json`（既定では
+`%APPDATA%\layout-app\keymap\keymap.json`。Settings > Storage でカテゴリの保存先を確認でき、
+Settings > Keymap の「フォルダを開く」からも開けます。編集後はアプリを再起動）。
+UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 
 ```json
-{ "bindings": [ { "key": "ctrl+space", "command": null }, { "key": "x", "command": "refresh", "scope": "editor:info" } ] }
+{
+  "bindings": [
+    { "key": "ctrl+space", "command": null },
+    { "key": "x", "command": "refresh", "scope": "editor:info" },
+    { "key": "r", "command": null, "scope": "editor:info" }
+  ]
+}
 ```
+
+- `key`: 必須。`ctrl+` / `alt+` / `shift+` / `meta+` と 1 つのキー（`a`–`z`、`0`–`9`、`f1`–`f24`、
+  `space`、`enter`、`escape`、`tab` など）。
+- `command`: 必須。コマンド ID（例: `screen.maximizeArea`、`app.cycleTheme`）または `null`（未割り当て）。
+- `scope`: 省略時は `global`。`global` / `tabs` / `editor:<エディタ ID>`（例: `editor:info`）。
+- `args`: 省略可。コマンドに渡す引数オブジェクト。
+- 不正な JSON・形・キー・スコープや不明なコマンド（global / tabs）はその項目だけ無視され、
+  Settings > Keymap に警告が表示されます（既定キーは有効のまま）。`editor:<id>` のコマンドは
+  実行時にエディタが解決するため、ここではコマンド名の存在確認を行いません。
 
 <!-- keymap:start -->
 | スコープ | ショートカット | コマンド | 引数 |
@@ -97,6 +115,7 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 | global | Ctrl+Alt+T | `app.cycleTheme` |  |
 | global | Ctrl+Shift+S | `app.layoutDialog` |  |
 | global | Ctrl+, | `app.settings` |  |
+| global | Ctrl+0 | `app.resetUiSize` |  |
 | tabs | Left | `workspace.tabFocusPrev` |  |
 | tabs | Right | `workspace.tabFocusNext` |  |
 | tabs | Alt+Left | `workspace.tabMoveLeft` |  |
@@ -115,8 +134,10 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 ## 設定
 
 **Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en）、Appearance
-（テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px、等幅フォント）、
-Keymap（既定 + `keymap.json` 上書きの解決結果、ファイルの場所、フォルダを開く。編集は手動）、Storage（保存先）、
+（テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px（数値は Enter / フォーカス
+移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント）、
+Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と警告、ファイルの場所、フォーマット説明と例、フォルダを
+開く。編集は手動）、Storage（保存先）、
 設定を持つ各エディタ種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
 セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<id>`。
 ウィンドウ間同期なし（ファイル上は last-writer-wins）。詳細は [ADR-0005](docs/adr/0005-settings.md)。

@@ -24,7 +24,7 @@ const clockSections = [
   },
 ];
 
-async function open(): Promise<{ trigger: HTMLButtonElement }> {
+async function open(): Promise<{ trigger: HTMLButtonElement; settings: SettingsStore }> {
   registerBuiltinEditors();
   const host = createFakeHost();
   const keymap = new Keymap();
@@ -42,7 +42,7 @@ async function open(): Promise<{ trigger: HTMLButtonElement }> {
   trigger.focus();
 
   await showSettingsDialog(host, { settings, layoutStore, keymap });
-  return { trigger };
+  return { trigger, settings };
 }
 
 function press(target: HTMLElement, key: string): void {
@@ -102,6 +102,76 @@ describe('settings dialog (jsdom)', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(groups()).toContain('editor:clock');
     expect(document.querySelector('[data-setting-key="showSeconds"]')).not.toBeNull();
+  });
+
+  it('number field commits on Enter/blur, clamps only on commit and steps with arrows', async () => {
+    const { settings } = await open();
+    const appearance = document.querySelector<HTMLElement>('[data-category-id="appearance"]');
+    appearance?.click();
+    const row = document.querySelector<HTMLElement>('[data-setting-key="uiFontSize"]') as HTMLElement;
+    const input = row.querySelector<HTMLInputElement>('input') as HTMLInputElement;
+    const type = (value: string): void => {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    // Deleting digits mid-edit must not clamp or overwrite the draft before commit.
+    input.focus();
+    type('2');
+    expect(settings.get('uiFontSize')).toBe(12);
+    expect(input.value).toBe('2');
+    type('21');
+    expect(settings.get('uiFontSize')).toBe(12);
+    expect(input.value).toBe('21');
+    press(input, 'Enter');
+    expect(settings.get('uiFontSize')).toBe(21);
+    expect(input.value).toBe('21');
+
+    // Out-of-range values clamp on commit, not while typing.
+    type('99');
+    expect(settings.get('uiFontSize')).toBe(21);
+    press(input, 'Enter');
+    expect(settings.get('uiFontSize')).toBe(24);
+    expect(input.value).toBe('24');
+
+    // Below minimum clamps to the minimum.
+    type('3');
+    input.blur();
+    expect(settings.get('uiFontSize')).toBe(10);
+    expect(input.value).toBe('10');
+
+    // Invalid/empty drafts revert to the stored value on Enter/blur.
+    type('');
+    press(input, 'Enter');
+    expect(settings.get('uiFontSize')).toBe(10);
+    expect(input.value).toBe('10');
+    input.focus();
+    type('abc');
+    input.blur();
+    expect(settings.get('uiFontSize')).toBe(10);
+    expect(input.value).toBe('10');
+
+    // Arrow keys step by one and clamp through the schema bounds.
+    press(input, 'ArrowUp');
+    expect(settings.get('uiFontSize')).toBe(11);
+    expect(input.value).toBe('11');
+    press(input, 'ArrowDown');
+    expect(settings.get('uiFontSize')).toBe(10);
+    expect(input.value).toBe('10');
+    press(input, 'ArrowDown');
+    expect(settings.get('uiFontSize')).toBe(10);
+
+    // Draft then step commits the stepped value.
+    type('23');
+    press(input, 'ArrowUp');
+    expect(settings.get('uiFontSize')).toBe(24);
+
+    // Per-field reset restores the default at any size.
+    const reset = row.querySelector<HTMLButtonElement>('button.settings-reset');
+    expect(reset).not.toBeNull();
+    reset?.click();
+    expect(settings.get('uiFontSize')).toBe(12);
+    expect(input.value).toBe('12');
   });
 
   it('shows the clock settings category and writes through to the store', async () => {

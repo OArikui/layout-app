@@ -39,6 +39,12 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
   include: build/installer.nsh
+  # The custom Data folder page and uninstaller confirmation ship English + Japanese
+  # LangStrings. NSIS picks the string table from the OS UI language (English fallback);
+  # there is no language-selection dialog.
+  installerLanguages:
+    - en_US
+    - ja_JP
   createDesktopShortcut: true
   createStartMenuShortcut: true
   # T13 data is user data: keep it when the app is uninstalled.

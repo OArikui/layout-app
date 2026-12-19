@@ -1,5 +1,5 @@
 // エディタ(窓の種類)のレジストリ。将来はプラグインがここに登録する。
-import { dicts, t } from './i18n';
+import { dicts, onLangChange, t } from './i18n';
 import type { Key } from './i18n';
 import type { Lang } from './layout/types';
 import type { SettingSection } from './settings/schema';
@@ -89,17 +89,21 @@ export function createMissingEditor(id: string): EditorInstance {
 export function registerBuiltinEditors(): void {
   registerEditor({
     id: 'note',
-    title: { ja: 'メモ', en: 'Note' },
+    title: uiText('editor.title.note'),
     shortcut: 'shift+f1',
     keymap: [{ key: 'ctrl+alt+d', command: 'insertDate' }],
     create: (ctx) => {
       const ta = el('textarea', 'ed-note');
       ta.placeholder = t('editor.noteHint');
+      const offLang = onLangChange(() => {
+        ta.placeholder = t('editor.noteHint');
+      });
       const st = ctx.state as { text?: string } | undefined;
       ta.value = st?.text ?? '';
       return {
         el: ta,
         saveState: () => ({ text: ta.value }),
+        dispose: () => offLang(),
         commands: {
           insertDate: () => {
             const text = new Date().toLocaleDateString();
@@ -113,7 +117,7 @@ export function registerBuiltinEditors(): void {
 
   registerEditor({
     id: 'clock',
-    title: { ja: '時計', en: 'Clock' },
+    title: uiText('editor.title.clock'),
     shortcut: 'shift+f2',
     keymap: [{ key: 'space', command: 'toggle24h' }],
     settings: [
@@ -174,7 +178,7 @@ export function registerBuiltinEditors(): void {
 
   registerEditor({
     id: 'info',
-    title: { ja: '情報', en: 'Info' },
+    title: uiText('editor.title.info'),
     shortcut: 'shift+f3',
     keymap: [{ key: 'r', command: 'refresh' }],
     create: (ctx) => {
@@ -203,7 +207,7 @@ export function registerBuiltinEditors(): void {
 
   registerEditor({
     id: 'empty',
-    title: { ja: '空', en: 'Empty' },
+    title: uiText('editor.title.empty'),
     shortcut: 'shift+f4',
     create: () => {
       const box = el('div', 'ed-placeholder');

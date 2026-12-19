@@ -18,6 +18,10 @@ T11 prepared v0.2.0 but created no tag / release. Packaging details: [docs/packa
   way when distributing binaries.
 - `docs/RELEASING.md`, `docs/packaging.md`, `README.md`, `CHANGELOG.md` match version; electron-builder
   artifact names derive from `${version}` (no hard-coded old version).
+- Manual-only checks in [`docs/manual-checklist.md`](manual-checklist.md) are complete for this
+  release (IME, drag smoothness, high-DPI sharpness, tab scrolling, extra-window restore, installer
+  localization/keyboard access). Keep the unchecked items in the release PR until the owner verifies
+  them.
 
 ## 1. Prepare + merge
 
@@ -140,7 +144,8 @@ See `.github/workflows/ci.yml` `package`. Windows `windows-latest`, `contents: w
    `LICENSE.electron.txt`, `LICENSES.chromium.html` in packaged output (`node
    scripts/check-packaged-licenses.mjs` checks this in CI; third-party font notices are in
    `app.asar`; Electron provides its own runtime licenses in the Electron distribution; **owner**
-   confirms final legal packaging requirements).
+   confirms final legal packaging requirements). Run
+   [`docs/manual-checklist.md`](manual-checklist.md) while the package is installed.
 3. **Publish**: GitHub Releases → find draft `vX.Y.Z` → edit notes → **Publish release**. Publishing
    is **owner action**; agents do not publish.
 4. After publish, verify release URL + downloads; `workflow_dispatch` artifacts are not release
