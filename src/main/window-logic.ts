@@ -96,3 +96,136 @@ export function createQuitMachine<THandle>(options: QuitMachineOptions<THandle>)
     windowClosed: settle,
   };
 }
+
+/** Data stem for persisted window geometry (`window.<label>.json`). */
+export function geometryDataName(label: string): string {
+  return `window.${label}`;
+}
+
+export function windowLabelFromGeometryName(name: string): string | null {
+  if (!name.startsWith('window.')) return null;
+  const label = name.slice('window.'.length);
+  if (label === 'main' || isValidExtraWindowLabel(label)) return label;
+  return null;
+}
+
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface WindowGeometry {
+  bounds: WindowBounds;
+  maximized: boolean;
+  fullscreen: boolean;
+}
+
+export interface DisplayBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface RestoredWindowGeometry {
+  /** null lets Electron choose a position (fresh default). */
+  x: number | null;
+  y: number | null;
+  width: number;
+  height: number;
+  maximized: boolean;
+  fullscreen: boolean;
+}
+
+const MIN_WIDTH = 320;
+const MIN_HEIGHT = 200;
+const MAX_SIZE = 10_000;
+const MIN_VISIBLE_WIDTH = 80;
+const MIN_VISIBLE_HEIGHT = 40;
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parses `window.<label>.json`. Unknown shapes are ignored (defaults are used) so
+ * a hand-edited or corrupt file can never stop a window from opening.
+ */
+export function parseWindowGeometry(text: string | null): WindowGeometry | null {
+  if (text === null) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isRecord(raw) || raw.version !== 1 || !isRecord(raw.bounds)) return null;
+  const b = raw.bounds;
+  if (
+    !isFiniteNumber(b.x) ||
+    !isFiniteNumber(b.y) ||
+    !isFiniteNumber(b.width) ||
+    !isFiniteNumber(b.height)
+  ) {
+    return null;
+  }
+  return {
+    bounds: { x: b.x, y: b.y, width: b.width, height: b.height },
+    maximized: raw.maximized === true,
+    fullscreen: raw.fullscreen === true,
+  };
+}
+
+function visibleOverlap(a: WindowBounds, b: DisplayBounds): boolean {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width >= MIN_VISIBLE_WIDTH && height >= MIN_VISIBLE_HEIGHT;
+}
+
+/**
+ * A stored rectangle is only reused when at least 80x40 px of the window is still
+ * on a connected display. A monitor that was unplugged must not leave the window
+ * invisible (the old backlog item). An empty display list keeps the geometry:
+ * display enumeration can fail temporarily, and losing the position would be worse.
+ */
+export function sanitizeWindowGeometry(
+  stored: WindowGeometry | null,
+  displays: readonly DisplayBounds[],
+  fallback: { width: number; height: number },
+): RestoredWindowGeometry {
+  const fallbackGeometry: RestoredWindowGeometry = {
+    x: null,
+    y: null,
+    width: fallback.width,
+    height: fallback.height,
+    maximized: false,
+    fullscreen: false,
+  };
+  if (stored === null) return fallbackGeometry;
+
+  const { x, y, width, height } = stored.bounds;
+  if (![x, y, width, height].every(Number.isInteger)) return fallbackGeometry;
+  if (Math.abs(x) > 100_000 || Math.abs(y) > 100_000) return fallbackGeometry;
+  if (width < MIN_WIDTH || height < MIN_HEIGHT || width > MAX_SIZE || height > MAX_SIZE) {
+    return fallbackGeometry;
+  }
+
+  if (displays.length > 0 && !displays.some((display) => visibleOverlap(stored.bounds, display))) {
+    return fallbackGeometry;
+  }
+
+  return {
+    x,
+    y,
+    width,
+    height,
+    maximized: stored.maximized,
+    fullscreen: stored.fullscreen,
+  };
+}
