@@ -7,31 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- FX1 (v0.2.0 GUI verification fixes):
-  - **F-5 UI size**: Settings' UI font-size number field edits a draft, commits/clamps on
-    Enter/blur and supports ↑/↓ stepping; invalid or empty input reverts to the stored value.
-    Per-setting reset works at 10/16/24 px. Added global command `app.resetUiSize` (`Ctrl+0`,
-    shows in the README shortcut table) to restore the default size, and made the settings pane
-    and tab strip scroll so the footer/reset and all topbar tabs stay reachable at size 24.
-  - **E-3 `keymap.json`**: `Keymap` strips a UTF-8 BOM, tracks load status/override count and
-    reports per-entry problems (bad JSON/shape/key/scope, unknown global/tabs command) in
-    Settings > Keymap with the exact file path and an open-folder button; README documents the
-    path, format and a `{ "bindings": [...] }` example. Regression E2E writes `keymap.json`
-    before launch.
-  - **F-7 editor i18n**: built-in editor titles and the memo placeholder follow the UI language
-    (unsubscribe on dispose); ja/en parity unit test over built-in editors/settings.
-  - **B-4 join hint**: clicking a target area in join mode (instead of dragging to a corner) shows
-    a short localized toast telling the user to drag toward the area to join; join behavior is
-    unchanged.
-  - **A-3 installer**: English/Japanese NSIS `LangString`s for the Data folder page, Browse
-    button/picker, hint under the field and the uninstaller confirmation (data folder and
-    `location.json` are kept); Browse is keyboard-activatable via `NSD_OnClick`; the language
-    follows the OS UI language with English fallback (no language selector); silent
-    install/uninstall behavior is unchanged.
-  - Added `docs/manual-checklist.md` for the remaining human-only checks and linked it from
-    `docs/RELEASING.md`.
-
 ## [0.2.0] - Unreleased
 
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,
@@ -103,6 +78,32 @@ third-party notices. **No tag or GitHub Release has been created.**
   and one undo step per change. Added `Store.moveWorkspace/deleteWorkspace/duplicateWorkspace`
   (active tab restored on undo), persisted tab order, a reusable confirm dialog, ja/en strings,
   theme-token styling, unit and E2E tests, and DESIGN/blender-behavior docs.
+
+### Added
+- FX1 (v0.2.0 GUI verification fixes):
+  - **F-5 UI size**: Settings' UI font-size number field edits a draft, commits/clamps on
+    Enter/blur and supports ↑/↓ stepping; invalid or empty input reverts to the stored value.
+    Per-setting reset works at 10/16/24 px. Added global command `app.resetUiSize` (`Ctrl+0`,
+    shows in the README shortcut table) to restore the default size, and made the settings pane
+    and tab strip scroll so the footer/reset and all topbar tabs stay reachable at size 24.
+  - **E-3 `keymap.json`**: `Keymap` strips a UTF-8 BOM, tracks load status/override count and
+    reports per-entry problems (bad JSON/shape/key/scope, unknown global/tabs command) in
+    Settings > Keymap with the exact file path and an open-folder button; README documents the
+    path, format and a `{ "bindings": [...] }` example. Regression E2E writes `keymap.json`
+    before launch.
+  - **F-7 editor i18n**: built-in editor titles and the memo placeholder follow the UI language
+    (unsubscribe on dispose); ja/en parity unit test over built-in editors/settings.
+  - **B-4 join hint**: clicking a target area in join mode (instead of dragging to a corner) shows
+    a short localized toast telling the user to drag toward the area to join; join behavior is
+    unchanged.
+  - **A-3 installer**: English/Japanese NSIS `LangString`s for the Data folder page, Browse
+    button/picker, hint under the field and the uninstaller confirmation (data folder and
+    `location.json` are kept); Browse is keyboard-activatable via `NSD_OnClick`; the language
+    follows the OS UI language with English fallback (no language selector); silent
+    install/uninstall behavior is unchanged.
+  - Added `docs/manual-checklist.md` for the remaining human-only checks and linked it from
+    `docs/RELEASING.md`.
+
 ## [0.1.0] - 2026-12-05
 
 First public release (tag `v0.1.0`, published with unsigned Windows **portable** + **NSIS installer**
