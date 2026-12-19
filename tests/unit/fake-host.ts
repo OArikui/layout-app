@@ -57,10 +57,20 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     restart: async () => undefined,
     listWindows: async () => [],
     openWindow: async () => undefined,
-    setTrayOptions: async () => undefined,
+    applyResources: async () => undefined,
+    appMetrics: async () => ({
+      available: false,
+      at: 0,
+      processes: [],
+      totalWorkingSetMb: 0,
+      totalCpuPercent: 0,
+      windowsReleased: false,
+    }),
     setFullscreen: async () => undefined,
     isFullscreen: async () => false,
     onBeforeQuit: () => undefined,
+    onFlush: () => undefined,
+    onNotice: () => undefined,
     quit: async () => undefined,
   };
   return { ...base, ...overrides };
