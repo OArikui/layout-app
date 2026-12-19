@@ -136,6 +136,22 @@ body.chrome-hidden .area.maximized { border-radius: 0; border: none; }
 .settings-keymap-example { margin: 0; padding: var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-bg); font-family: var(--font-mono); font-size: 11px; overflow: auto; }
 .settings-badge { padding: 0 var(--sp-2); font-size: 10px; color: var(--c-text-dim); white-space: nowrap; border: 1px solid var(--c-border); border-radius: var(--radius); }
 .settings-badge--user { color: var(--c-highlight); border-color: var(--c-highlight); }
+.settings-badge--restart { color: var(--c-warning); border-color: var(--c-warning); }
+.settings-restart { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.settings-restart-button { font-size: 11px; padding: 0 var(--sp-3); }
+.resources-monitor { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); }
+.resources-monitor-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.resources-monitor-head .settings-section-title { flex: 1; border: none; padding: 0; }
+.resources-monitor-head .settings-note { flex-basis: 100%; }
+.resources-released { display: none; color: var(--c-warning); border-color: var(--c-warning); }
+.resources-released.is-visible { display: inline-block; }
+.resources-table { display: flex; flex-direction: column; border: 1px solid var(--c-border); border-radius: var(--radius); }
+.resources-row { display: grid; grid-template-columns: minmax(100px, 1fr) 90px 70px; gap: var(--sp-3); align-items: center; padding: 2px var(--sp-3); border-bottom: 1px solid var(--c-border); }
+.resources-row:last-child { border-bottom: none; }
+.resources-row--head { color: var(--c-text-dim); font-size: 11px; }
+.resources-row--total { font-weight: 600; border-top: 1px solid var(--c-border); }
+.resources-value { font-family: var(--font-mono); text-align: right; }
+.resources-count { color: var(--c-text-dim); }
 .settings-footer { display: flex; justify-content: flex-end; padding: var(--sp-4) var(--sp-5); border-top: 1px solid var(--c-border); }
 .settings-storage { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
 .dlg-section-title { font-weight: 600; color: var(--c-text-dim); border-bottom: 1px solid var(--c-border); padding-bottom: var(--sp-2); }

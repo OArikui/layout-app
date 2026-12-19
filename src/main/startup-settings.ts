@@ -1,6 +1,6 @@
 /**
  * Settings that the main process must know before (or without) a renderer:
- * `closeToTray` and, from T16, GPU/low-memory switches. `settings.json` normally
+ * `closeToTray` and the GPU switch. `settings.json` normally
  * belongs to the renderer, so this module resolves the same storage path
  * synchronously and only reads; the renderer stays the single writer.
  */

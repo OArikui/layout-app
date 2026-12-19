@@ -12,6 +12,10 @@ import { Keymap } from './keymap';
 import { Store } from './layout/store';
 import { Screen } from './screen';
 import { mountTopbar } from './topbar';
+import {
+  readResourceValues,
+  runtimePolicyFromValues,
+} from '../shared/resources';
 import { applyAppearance, DEFAULT_UI_FONT_SIZE } from './settings/apply';
 import { buildAppSections, storedAppSections } from './settings/app-sections';
 import { collectEditorSections } from './settings/editor-settings';
@@ -43,14 +47,6 @@ async function boot(): Promise<void> {
   );
   applyAppearance(settings.appValues(), appSections);
 
-  // The main process needs the tray setting before any renderer message arrives.
-  const applyTrayOptions = (): void => {
-    void host
-      .setTrayOptions({ closeToTray: settings.get('closeToTray') === true })
-      .catch((err: unknown) => console.warn('tray options failed', err));
-  };
-  applyTrayOptions();
-
   let currentTheme = typeof settings.get('theme') === 'string' ? String(settings.get('theme')) : 'dark';
   const applyTheme = async (name: string): Promise<void> => {
     currentTheme = name;
@@ -62,6 +58,14 @@ async function boot(): Promise<void> {
   document.title = label === 'main' ? 'Layout App' : `Layout App - ${label}`;
 
   const screen = new Screen(screenEl, store, statusEl, host, keymap, settings);
+  const applyResourcePolicy = (): void => {
+    const values = readResourceValues((key) => settings.get(key));
+    screen.setBackgroundEditors(values.backgroundEditors);
+    void host
+      .applyResources(runtimePolicyFromValues(values, settings.get('closeToTray') === true))
+      .catch((err: unknown) => console.warn('resource policy failed', err));
+  };
+  applyResourcePolicy();
   const openSettings = (): void => {
     void showSettingsDialog(host, { settings, layoutStore: store, keymap });
   };
@@ -70,8 +74,8 @@ async function boot(): Promise<void> {
 
   settings.subscribe((change) => {
     if (change.scope !== 'app') return;
-    if (change.key === 'closeToTray') {
-      applyTrayOptions();
+    if (change.key === 'closeToTray' || change.key.startsWith('resources.')) {
+      applyResourcePolicy();
       return;
     }
     if (change.key === 'theme') {
@@ -122,6 +126,10 @@ async function boot(): Promise<void> {
       await store.saveNow();
       await settings.saveNow();
     });
+    host.onFlush(async () => {
+      await store.saveNow();
+      await settings.saveNow();
+    });
     try {
       for (const w of await host.listWindows()) {
         if (w !== 'main') await host.openWindow(w, `Layout App - ${w}`);
@@ -131,7 +139,11 @@ async function boot(): Promise<void> {
     }
   } else {
     host.onBeforeQuit(() => store.saveNow());
+    host.onFlush(() => store.saveNow());
   }
+  host.onNotice((message) => {
+    statusEl.textContent = message;
+  });
   window.addEventListener('beforeunload', () => void store.saveNow());
 
   // Never lose layout changes when the app is hidden without a before-quit event (T05).

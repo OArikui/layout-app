@@ -6,6 +6,7 @@
  * docs/DESIGN.md 3.2.
  */
 
+import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
   StorageApplyOptions,
   StorageChangeRequest,
@@ -13,7 +14,6 @@ import type {
   StorageInfo,
   StoragePreview,
 } from './storage';
-import type { TrayOptions } from './tray';
 
 export type HostKind = 'electron' | 'browser';
 
@@ -52,11 +52,21 @@ export interface HostAPI {
   /** Opens (or focuses) an extra window. */
   openWindow(label: string, title: string): Promise<void>;
 
-  /** Tray behavior (T15). The main process validates the object again. */
-  setTrayOptions(options: TrayOptions): Promise<void>;
+  /** Tray + resource-saving policy (T16). Applied live where possible. */
+  applyResources(policy: ResourcesRuntimePolicy): Promise<void>;
+  /** Sanitized app.getAppMetrics() snapshot for the resource monitor. */
+  appMetrics(): Promise<AppMetrics>;
 
   setFullscreen(on: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
+
+  /**
+   * Runs when the main process needs the layouts on disk before destroying the
+   * windows (releaseWhenHidden). Handlers must save, not close anything.
+   */
+  onFlush(handler: () => Promise<void> | void): void;
+  /** Status-bar notices from the main process (e.g. a fallback layout). */
+  onNotice(handler: (message: string) => void): void;
 
   /**
    * Registers a handler that should run when the app is about to quit.

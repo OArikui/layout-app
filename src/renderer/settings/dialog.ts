@@ -2,6 +2,11 @@
 // The Storage pane is the T13 behavior moved into this shell. All widgets are the project's
 // own T07b widgets; nothing here uses native selects or OS dialogs.
 import type { HostAPI } from '../../shared/host';
+import {
+  isResourceKey,
+  readResourceValues,
+  resourceSettingUpdates,
+} from '../../shared/resources';
 import { getEditor, listEditors } from '../editors';
 import { dicts, getLang, setLang, t } from '../i18n';
 import type { Key } from '../i18n';
@@ -19,6 +24,7 @@ import type { TextFieldWidget } from '../ui/text-field';
 import { createToggle } from '../ui/toggle';
 import { buildAppSections, LANGUAGE_KEY } from './app-sections';
 import { isValidFontFamily } from './apply';
+import { createResourceMonitor } from './resources-monitor';
 import { coerce, isModified, matches } from './schema';
 import type { SettingField, SettingSection } from './schema';
 import { createStorageSection, joinDisplayPath } from './storage-section';
@@ -31,7 +37,7 @@ export interface SettingsDialogDeps {
   keymap: Keymap;
 }
 
-type CategoryKind = 'fields' | 'keymap' | 'storage';
+type CategoryKind = 'fields' | 'resources' | 'keymap' | 'storage';
 
 interface DialogCategory {
   id: string;
@@ -99,7 +105,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
   const categories: DialogCategory[] = appSections.map((section) => ({
     id: section.id,
     title: section.title,
-    kind: 'fields',
+    kind: section.id === 'resources' ? 'resources' : 'fields',
     sections: [section],
   }));
   categories.push({ id: 'keymap', title: labelFor('settings.keymap'), kind: 'keymap', sections: [] });
@@ -124,6 +130,9 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
   let storageSection: StorageSection | null = null;
   const paneWidgets: Array<{ destroy: () => void }> = [];
   const navItems: NavItem[] = [];
+  // Rows of the Resources pane have to reflect preset expansion (one change writes
+  // several settings, so every visible row is refreshed).
+  const resourceRefreshers = new Map<string, () => void>();
 
   const titleId = `settings-title-${(titleCounter += 1)}`;
   const box = h('div', 'dlg dlg-settings');
@@ -201,6 +210,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     storageSection = null;
     for (const widget of paneWidgets) widget.destroy();
     paneWidgets.length = 0;
+    resourceRefreshers.clear();
     pane.textContent = '';
   }
 
@@ -224,8 +234,20 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
       refreshText();
       return;
     }
-    if (category.editorId) deps.settings.setEditor(category.editorId, field.key, value);
-    else deps.settings.set(field.key, value);
+    if (category.editorId) {
+      deps.settings.setEditor(category.editorId, field.key, value);
+      return;
+    }
+    if (isResourceKey(field.key)) {
+      // A preset expands to every resource value; editing one switches to custom.
+      const current = readResourceValues((key) => deps.settings.get(key));
+      const updates = resourceSettingUpdates(current, field.key, value);
+      if (updates === null) return;
+      for (const [key, next] of Object.entries(updates)) deps.settings.set(key, next);
+      for (const refresh of resourceRefreshers.values()) refresh();
+      return;
+    }
+    deps.settings.set(field.key, value);
   }
 
   function refreshText(): void {
@@ -279,6 +301,21 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     const text = h('div', 'settings-text');
     text.append(h('div', 'settings-label', field.label[lang]));
     if (field.description) text.append(h('div', 'settings-desc', field.description[lang]));
+    if (field.restartRequired) {
+      // Read at startup only, so the dialog cannot apply it live.
+      const restartRow = h('div', 'settings-restart');
+      restartRow.append(
+        h('span', 'settings-badge settings-badge--restart', t('settings.resources.restartRequired')),
+      );
+      const restart = createButton({
+        label: t('settings.resources.restartNow'),
+        className: 'settings-restart-button',
+        onClick: () => void host.restart(),
+      });
+      paneWidgets.push(restart);
+      restartRow.append(restart.el);
+      text.append(restartRow);
+    }
 
     const control = h('div', 'settings-control');
     let refresh = (): void => undefined;
@@ -454,6 +491,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
       refresh();
       row.classList.toggle('is-modified', isModified(field, currentValue(category, field)));
     };
+    if (isResourceKey(field.key)) resourceRefreshers.set(field.key, refreshRow);
     return {
       row,
       modified: () => isModified(field, currentValue(category, field)),
@@ -674,6 +712,13 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     const category = categoryById(selectedId);
     if (!category) return;
     if (category.kind === 'fields') {
+      renderFields(category);
+      return;
+    }
+    if (category.kind === 'resources') {
+      const monitor = createResourceMonitor(host);
+      paneWidgets.push(monitor);
+      pane.append(monitor.el);
       renderFields(category);
       return;
     }
