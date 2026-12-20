@@ -10,7 +10,7 @@
 |---|---|
 | 初期用途 | タスク管理と AI への委任。将来的にオールマイティなソフトにする(自由度は高く保つ) |
 | 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のモジュール(窓)を割り当てられる |
-| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1 は登録メタデータ・グループ表示・保存カテゴリまで。実行/インストールは M2/M3、ランタイム未実装） |
+| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1 は登録メタデータ・マニフェスト検証・グループ表示・保存カテゴリまで。実行/インストールは M2/M3、ランタイム未実装。詳細は [ADR-0010](adr/0010-modulepacks.md)） |
 | 言語 | 日本語 / English。フォント等のカスタマイズ（T12）。将来 Markdown / LaTeX |
 | プラグイン | 当面は自分用。信頼しないプラグインは別サンドボックスが必要 |
 | OS | **Windows 10 / 11（x64）が主・唯一の配布対象。Linux は現在サポートしない**（T14 が着地しない限り）。コードは壊さない方針。 |
@@ -197,7 +197,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
-[docs/open-questions.md](open-questions.md)）。
+[docs/open-questions.md](open-questions.md)）。決定の全文は [ADR-0010](adr/0010-modulepacks.md)。
 
 **現在実装済み（M1）**: モジュールパック基盤。
 
@@ -215,8 +215,17 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   `auto` は登録パックが 2 以上なら `by-pack`、1 つなら `flat`。`Dropdown` は非選択のグループ見出し
   （`role="group"` + `aria-labelledby`）を持て、矢印・Home/End・タイプアヘッドは見出しと無効項目を飛ばす。
   フラット表示の既存 DOM / ID は不変。エリアヘッダーのモジュール選択が使用する。
-- 保存先カテゴリ `modulepacks` を追加（`<base>/modulepacks`、Storage 画面に表示、`modulepack.` 名はこのカテゴリへ）。
+- マニフェスト: `modulepack.json` の JSON Schema `docs/schema/modulepack.schema.json` と純粋検証器
+  `src/shared/modulepack.ts`（`validateModulePack` / `parseModulePack`、DOM/Node 非依存）。ID 規則
+  （`author.name`・`builtin` 予約）、ja/en 名・タイトル、semver、`apiVersion: 1`、モジュール一覧
+  （一意 ID・安全な相対 `.js` エントリ・ショートカット/キーマップ・T12 設定）、宣言のみの `permissions`、
+  任意の `integrity`（sha256）を検証し、未知フィールドを全階層で拒否する。エラーは `path` / `code` /
+  メッセージを持つ。
+- 配布・保存: 開発時はフォルダ、配布物は単一 zip の `.lmpack`（M1 は仕様のみ）。展開時の zip-slip 防止・
+  リンク禁止・サイズ/件数上限・検証後の原子的配置は M2/M3。保存先カテゴリ `modulepacks` を追加
+  （`<base>/modulepacks`、Storage 画面に表示、`modulepack.` 名はこのカテゴリへ）。
 - **M1 の対象外**: パック走査、`import()`、インストール/アンインストール UI、コード実行、権限の許可・強制。
+  `permissions` は宣言の検証のみ。
 
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
@@ -227,7 +236,8 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 専用プロトコル、アーカイブ展開・インストール、モジュール用サンドボックス、権限の許可・強制、
 モジュール別の設定名前空間の実行時連携。**この節は v0.2.0 の現行 API ではなく、将来の方針。**
 
-将来のマニフェストは `modulepack.json`（将来の仕様）を基準にする:
+将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
+基準にする:
 
 - `id` / `name` / `version` / `apiVersion` / `minAppVersion` / `modules[]` / `permissions?` / `integrity?`
 - `modules[]`: `id`・`title`(ja/en)・`entry`・`shortcut`・`keymap`・`settings?: SettingSection[]`

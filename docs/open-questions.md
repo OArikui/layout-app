@@ -330,6 +330,14 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   layouts/settings/keymap scopes aliases permanently (old `editor:` scopes remain valid or
   are migrated with a warning; old `editors.<id>` keys are read and migrated). Public docs and
   UI already use module / モジュール.
+- 2026-12-20 (opencode, M1): execution isolation and permission enforcement for third-party
+  module packs are still unresolved (M3). See ADR-0003/ADR-0010 and
+  `docs/design-module-runtime.md`. M1 validates declared `permissions` only (`tray`,
+  `notifications`, `server:loopback`, `server:public`, `network`, `schedule`, `fs:data`) and
+  does not grant or enforce them. Open owner decisions: trusted-only vs sandboxed packs,
+  whether services stay `utilityProcess` per ADR-0003, and whether permissions are prompted at
+  enable/install time or granted per capability; `modulepack.json` additions must bump
+  `apiVersion`.
 - 2026-12-20 (opencode, M1): `modulepack.` data-name prefix maps to the new `modulepacks`
   storage category (in addition to `STORAGE_CATEGORIES` including it); the exact per-pack
   data file layout is left to M2. Storage dialog shows `modulepacks` now so its location can

@@ -1,0 +1,288 @@
+# ADR-0010: Module packs: pack registry, manifest, distribution and naming
+
+- Status: accepted (2026-12-20, M1)
+- Context: the UI called a window feature an “editor / エディタ”. Extending the
+  app means adding new window features, and they need a distributable unit that
+  can group several features and carry metadata, settings and later services.
+  M1 establishes the public vocabulary, the in-memory pack registry, the grouped
+  module picker and a validated manifest format. **M1 does not load, install or
+  execute third-party code.**
+
+## Decision
+
+### Vocabulary and naming
+
+- A **module** (`モジュール`) is one window feature that can be placed in an area
+  (Note, Clock, Info, Empty are built-in modules).
+- A **module pack** (`モジュールパック`) is an installable bundle that groups one or
+  more modules. The built-in modules belong to the reserved built-in pack
+  `builtin` (`組み込み` / `Built-in`).
+- All user-visible ja/en text uses module / モジュール. Existing internal names
+  stay in M1 to keep the change reviewable and save formats compatible:
+  `EditorDef` / `editors.ts` / `EditorContext`, `.editor-select`,
+  `editor:<id>` keymap scopes, the `editors.<id>` settings namespace and
+  `AreaNode.editor`. A follow-up rename list is tracked in
+  `docs/open-questions.md`; persisted aliases must be handled when those names
+  change.
+
+### Registry and qualified ids (implemented in M1)
+
+`src/renderer/editors.ts` keeps the module registry keyed by
+`<packId>/<moduleId>` and adds pack metadata:
+
+```ts
+interface ModulePackDef {
+  id: string;
+  name: Record<'ja' | 'en', string>;
+  version?: string;
+  builtin?: boolean;
+}
+```
+
+- `registerBuiltinEditors()` registers the built-in pack and its modules
+  (`note`, `clock`, `info`, `empty`). Repeated calls are idempotent and must not
+  drop test packs or modules registered through the test-only hook.
+- `EditorDef.packId` is optional and defaults to `builtin`; `EditorDef.id` stays
+  the local module id inside the pack.
+- `listPacks()` returns the built-in pack first. `listEditorsByPack()` returns
+  `{ pack, editors }` groups in that order (built-in modules first; a module whose
+  pack was never registered still appears with a synthesized pack using its id
+  as name). `registerPack`, `getPack` and `listEditorsByPack` are exported.
+- Test-only hooks `registerModulePackForTests(pack, modules)` and
+  `clearModulePacksForTests()` add/remove non-built-in registrations. They are
+  not a plugin loader: no file or network access happens.
+- Pure id helpers live in `src/renderer/module-id.ts`:
+  - canonical internal id: `<packId>/<moduleId>`; legacy plain `note` means
+    `builtin/note`;
+  - **stored id** (layouts, dropdown values, keymap scope args, per-module
+    settings keys): built-ins stay plain (`note`, `clock`) for backward
+    compatibility; non-built-in modules keep `<packId>/<moduleId>`;
+  - reading a layout normalizes `builtin/<id>` back to the plain id; saving
+    writes plain ids for built-ins and qualified ids for other packs.
+- Per-module settings remain under `editors.<stored id>` (built-in `clock`
+  keeps `editors.clock`; an external module is
+  `editors.acme.tools/scratchpad`). Settings categories keep
+  `editor:<stored id>` so `editor:clock` and its E2E selectors are unchanged.
+- Keymap shortcuts bind the stored id. Editor scopes remain
+  `editor:<stored id>` (`editor:clock` for built-ins,
+  `editor:acme.tools/scratchpad` for other packs). Existing keymap behavior and
+  `Shift+F1…F4` are unchanged.
+
+### Grouped module picker (implemented in M1)
+
+- Setting `ui.moduleGrouping` (`auto | flat | by-pack`, default `auto`) lives in
+  Settings > Appearance. Effective behavior resolves `auto` to `by-pack` when
+  more than one pack is registered and `flat` otherwise; `flat` and `by-pack`
+  are explicit.
+- `Dropdown` accepts optional groups. Grouped popups render non-selectable
+  headers as `role="group"` containers named via `aria-labelledby`, using
+  `div.ui-dropdown-group-label` for the heading (not an option). Options keep
+  their flat `-opt-<i>` ids and `role="option"` markup.
+- Arrow keys, Home/End and type-ahead only visit selectable options and skip
+  group headers and disabled options. Long lists scroll inside the overlay
+  (`overscroll-behavior: contain`), and group styling uses theme tokens only.
+  Flat mode output is unchanged for existing dropdowns.
+- The area header module picker (`.editor-select`) uses the grouped form. Any
+  future “switch module” menu should reuse the same model; the area menu has no
+  module-switch entries today.
+
+### Pack ids and manifest
+
+Pack ids are globally unique, lowercase ASCII `author.name` with at least one
+dot: `^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$`, at most 64
+characters. `builtin` is reserved and rejected in manifests. Module ids match
+`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and are at most 48 characters. Setting keys
+match `[A-Za-z][A-Za-z0-9._-]*`. Versions are semantic versions
+(`major.minor.patch` with optional prerelease/build).
+
+The manifest file is `modulepack.json`. Its JSON Schema is
+`docs/schema/modulepack.schema.json`; the pure validator
+(`validateModulePack` / `parseModulePack` in `src/shared/modulepack.ts`, no DOM
+or Node imports) returns `{ ok, manifest, errors }` where errors carry a dotted
+`path`, a stable `code` and a message. M2 can reuse it in main before loading.
+
+| Field | Required | Rules |
+|---|---|---|
+| `id` | yes | Pack id rules above; never `builtin`. |
+| `name` | yes | `{ ja, en }`, both non-empty, at most 80 chars each. |
+| `version` | yes | Semver of this pack release. |
+| `apiVersion` | yes | Manifest API contract; currently exactly `1`. |
+| `minAppVersion` | no | Semver minimum app version. |
+| `description` | no | Non-empty string or `{ ja, en }`, at most 500 chars. |
+| `author` / `license` | no | Non-empty strings, at most 120 / 80 chars. |
+| `homepage` | no | `http:` or `https:` URL, at most 300 chars. |
+| `modules` | yes | Non-empty array, at most 64 modules, unique module ids. |
+| `modules[].id` | yes | Module id rules above. |
+| `modules[].title` | yes | `{ ja, en }`, both non-empty, at most 80 chars each. |
+| `modules[].entry` | yes | Safe pack-relative `.js` path (see archive rules). |
+| `modules[].shortcut` | no | Key combo using the app keymap syntax (`shift+f5`, `ctrl+alt+t`, …); duplicate shortcuts within a pack are rejected. |
+| `modules[].keymap` | no | Array of `{ key, command }`; `key` is a key combo, `command` is a local command id (`[A-Za-z][A-Za-z0-9._-]*`). |
+| `modules[].settings` | no | T12 `SettingSection[]`: unique section ids, non-empty `fields`, unique field keys, types `boolean \| enum \| string \| number \| font`, ja/en labels and descriptions, defaults consistent with the type/range/enum options. |
+| `permissions` | no | Declared-only array of the provisional vocabulary `tray`, `notifications`, `server:loopback`, `server:public`, `network`, `schedule`, `fs:data`; duplicates rejected. Nothing is granted or enforced in M1. |
+| `integrity` | no | `{ algorithm: 'sha256', files: Record<safe path, 64 lowercase hex> }` with at least one file. |
+
+- **Unknown fields are rejected at every level** (root, module, binding, setting
+  section/field/option, integrity) so a manifest never carries behavior an older
+  app would silently ignore. Additive future fields bump `apiVersion`.
+- `entry` only declares where the module's renderer code will live; M1 never
+  loads it. Missing localized text is reported per language, and all issues are
+  collected instead of stopping at the first error.
+
+### Distribution folder and `.lmpack` archive
+
+- During development a pack is a folder containing `modulepack.json`, the
+  declared entry files and assets:
+
+  ```
+  acme-tools/
+    modulepack.json
+    modules/
+      scratchpad.js
+      calendar.js
+  ```
+
+- A distributed pack is one zip archive with the `.lmpack` extension containing
+  the same layout rooted at `modulepack.json`. M1 defines the format and rules
+  but implements no archive reader or installer.
+- Archive extraction (M2/M3) must enforce:
+  - **Zip-slip and path safety:** reject absolute paths, drive letters, colons
+    (including NTFS streams), backslashes, empty segments, `.` / `..`
+    segments, trailing dots/spaces and NUL/control characters. Names are UTF-8.
+    The safe-path check already exists in `src/shared/modulepack.ts`.
+  - **No links or special entries:** reject symlinks, junctions, hard links,
+    devices and directories outside the pack; only regular files and folders.
+  - **Limits:** cap archive/entry count, per-file and total uncompressed size,
+    compression ratio and manifest size before extraction. Reject duplicate or
+    case-insensitively colliding names (Windows) and any file not referenced by
+    the pack unless explicitly allowed by a future manifest field.
+  - **Verification:** validate `modulepack.json` and optional `integrity` hashes
+    before any pack code can run. Extract into a fresh temporary directory under
+    the `modulepacks` category and move it into place atomically only after
+    validation. Never overwrite an installed pack without explicit user
+    confirmation.
+
+### Storage category, enable/disable and uninstall
+
+- `modulepacks` is a storage category (`STORAGE_CATEGORIES` in
+  `src/shared/storage.ts`), defaulting to `<base>/modulepacks`. The storage
+  settings section lists it, and data names starting with `modulepack.` map to
+  this category for future per-pack records. No module pack writer exists in M1.
+- Planned install layout: `<base>/modulepacks/<packId>/` holds the validated
+  unpacked folder. The built-in pack is not a folder and cannot be disabled or
+  uninstalled.
+- Module settings for installed modules use `editors.<packId>/<moduleId>`;
+  built-in modules keep their plain keys. Settings live in `settings.json`, not
+  inside the pack folder, so upgrading or disabling a pack does not erase user
+  values.
+- **Enable/disable (M2):** a disabled pack keeps its files, modules and settings
+  but its modules are hidden from pickers and its shortcuts/keymap scopes are
+  inactive. Areas whose layout references a disabled module show the existing
+  missing-module placeholder, and the layout keeps the qualified id so enabling
+  the pack restores the module. The planned state is
+  `app['modulepacks.disabled']` (array of pack ids) in `settings.json`; the exact
+  UI is selected with the M2 loader.
+- **Uninstall (M2):** after confirmation, remove the pack folder and that pack's
+  `editors.<packId>/...` entries. Layouts keep their qualified ids and show the
+  missing-module placeholder; reinstalling the same pack/module ids restores
+  them. Removing a pack requires restarting or reloading the renderer before its
+  modules disappear; M1/M2 never hot-unload code from a running page.
+
+### Versioning and compatibility
+
+- `apiVersion` is the compatibility gate for the manifest contract; this app
+  implements `1`. A pack with another `apiVersion` is rejected by validation
+  with `unsupported-api` before install/load and the user sees an explanatory
+  error.
+- `version` identifies the pack release; `minAppVersion` lets an installer refuse
+  a pack that needs a newer app. Both use semantic versions. M1 keeps one
+  manifest `apiVersion` per pack (no version-range negotiation); future
+  multi-version support would extend the manifest without breaking v1.
+- Installing a newer pack replaces the old folder only after validation and
+  explicit confirmation. There is no network update or repository in M1.
+
+### Out of scope for M1 / open for M3
+
+- No scanning of `plugins/` or `modulepacks/`, no renderer `import()`, no
+  installer/extractor, no IPC additions, no module execution and no permission
+  prompts or enforcement. The `permissions` vocabulary is a declaration schema
+  only.
+- Execution isolation (whether untrusted packs run in a sandbox, worker or
+  isolated process; see ADR-0003 and `docs/design-module-runtime.md`) and the
+  permission grant UX/enforcement model remain open for M3 and are tracked in
+  `docs/open-questions.md`.
+
+## Example manifest (two modules)
+
+```json
+{
+  "id": "acme.tools",
+  "name": { "ja": "Acme ツール", "en": "Acme Tools" },
+  "version": "1.2.0",
+  "apiVersion": 1,
+  "minAppVersion": "0.2.0",
+  "description": { "ja": "メモと予定表のモジュール", "en": "Notes and calendar modules" },
+  "author": "Acme",
+  "license": "MIT",
+  "homepage": "https://example.com/acme",
+  "modules": [
+    {
+      "id": "scratchpad",
+      "title": { "ja": "スクラッチパッド", "en": "Scratchpad" },
+      "entry": "modules/scratchpad.js",
+      "shortcut": "shift+f5",
+      "keymap": [{ "key": "r", "command": "refresh" }],
+      "settings": [
+        {
+          "id": "scratchpad",
+          "title": { "ja": "スクラッチパッド", "en": "Scratchpad" },
+          "fields": [
+            {
+              "key": "wrap",
+              "type": "boolean",
+              "label": { "ja": "折り返し", "en": "Wrap lines" },
+              "default": false
+            },
+            {
+              "key": "mode",
+              "type": "enum",
+              "label": { "ja": "モード", "en": "Mode" },
+              "default": "plain",
+              "options": [
+                { "value": "plain", "label": { "ja": "標準", "en": "Plain" } },
+                { "value": "rich", "label": { "ja": "リッチ", "en": "Rich" } }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "calendar",
+      "title": { "ja": "カレンダー", "en": "Calendar" },
+      "entry": "modules/calendar.js",
+      "shortcut": "shift+f6"
+    }
+  ],
+  "permissions": ["notifications"],
+  "integrity": {
+    "algorithm": "sha256",
+    "files": {
+      "modulepack.json": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "modules/scratchpad.js": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "modules/calendar.js": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  }
+}
+```
+
+## Consequences
+
+- Existing layouts, presets, keymap scopes, settings files and `editor:clock`
+  E2E selectors keep working; built-in ids stay plain on disk and in values.
+- Multiple packs can coexist and are grouped in the area picker once registered;
+  the picker stays flat by default when only the built-in pack exists.
+- The storage dialog gains the `modulepacks` category before any module pack is
+  installed; `location.json` overrides and data-dir priority are unchanged.
+- Internal TypeScript identifiers still say “editor”; renaming them is tracked
+  separately so this task stays within scope and does not break persisted format
+  or test selectors.
