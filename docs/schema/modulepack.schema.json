@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://layout-app.local/schema/modulepack.schema.json",
+  "title": "Layout App module pack manifest (modulepack.json)",
+  "description": "Manifest for an installable module pack (see docs/adr/0010-modulepacks.md). M1 validates metadata only; no pack code is loaded or executed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "apiVersion", "modules"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)+$",
+      "not": { "enum": ["builtin"] },
+      "description": "Lowercase author.name. The built-in pack id is reserved."
+    },
+    "name": { "$ref": "#/$defs/localizedText" },
+    "version": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+      "description": "Semantic version of the pack."
+    },
+    "apiVersion": {
+      "const": 1,
+      "description": "Manifest API version supported by this app (ADR-0010)."
+    },
+    "minAppVersion": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "description": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "maxLength": 500 },
+        { "$ref": "#/$defs/localizedText" }
+      ]
+    },
+    "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "license": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "homepage": {
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^https?://"
+    },
+    "modules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/module" }
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/permission" },
+      "description": "Declarations only. M1 never grants or enforces permissions (M3)."
+    },
+    "integrity": { "$ref": "#/$defs/integrity" }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ja", "en"],
+      "properties": {
+        "ja": { "type": "string", "minLength": 1 },
+        "en": { "type": "string", "minLength": 1 }
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "entry"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+        },
+        "title": { "$ref": "#/$defs/localizedText" },
+        "entry": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^(?!/)(?!.*\\\\)(?!.*:)(?!.*(^|/)\\.\\.?/)(?!.*//)(?!.*\\.$)(?!.* )(?!.*\\.$).+\\.js$",
+          "description": "Safe pack-relative .js entry path; no .., backslashes, drive letters or absolute paths."
+        },
+        "shortcut": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^(?:(?:ctrl|alt|shift|meta|control|cmd|command|option)\\+)*(?:[a-z0-9]|f(?:[1-9]|1[0-9]|2[0-4])|space|escape|enter|tab|backspace|delete|pageup|pagedown|home|end|left|right|up|down|contextmenu)$",
+          "description": "Optional global shortcut that focuses an area running this module."
+        },
+        "keymap": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/keyBinding" }
+        },
+        "settings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/settingSection" }
+        }
+      }
+    },
+    "keyBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "command"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "command": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+        }
+      }
+    },
+    "settingSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "fields"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+        },
+        "title": { "$ref": "#/$defs/localizedText" },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/settingField" }
+        }
+      }
+    },
+    "settingField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "type", "label", "default"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+        },
+        "type": { "enum": ["boolean", "enum", "string", "number", "font"] },
+        "label": { "$ref": "#/$defs/localizedText" },
+        "description": { "$ref": "#/$defs/localizedText" },
+        "default": {},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "label"],
+            "properties": {
+              "value": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "label": { "$ref": "#/$defs/localizedText" }
+            }
+          }
+        },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number", "exclusiveMinimum": 0 },
+        "restartRequired": { "type": "boolean" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "boolean" } } },
+          "then": { "properties": { "default": { "type": "boolean" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "number" } } },
+          "then": { "properties": { "default": { "type": "number" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "enum" } } },
+          "then": {
+            "required": ["options"],
+            "properties": {
+              "default": { "type": "string" },
+              "options": { "minItems": 1 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["string", "font"] } } },
+          "then": { "properties": { "default": { "type": "string" } } }
+        }
+      ]
+    },
+    "permission": {
+      "enum": [
+        "tray",
+        "notifications",
+        "server:loopback",
+        "server:public",
+        "network",
+        "schedule",
+        "fs:data"
+      ]
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "files"],
+      "properties": {
+        "algorithm": { "const": "sha256" },
+        "files": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  }
+}
