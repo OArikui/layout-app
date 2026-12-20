@@ -4,6 +4,7 @@ import './ui/ui.css';
 import { registerCommand } from './commands';
 import { loadTheme, listThemeNames } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
+import { registerE2EModulePacks } from './e2e-modulepacks';
 import { createHost } from './host';
 import { showLayoutDialog } from './dialog';
 import { showSettingsDialog } from './settings';
@@ -19,11 +20,16 @@ import {
 import { applyAppearance, DEFAULT_UI_FONT_SIZE } from './settings/apply';
 import { buildAppSections, storedAppSections } from './settings/app-sections';
 import { collectEditorSections } from './settings/editor-settings';
+import { MODULE_GROUPING_KEY } from './settings/module-grouping';
 import { SettingsStore } from './settings/store';
 
 async function boot(): Promise<void> {
   const host = createHost();
   registerBuiltinEditors();
+  // Test-only fixture packs: no pack code is loaded from disk or the network.
+  if (new URLSearchParams(window.location.search).get('e2eModulePacks') === '1') {
+    registerE2EModulePacks();
+  }
 
   const keymap = new Keymap();
   await keymap.load(host);
@@ -84,6 +90,7 @@ async function boot(): Promise<void> {
     }
     applyAppearance(settings.appValues(), appSections);
     if (change.key === 'uiFontSize') screen.layout();
+    if (change.key === MODULE_GROUPING_KEY) screen.refreshLabels();
   });
 
   // App-wide commands (invoked through the keymap or menus).

@@ -1,10 +1,21 @@
-// エディタ(窓の種類)のレジストリ。将来はプラグインがここに登録する。
-import { dicts, onLangChange, t } from './i18n';
+// モジュール(窓の種類)のレジストリ。モジュールパックがここに登録する。
+import { dicts, getLang, onLangChange, t } from './i18n';
 import type { Key } from './i18n';
 import type { Lang } from './layout/types';
+import { BUILTIN_PACK_ID, editorPackId as sharedEditorPackId, editorRef as sharedEditorRef, qualifiedEditorId, storedEditorId } from './module-id';
 import type { SettingSection } from './settings/schema';
 import type { Palette } from './theme/palette';
 import type { TimerScheduler } from './timers';
+
+/** Registered pack metadata. The built-in pack is always registered first. */
+export interface ModulePackDef {
+  id: string;
+  name: Record<Lang, string>;
+  version?: string;
+  builtin?: boolean;
+}
+
+export { BUILTIN_PACK_ID, qualifiedEditorId, storedEditorId };
 
 /** Per editor TYPE settings (all areas with the same editor id see the same values). */
 export interface EditorSettings {
@@ -41,7 +52,10 @@ export interface EditorKeyBinding {
 }
 
 export interface EditorDef {
+  /** Local module id within its pack (e.g. `clock`). */
   id: string;
+  /** Owning pack id; omitted means the built-in pack. */
+  packId?: string;
   title: Record<Lang, string>;
   /** カーソル下のエリアをこのエディタに切り替えるショートカット(例: 'shift+f1') */
   shortcut?: string;
@@ -54,18 +68,127 @@ export interface EditorDef {
   create: (ctx: EditorContext) => EditorInstance;
 }
 
-const registry = new Map<string, EditorDef>;
+const registry = new Map<string, EditorDef>();
+const packs = new Map<string, ModulePackDef>();
+
+/** Stored id for an editor definition (used in layouts, settings keys and scopes). */
+export function editorRef(def: Pick<EditorDef, 'id' | 'packId'>): string {
+  return sharedEditorRef(def);
+}
+
+export function editorPackId(def: Pick<EditorDef, 'packId'>): string {
+  return sharedEditorPackId(def);
+}
+
+export function registerPack(def: ModulePackDef): void {
+  packs.set(def.id, { ...def });
+}
+
+export function getPack(id: string): ModulePackDef | undefined {
+  return packs.get(id);
+}
+
+export function listPacks(): ModulePackDef[] {
+  return [...packs.values()].sort((a, b) => {
+    if (a.id === BUILTIN_PACK_ID) return -1;
+    if (b.id === BUILTIN_PACK_ID) return 1;
+    return 0;
+  });
+}
 
 export function registerEditor(def: EditorDef): void {
-  registry.set(def.id, def);
+  const packId = def.packId ?? BUILTIN_PACK_ID;
+  const normalized: EditorDef = { ...def, packId };
+  registry.set(qualifiedEditorId(`${packId}/${def.id}`), normalized);
 }
 
 export function getEditor(id: string): EditorDef | undefined {
-  return registry.get(id);
+  return registry.get(qualifiedEditorId(id));
 }
 
 export function listEditors(): EditorDef[] {
-  return [...registry.values()];
+  return [...registry.values()].sort((a, b) => {
+    const aBuiltin = editorPackId(a) === BUILTIN_PACK_ID;
+    const bBuiltin = editorPackId(b) === BUILTIN_PACK_ID;
+    if (aBuiltin && !bBuiltin) return -1;
+    if (!aBuiltin && bBuiltin) return 1;
+    return 0;
+  });
+}
+
+export interface EditorPackGroup {
+  pack: ModulePackDef;
+  editors: EditorDef[];
+}
+
+/** Every registered pack in display order, with the modules belonging to it. */
+export function listEditorsByPack(): EditorPackGroup[] {
+  const editors = listEditors();
+  const groups = listPacks().map((pack) => ({
+    pack,
+    editors: editors.filter((def) => editorPackId(def) === pack.id),
+  }));
+  // A module registered without registering its pack must not disappear from pickers.
+  const known = new Set(groups.map((group) => group.pack.id));
+  for (const def of editors) {
+    const packId = editorPackId(def);
+    if (known.has(packId)) continue;
+    known.add(packId);
+    groups.push({
+      pack: { id: packId, name: { ja: packId, en: packId } },
+      editors: editors.filter((editor) => editorPackId(editor) === packId),
+    });
+  }
+  return groups;
+}
+
+/** Minimal module description accepted by the test-only registration hook. */
+export interface TestModuleDef {
+  id: string;
+  title: Record<Lang, string>;
+  shortcut?: string;
+  keymap?: EditorKeyBinding[];
+  settings?: SettingSection[];
+  create?: (ctx: EditorContext) => EditorInstance;
+}
+
+/**
+ * Test-only pack/module hook. Not a plugin loader: no code is read from disk or
+ * the network. Tests call `clearModulePacksForTests()` to stay isolated.
+ */
+export function registerModulePackForTests(
+  pack: ModulePackDef,
+  modules: ReadonlyArray<TestModuleDef>,
+): void {
+  registerPack(pack);
+  for (const mod of modules) {
+    registerEditor({
+      id: mod.id,
+      packId: pack.id,
+      title: mod.title,
+      ...(mod.shortcut !== undefined ? { shortcut: mod.shortcut } : {}),
+      ...(mod.keymap !== undefined ? { keymap: mod.keymap } : {}),
+      ...(mod.settings !== undefined ? { settings: mod.settings } : {}),
+      create:
+        mod.create ??
+        (() => {
+          const box = el('div', 'ed-placeholder ed-test-module');
+          box.dataset.moduleId = `${pack.id}/${mod.id}`;
+          box.textContent = mod.title[getLang()];
+          return { el: box };
+        }),
+    });
+  }
+}
+
+/** Removes registrations made through the test hook, keeping built-ins intact. */
+export function clearModulePacksForTests(): void {
+  for (const [key, def] of [...registry]) {
+    if (editorPackId(def) !== BUILTIN_PACK_ID) registry.delete(key);
+  }
+  for (const id of [...packs.keys()]) {
+    if (id !== BUILTIN_PACK_ID) packs.delete(id);
+  }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLElementTagNameMap[K] {
@@ -79,7 +202,7 @@ function uiText(key: Key): Record<Lang, string> {
   return { ja: dicts.ja[key], en: dicts.en[key] };
 }
 
-/** 未登録のエディタID用の代替表示(プラグインが無い場合でもレイアウトは壊さない) */
+/** 未登録のモジュールID用の代替表示(パックが無い場合でもレイアウトは壊さない) */
 export function createMissingEditor(id: string): EditorInstance {
   const box = el('div', 'ed-placeholder');
   box.textContent = `${t('editor.missing')}: ${id}`;
@@ -87,6 +210,11 @@ export function createMissingEditor(id: string): EditorInstance {
 }
 
 export function registerBuiltinEditors(): void {
+  registerPack({
+    id: BUILTIN_PACK_ID,
+    name: { ja: '組み込み', en: 'Built-in' },
+    builtin: true,
+  });
   registerEditor({
     id: 'note',
     title: uiText('editor.title.note'),

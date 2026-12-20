@@ -3,9 +3,11 @@
 export interface TypeAheadItem {
   label: string;
   disabled?: boolean;
+  /** Non-selectable group headings are skipped. */
+  header?: boolean;
 }
 
-/** Prefix search over enabled items, starting after `from` and wrapping. */
+/** Prefix search over enabled, non-header items starting after `from` and wrapping. */
 export function findTypeAhead<T extends TypeAheadItem>(items: T[], prefix: string, from: number): number {
   if (!prefix || items.length === 0) return -1;
   const lower = prefix.toLowerCase();
@@ -15,7 +17,9 @@ export function findTypeAhead<T extends TypeAheadItem>(items: T[], prefix: strin
       let idx = (from + step) % items.length;
       if (idx < 0) idx += items.length;
       const item = items[idx];
-      if (item && !item.disabled && item.label.toLowerCase().startsWith(needle)) return idx;
+      if (item && !item.header && !item.disabled && item.label.toLowerCase().startsWith(needle)) {
+        return idx;
+      }
     }
     return -1;
   };

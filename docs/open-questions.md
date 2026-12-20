@@ -319,4 +319,19 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   Minimized windows without a tray are therefore never released; other hidden-state actions
   (lower priority, trim caches) still apply. The owner can request macOS Dock/other restore routes
   in a later task.
+- 2026-12-20 (opencode, M1): internal `editor` naming is kept in M1 to keep the module-pack
+  change reviewable and preserve persisted formats/selectors (`EditorDef`,
+  `src/renderer/editors.ts`, `EditorContext`, `EditorMenu`/editor menu helpers, `.editor-select`,
+  `.editor-area`, `editor:<id>` keymap scopes, `editors.<id>` settings namespace,
+  `AreaNode.editor`, `layout-editor`, `insertDate`/`refresh`/`toggle24h` command ids where they
+  remain stable). Follow-up rename TODO (not part of M1; do in one dedicated PR with
+  round-trip/migration tests and E2E selector updates): rename identifiers and files to
+  `ModuleDef` / `modules.ts` / `ModuleContext` / `.module-select` while keeping reading old
+  layouts/settings/keymap scopes aliases permanently (old `editor:` scopes remain valid or
+  are migrated with a warning; old `editors.<id>` keys are read and migrated). Public docs and
+  UI already use module / モジュール.
+- 2026-12-20 (opencode, M1): `modulepack.` data-name prefix maps to the new `modulepacks`
+  storage category (in addition to `STORAGE_CATEGORIES` including it); the exact per-pack
+  data file layout is left to M2. Storage dialog shows `modulepacks` now so its location can
+  be overridden before installing packs. No installer or writer exists in M1.
 

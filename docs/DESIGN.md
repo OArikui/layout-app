@@ -1,6 +1,6 @@
 # レイアウトアプリ 設計書(Electron 版)
 
-最終更新: 2026-12-19（T15 / T16、v0.2.0）。前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
+最終更新: 2026-12-20（M1 モジュールパック基盤 / T15・T16、v0.2.0）。前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
 
 ---
 
@@ -9,8 +9,8 @@
 | 項目 | 内容 |
 |---|---|
 | 初期用途 | タスク管理と AI への委任。将来的にオールマイティなソフトにする(自由度は高く保つ) |
-| 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のエディタ(窓)を割り当てられる |
-| 拡張 | 形式に沿ったモジュール(プラグイン)を追加すると新しい窓が使え、設定画面からその窓の設定も変更できる（将来; v0.2.0 では `EditorDef` + `EditorDef.settings` hook のみ、プラグインランタイムは未実装） |
+| 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のモジュール(窓)を割り当てられる |
+| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1 は登録メタデータ・グループ表示・保存カテゴリまで。実行/インストールは M2/M3、ランタイム未実装） |
 | 言語 | 日本語 / English。フォント等のカスタマイズ（T12）。将来 Markdown / LaTeX |
 | プラグイン | 当面は自分用。信頼しないプラグインは別サンドボックスが必要 |
 | OS | **Windows 10 / 11（x64）が主・唯一の配布対象。Linux は現在サポートしない**（T14 が着地しない限り）。コードは壊さない方針。 |
@@ -93,7 +93,7 @@
   `LAYOUTAPP_LOW_MEMORY=1` は診断用の明示上書き。`lowMemoryMode` は既定・全プリセットで無効。
 - **非表示時の効果**: 全ウィンドウが非表示（`BrowserWindow.isVisible()` が全員 false）の間だけ、
   プロセス優先度を下げ（復帰時に戻す）、HTTP / コードキャッシュを 1 回破棄し、`backgroundEditors` に応じて
-  エディタタイマーを止める（`run` はウィンドウが生きて非表示の間だけ継続。リリース後はタイマー自体が消える）。
+  モジュールタイマーを止める（`run` はウィンドウが生きて非表示の間だけ継続。リリース後はタイマー自体が消える）。
 - **解放（`releaseWhenHidden`）**: 設定時間後に全ウィンドウへ flush を要求し、1.5 s のバリアで全員の
   保存成功を確認してから、ウィンドウ位置（`layouts/window.<label>.json`、400 ms デバウンス、画面外補正）を
   保存し、最後にウィンドウを破棄する。flush / geometry 保存の失敗、タイムアウト、ウィンドウクローズでは
@@ -110,7 +110,7 @@
 ### 3.4 コマンドとキーマップ(M2 から変更なし)
 
 - 操作はすべてコマンドとして登録する(`screen.maximizeArea` など)。
-- スコープは `global`、`editor:<エディタID>`、`tabs`(ワークスペースタブにフォーカスがある間だけ)。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「タブ → エディタ固有 → グローバル」。
+- スコープは `global`、`editor:<モジュールID>`(保存 ID。互換のため内部名は `editor:`)、`tabs`(ワークスペースタブにフォーカスがある間だけ)。キー入力はカーソル下のエリアに働く(ホバーフォーカス)。優先順は「タブ → モジュール固有 → グローバル」。
 - 文字入力中・IME 変換中は、Ctrl/Alt/Meta 付きと F キーのみ受け付ける(コマンドに `whileTyping` が必要)。
 - ユーザー上書きはデータフォルダの `keymap/keymap.json`(`command: null` で解除)。
 
@@ -125,14 +125,14 @@
 | Ctrl+角ドラッグ | 入れ替え |
 | 境界ドラッグ | リサイズ。1/4・1/3・1/2・2/3・3/4 にスナップ(Alt で無効)、最小 90px |
 | 境界/ヘッダー右クリック | メニュー。分割・結合・入れ替えはモーダル(プレビュー追従、クリック確定、Esc/右クリック取消) |
-| エリアヘッダー | ヘッダー右上の最大化ボタンの隣に「隠す」ボタン。上ヘッダーは ▴、下ヘッダーは ▾(折りたたみ先を向く)。隠しても側を覚えており、表示ボタンは戻る側の端(上/下)に出る(上ヘッダーは ▾、下ヘッダーは ▴)。表示すると元の側に戻り、フォーカスはエディタ選択へ。 |
+| エリアヘッダー | ヘッダー右上の最大化ボタンの隣に「隠す」ボタン。上ヘッダーは ▴、下ヘッダーは ▾(折りたたみ先を向く)。隠しても側を覚えており、表示ボタンは戻る側の端(上/下)に出る(上ヘッダーは ▾、下ヘッダーは ▴)。表示すると元の側に戻り、フォーカスはモジュール選択へ。 |
 | ワークスペースタブ | タブのドラッグ、Alt+←/→ で並べ替え。←/→ はフォーカス移動(roving tabindex、`role=tablist/tab`、`aria-selected`)。右クリック / Shift+F10 / ContextMenu で名前変更・複製・左/右へ移動・削除(最後の 1 つは無効、削除は確認)・新規。空のタブ帯の右クリックは新規のみ。 |
 
 既定キー（主要; **完全な自動生成表は [README](../README.md#キーボードショートカット)**、
 元は `src/renderer/keymap.ts`、ズレ防止は `tests/unit/readme-keymap.test.ts`）:
 Ctrl+Space / Ctrl+Shift+M(最大化)、Ctrl+Alt+Space(エリアフルスクリーン)、F11(ウィンドウ全画面)、
 Ctrl+Alt+H(ヘッダー表示/非表示)、Ctrl+Alt+J(ヘッダー上下反転 / 隠した側の反転)、Shift+F1〜F4
-(エディタ切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、
+(モジュール切替)、Ctrl+Alt+N(別窓複製)、Ctrl+Shift+A(エリアメニュー)、Ctrl+Shift+S(レイアウトダイアログ)、
 Ctrl+PageUp/Down(ワークスペース)、Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y(Undo/Redo)、Ctrl+,(Settings)、
 Ctrl+Alt+T(テーマ)。タブにフォーカスがある間だけ、←/→(タブ間フォーカス)と Alt+←/→(タブ移動)、
 Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。ヘッダーの隠す / 表示は `Ctrl+Alt+H`。
@@ -168,7 +168,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 
 `location.json` は保存先より前に同期で読む固定の設定ファイルで、`userData`(ポータブルの `data` が書き込める場合はその中)に置く。壊れていても警告 1 回で既定に戻り、起動は止めない。型は `{ version: 1, base?, overrides? }`。
 
-カテゴリは `layouts / presets / themes / keymap / settings / logs` で、既定は `<base>/<カテゴリ>`。設定 → 保存先でフォルダを変更でき、既存データの移動・コピーはコピー成功後に `location.json` を原子的に書き、移動を選んだ場合だけ元ファイルを消す。変更は次回起動から有効。
+カテゴリは `layouts / presets / themes / keymap / settings / logs / modulepacks` で、既定は `<base>/<カテゴリ>`。設定 → 保存先でフォルダを変更でき、既存データの移動・コピーはコピー成功後に `location.json` を原子的に書き、移動を選んだ場合だけ元ファイルを消す。変更は次回起動から有効。
 
 | ファイル | 内容 |
 |---|---|
@@ -178,8 +178,9 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 | `presets/preset.<名前>.json` | 保存したプリセット |
 | `themes/theme.<名前>.json` | ユーザーテーマ |
 | `keymap/keymap.json` | ユーザーのキー上書き |
-| `settings/settings.json` | アプリ共通設定(外観・エディタ設定)。v1 は `{ version, app, editors }`。`settings.bak` は壊れた JSON の退避 |
+| `settings/settings.json` | アプリ共通設定(外観・モジュール設定)。v1 は `{ version, app, editors }`。`settings.bak` は壊れた JSON の退避 |
 | `logs/log.*.json` | 予約カテゴリ。v0.2.0 でも未使用（app はここに書かない）。 |
+| `modulepacks/<packId>/` | モジュールパックのインストール先（M1 はカテゴリと `modulepack.` 名の割り当てのみ。書き込みは M2 以降）。 |
 
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
 - 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
@@ -192,34 +193,57 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. プラグイン設計（将来; v0.2.0 ではランタイム未実装）
+## 8. モジュール / モジュールパック設計（将来; v0.2.0 ではランタイム未実装）
 
-**現在実装済み（v0.2.0）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
+用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
+ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
+[docs/open-questions.md](open-questions.md)）。
+
+**現在実装済み（M1）**: モジュールパック基盤。
+
+- レジストリ `src/renderer/editors.ts`: 組み込みパック `builtin`（`組み込み` / `Built-in`）と
+  `ModulePackDef`。`EditorDef.packId`（省略時 `builtin`）、`listPacks()` / `listEditorsByPack()` /
+  `getPack()` / `registerPack()`。組み込み登録は冪等。テスト専用フック
+  `registerModulePackForTests` / `clearModulePacksForTests` はファイル・ネットワークを読まず、
+  プレースホルダ要素だけを登録する。
+- 修飾 ID `src/renderer/module-id.ts`: 内部 ID は `<packId>/<moduleId>`。保存 ID は
+  組み込みを従来どおり素の `note` / `clock`、外部パックを `acme.tools/scratchpad` にする。
+  レイアウト読み込みでは旧素 ID・`builtin/<id>` を組み込みへ正規化し、保存では組み込みを素の ID に戻す。
+  設定キー `editors.<保存 ID>`、設定カテゴリ `editor:<保存 ID>`、キーマップスコープ
+  `editor:<保存 ID>` も同じ規則（`editor:clock` は不変）。
+- モジュール選択のグループ表示: 設定 `ui.moduleGrouping`（`auto` / `flat` / `by-pack`、既定 `auto`）。
+  `auto` は登録パックが 2 以上なら `by-pack`、1 つなら `flat`。`Dropdown` は非選択のグループ見出し
+  （`role="group"` + `aria-labelledby`）を持て、矢印・Home/End・タイプアヘッドは見出しと無効項目を飛ばす。
+  フラット表示の既存 DOM / ID は不変。エリアヘッダーのモジュール選択が使用する。
+- 保存先カテゴリ `modulepacks` を追加（`<base>/modulepacks`、Storage 画面に表示、`modulepack.` 名はこのカテゴリへ）。
+- **M1 の対象外**: パック走査、`import()`、インストール/アンインストール UI、コード実行、権限の許可・強制。
+
+**実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
-自動生成し、保存は **`editors.<エディタID>`（種別単位）**。未登録のエディタ ID を含むレイアウトは壊さず
-代替表示。ビルトイン（note / clock / info / empty + 時計設定など）はこの API を通る。
+自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
+代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装**: `plugins/` の走査、`plugin.json` の読み込み、renderer `import()`、専用プロトコル、
-プラグイン用サンドボックス、マニフェストの安定 API、プラグイン別の設定名前空間。
-**この節は v0.2.0 の現行 API ではなく、将来の方針。**
+**未実装**: `plugins/` / `modulepacks/` の走査、`modulepack.json` の読み込み、renderer `import()`、
+専用プロトコル、アーカイブ展開・インストール、モジュール用サンドボックス、権限の許可・強制、
+モジュール別の設定名前空間の実行時連携。**この節は v0.2.0 の現行 API ではなく、将来の方針。**
 
-将来のマニフェスト案（**JSON Schema ではなく T12 `SettingSection[]` を基準にする**）:
+将来のマニフェストは `modulepack.json`（将来の仕様）を基準にする:
 
-- `id` / `name` / `version` / `apiVersion` / `main`
-- `editors[]`: ID・タイトル(ja/en)・ショートカット・キーマップ・`settings?: SettingSection[]`
+- `id` / `name` / `version` / `apiVersion` / `minAppVersion` / `modules[]` / `permissions?` / `integrity?`
+- `modules[]`: `id`・`title`(ja/en)・`entry`・`shortcut`・`keymap`・`settings?: SettingSection[]`
 - `SettingField` は `boolean | enum | string | number | font`、ja/en `label` / `description`、`default`、
   `options` / `min` / `max` / `step`。ラベルは ja/en record（i18n key は現状不可; open-questions）。
-- エディタは `EditorDef` 形式で登録。配置案: `plugins/<id>/plugin.json` + エントリのモジュール;
+- モジュールは `EditorDef` 形式で登録。配置案: `modulepacks/<packId>/modulepack.json` + エントリのモジュール;
   main が走査し renderer が `import()`（専用プロトコル経由）。詳細は `docs/design-module-runtime.md`。
 
-### 8.1 エディタの可視性とタイマー（実装済み; v0.1.0 API + v0.2.0 現行）
+### 8.1 モジュールの可視性とタイマー（実装済み; v0.1.0 API + v0.2.0 現行）
 
-エディタは `EditorContext` 経由でだけタイマーを作る。`window.setInterval` などを直接呼ばないこと(隠れたエディタが動き続ける原因になる)。
+モジュールは `EditorContext` 経由でだけタイマーを作る。`window.setInterval` などを直接呼ばないこと(隠れたモジュールが動き続ける原因になる)。
 
 - `ctx.isVisible(): boolean` — そのエリアが現在見えているか。最大化で隠れた、非アクティブワークスペース(未マウント)、サイズ 0、ウィンドウが非表示/最小化の場合は `false`。
 - `ctx.timers.setInterval(fn, ms, options?)` / `setTimeout(fn, ms)` / `requestAnimationFrame(fn)` — 不透明な id を返す。`clear(id)` で停止。隠れている間はコールバックが止まり、表示時に再開する。
   - `setInterval` の `catchUp` は既定 `'once'`(再開時に表示更新のため 1 回だけ即時実行)。`'none'` で無効。
-  - `setTimeout` は一時停止時の残り時間を保持する。エディタの破棄時に全タイマーが自動でクリアされる。
+  - `setTimeout` は一時停止時の残り時間を保持する。モジュールの破棄時に全タイマーが自動でクリアされる。
 - `EditorInstance.onVisibilityChange(visible)` — 状態が実際に変わったときだけ呼ばれる。隠れた状態でマウントした場合はマウント直後に `false` が渡る。破棄後は呼ばれない。
 
 ```ts
@@ -244,16 +268,16 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 すべてテーマトークンと `:focus-visible` を使い、ポップアップは単一のオーバーレイに置く。
 `Toggle`(`role=switch`)は T12 のスキーマ駆動設定で Boolean 項目に使っている。
 
-### 8.2 設定（T12 + T13 + v0.2.0; 実装済み。プラグイン API ではなく `EditorDef` hook）
+### 8.2 設定（T12 + T13 + v0.2.0; 実装済み。プラグイン API ではなく `EditorDef` / `ModulePackDef` hook）
 
 設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン `app.settings`)に集約する。左のカテゴリ一覧(一般・外観・
-キーマップ・保存先・設定を持つ各エディタ種別)と、右のスキーマ描画ペインで構成する。現状は
-ビルトイン + 登録された `EditorDef.settings`; プラグインからの登録は §8 未実装。
+リソース・キーマップ・保存先・設定を持つ各モジュール種別)と、右のスキーマ描画ペインで構成する。現状は
+組み込み + 登録された `EditorDef.settings`; 外部モジュールパックの読み込みは §8 未実装。
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
-- 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、エディタ設定は `editors.<エディタID>`(エリア単位ではなく種別単位)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。
-- 外観: テーマは `listThemeNames()`(ユーザーテーマ含む)から選択し、`loadTheme` で即時適用する(`Ctrl+Alt+T` と同じ経路)。フォントは `--font-ui` / `--font-mono` / `--font-size-ui` に即時反映する。フォント名は `; { } url(`・制御文字・改行・200 文字超を拒否する。
-- エディタ: `EditorDef.settings?: SettingSection[]` を任意で宣言すると、その種別のカテゴリが増える。`EditorContext.settings.get(key)` / `onChange(listener)` を提供し、購読は `Screen` がエディタ破棄時に必ず解除する。内蔵の時計は 24 時間表示と秒表示に使う。
+- 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、モジュール設定は `editors.<保存 ID>`(エリア単位ではなく種別単位; 組み込みは `editors.clock`、外部は `editors.acme.tools/scratchpad`)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。
+- 外観: テーマは `listThemeNames()`(ユーザーテーマ含む)から選択し、`loadTheme` で即時適用する(`Ctrl+Alt+T` と同じ経路)。フォントは `--font-ui` / `--font-mono` / `--font-size-ui` に即時反映する。フォント名は `; { } url(`・制御文字・改行・200 文字超を拒否する。モジュール選択のグループ表示 (`ui.moduleGrouping`: `auto` / `flat` / `by-pack`) もここで設定し、変更はヘッダーの選択肢へ即時反映する。
+- モジュール: `EditorDef.settings?: SettingSection[]` を任意で宣言すると、その種別のカテゴリが増える。`EditorContext.settings.get(key)` / `onChange(listener)` を提供し、購読は `Screen` がモジュール破棄時に必ず解除する。内蔵の時計は 24 時間表示と秒表示に使う。
 - 操作: カテゴリは矢印キー(roving tabindex)で移動、Tab はダイアログ内に閉じ込め、Esc で閉じて元のフォーカスへ戻す。変更は即時保存し、項目ごとのリセットとセクション単位のリセット(確認あり)を持つ。IME 変換中はショートカットを発火しない。最後のカテゴリはメモリ上で覚える。
 - キーマップは読み取り専用(既定と `keymap.json` 上書きの解決結果、ファイルの場所、フォルダを開く)。編集 UI は将来の課題。保存先は T13 の画面をこのシェルへ移した。
 - 複数ウィンドウ間の設定同期は未実装。各ウィンドウは自分の変更を即時反映し、他ウィンドウとはファイル上の last-writer-wins になる。
@@ -264,7 +288,7 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 layout-app/
   .github/workflows/ci.yml    CI（check matrix + e2e + package）
   .github/pull_request_template.md
-  docs/                       DESIGN / requirements-* / adr/ / blender-behavior / packaging / RELEASING /
+  docs/                       DESIGN / requirements-* / adr/ / schema/ / blender-behavior / packaging / RELEASING /
                               e2e-coverage / open-questions / tasks / design-module-runtime / design-theme
   src/main/                   Electron main（index, windows, ipc, data, storage*, sender, window-logic）
   src/preload/                contextBridge（HostAPI のみ; `window.layoutHost`）
@@ -274,8 +298,8 @@ layout-app/
     settings/                 schema / store / dialog / apply / storage / editor
     theme/                    テーマ + fonts
     assets/fonts/             Inter / Noto Sans JP / JetBrains Mono + OFL
-    keymap.ts commands.ts screen.ts topbar.ts dialog.ts presets.ts i18n.ts keymap-table.ts ...
-  src/shared/                 HostAPI + storage + data-name + ipc + window-label
+    keymap.ts commands.ts screen.ts topbar.ts dialog.ts presets.ts i18n.ts keymap-table.ts module-id.ts ...
+  src/shared/                 HostAPI + storage + data-name + ipc + window-label + modulepack
   tests/unit/ tests/e2e/
   build/                      icon + NSIS include
   electron-builder.yml electron.vite.config.ts package.json
@@ -295,7 +319,7 @@ layout-app/
 | jsdom スモークテスト | vitest（unit + jsdom）+ Playwright Electron E2E + packaged smoke + installed smoke |
 | bat/PowerShell の環境構築 | 不要(Node のみ; `.nvmrc` + `npm ci`)。README の手順 |
 | データ配置（T13） | カテゴリフォルダ `layouts/presets/themes/keymap/settings/logs` + `location.json`。**旧 pre-T13 データ（`layout.main.json` を base 直下に置いていた開発チェックアウト）は自動移行なし。** v0.1.0 は T13 適用後に出荷。移行は手動コピー。 |
-| 設定（T12 + v0.2.0） | schema-driven `settings.json` `{version,app,editors}`; legacy `{theme}` → `app.theme`; corrupt → `settings.bak`; per-type editor settings; keymap read-only + `keymap.json`. |
+| 設定（T12 + v0.2.0） | schema-driven `settings.json` `{version,app,editors}`; legacy `{theme}` → `app.theme`; corrupt → `settings.bak`; per-type module settings; keymap read-only + `keymap.json`. |
 
 データ移行の現行注意（docs/packaging.md「T13 note」）: pre-T13 開発データがある場合のみ手動で
 `layouts/` 等へ移動。リリース済み v0.1.0 / v0.2.0 からの自動 migration は追加しない。
@@ -305,15 +329,15 @@ layout-app/
 | 版 | 内容 |
 |---|---|
 | **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
-| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + editor settings + appearance/fonts + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
-| v0.3.0 | キーマップ編集 UI、Markdown/LaTeX エディタ、テーマ拡充、プラグイン検討（フォント設定は v0.2.0 済み） |
-| 以降 | タスク管理エディタ、AI 委任、**Linux 版の配布（T14）** |
+| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + module settings + appearance/fonts + module grouping + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
+| v0.3.0 | キーマップ編集 UI、Markdown/LaTeX モジュール、テーマ拡充、モジュールパック実行基盤（M2/M3; フォント設定は v0.2.0 済み） |
+| 以降 | タスク管理モジュール、AI 委任、**Linux 版の配布（T14）** |
 
 ## 12. 未決事項
 
 現在の未決・owner 決定は [docs/open-questions.md](open-questions.md)。ここでは分類のみ:
 
-- **Product**: タスクデータ保存形式（JSON vs SQLite; task editor 前）; Blender アイコン/
+- **Product**: タスクデータ保存形式（JSON vs SQLite; タスク管理モジュール前）; Blender アイコン/
   アセットのライセンス（現状使用なし）; code signing; auto-update; UI framework 再評価（据え置き）。
 - **License**: resolved 2026-12-13 (L1) — GPL-3.0-or-later (`LICENSE`); see
   [docs/open-questions.md](open-questions.md).

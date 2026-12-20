@@ -14,6 +14,7 @@ export const STORAGE_CATEGORIES = [
   'keymap',
   'settings',
   'logs',
+  'modulepacks',
 ] as const;
 
 export type StorageCategory = (typeof STORAGE_CATEGORIES)[number];
@@ -156,6 +157,7 @@ export function categoryForDataName(name: string): StorageCategory {
   if (name === 'keymap') return 'keymap';
   if (name === 'settings' || name.startsWith('settings.')) return 'settings';
   if (name.startsWith('log.')) return 'logs';
+  if (name.startsWith('modulepack.')) return 'modulepacks';
   // Unknown names stay with layouts so old callers (tests, future features) keep
   // the same base directory instead of failing.
   return 'layouts';
@@ -169,5 +171,6 @@ export function categoryForListPrefix(prefix: string): StorageCategory | null {
   if (prefix === 'keymap' || prefix.startsWith('keymap')) return 'keymap';
   if (prefix === 'settings' || prefix.startsWith('settings')) return 'settings';
   if (prefix.startsWith('log.')) return 'logs';
+  if (prefix.startsWith('modulepack.')) return 'modulepacks';
   return null;
 }

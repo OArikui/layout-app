@@ -1,6 +1,6 @@
 // キーマップ:既定 + エディタ宣言 + ユーザー上書き(keymap.json)
 import { getCommand } from './commands';
-import { getEditor, listEditors } from './editors';
+import { editorRef, getEditor, listEditors } from './editors';
 import type { HostAPI } from '../shared/host';
 
 export interface Binding {
@@ -206,15 +206,19 @@ export class Keymap {
     for (const b of GLOBAL_DEFAULTS) this.defaults.set(Keymap.k('global', b.key), b);
     for (const b of TAB_DEFAULTS) this.defaults.set(Keymap.k(b.scope ?? 'global', b.key), b);
     for (const def of listEditors()) {
+      const editorId = editorRef(def);
       if (def.shortcut) {
         this.defaults.set(Keymap.k('global', def.shortcut), {
           key: def.shortcut,
           command: 'screen.setEditor',
-          args: { editor: def.id },
+          args: { editor: editorId },
         });
       }
       for (const b of def.keymap ?? []) {
-        this.defaults.set(Keymap.k(`editor:${def.id}`, b.key), { ...b, scope: `editor:${def.id}` });
+        this.defaults.set(Keymap.k(`editor:${editorId}`, b.key), {
+          ...b,
+          scope: `editor:${editorId}`,
+        });
       }
     }
   }

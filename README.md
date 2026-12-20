@@ -1,26 +1,28 @@
 # layout-app
 
-Blender 風に画面を**自由に分割・結合**でき、各エリアに**エディタ（窓）**を割り当てられるデスクトップアプリ
+Blender 風に画面を**自由に分割・結合**でき、各エリアに**モジュール（窓）**を割り当てられるデスクトップアプリ
 (Electron + TypeScript、Windows 10 / 11)。画面は複数の**ワークスペース（タブ）**を持ち、レイアウト・プリセット・
 Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 
-- **エディタ**: メモ（Note）、時計（Clock）、情報（Info）、空（Empty）のビルトイン。将来プラグインで拡張
-  （[docs/design-module-runtime.md](docs/design-module-runtime.md)、[docs/adr/](docs/adr/)）。
+- **モジュール**: メモ（Note）、時計（Clock）、情報（Info）、空（Empty）の組み込みモジュール。モジュールパックで
+  拡張できる（M1 はパック登録メタデータ・登録済みモジュールのグループ表示・`modulepacks` 保存カテゴリまで。
+  コード実行 / インストールは M2/M3）。
+  [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
   （1/4・1/3・1/2・2/3・3/4 にスナップ、Alt で無効、最小 90px）。境界 / ヘッダー右クリック、
   Shift + F10 のモーダルメニュー。ヘッダーは隠せて、上 / 下の位置と戻る側を記憶する。
 - **エリア**: 最大化、エリアフルスクリーン、ウィンドウフルスクリーン、別ウィンドウ複製。
 - **ワークスペースタブ**: 名前変更、複製、左右移動、確認つき削除、新規、並べ替え（ドラッグ / Alt + ←→ /
   メニュー）。各変更は 1 Undo ステップ。
-- **設定（Settings、`Ctrl+,` / 歯車ボタン）**: 一般（言語・close-to-tray）、外観（テーマ・UI フォント / サイズ・等幅フォント）、
-  リソース（プリセット・非表示時の解放 / 優先度 / キャッシュ破棄 / エディタタイマー・GPU・実験的低メモリモード・使用量監視）、
-  キーマップ（読み取り専用 + `keymap.json` 上書きの確認）、保存先（Storage）、エディタ別設定（時計など）。
-  スキーマ駆動、即時保存、項目 / セクションのリセット、検索。同梱フォント: Inter / Noto Sans JP /
-  JetBrains Mono。
-- **負荷とメモリ**: ウィンドウ位置を記憶し、トレイに隠れている間は優先度・キャッシュ・エディタタイマーを設定に従って抑えます。
+- **設定（Settings、`Ctrl+,` / 歯車ボタン）**: 一般（言語・close-to-tray）、外観（テーマ・UI フォント / サイズ・等幅フォント・
+  モジュールのグループ表示）、リソース（プリセット・非表示時の解放 / 優先度 / キャッシュ破棄 / モジュールタイマー・GPU・
+  実験的低メモリモード・使用量監視）、キーマップ（読み取り専用 + `keymap.json` 上書きの確認）、保存先（Storage）、
+  モジュール別設定（時計など）。スキーマ駆動、即時保存、項目 / セクションのリセット、検索。同梱フォント:
+  Inter / Noto Sans JP / JetBrains Mono。
+- **負荷とメモリ**: ウィンドウ位置を記憶し、トレイに隠れている間は優先度・キャッシュ・モジュールタイマーを設定に従って抑えます。
   `releaseWhenHidden` は保存を確認してから非表示のウィンドウを解放し、表示時にレイアウトと追加ウィンドウを復元します
   （トレイが使える場合のみ）。詳細と実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
-- **データ**: レイアウト / プリセット / テーマ / キーマップ / 設定 / ログのカテゴリフォルダ。一時ファイル +
+- **データ**: レイアウト / プリセット / テーマ / キーマップ / 設定 / ログ / モジュールパックのカテゴリフォルダ。一時ファイル +
   rename の原子的書き込み。保存先は設定または `location.json` / `LAYOUTAPP_DATA` / `--data-dir` で変更可。
 
 ## 動作要件
@@ -58,9 +60,10 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   `{ "version": 1, "base": "D:/layout-app-data", "overrides": { "logs": "E:/layout-app-logs" } }`。
 - **1・2（`LAYOUTAPP_DATA` / `--data-dir`）が指定されていると `overrides` は無視**されます。
 - カテゴリ（各 `<base>/<カテゴリ>`、**Settings > Storage / 設定 → 保存先** でカテゴリ別に変更可）:
-  `layouts` `presets` `themes` `keymap` `settings` `logs`。
+  `layouts` `presets` `themes` `keymap` `settings` `logs` `modulepacks`。
 - 主なファイル: `layouts/layout.main.json` `layouts/layout.win-*.json` `presets/preset.<name>.json`
-  `themes/theme.<name>.json` `keymap/keymap.json` `settings/settings.json`。
+  `themes/theme.<name>.json` `keymap/keymap.json` `settings/settings.json`。`modulepacks/` はモジュールパックの
+  インストール先（M1 ではカテゴリと Storage 表示のみで、書き込みは M2 以降）。
 - **Settings > Storage（設定 → 保存先）**: 基本フォルダとカテゴリ別フォルダの変更、既存データの**コピー / 移動**
   （上書きは確認、移動はコピー成功後に元を削除、`location.json` は原子的書き込み）、フォルダを開く、
   再起動。`LAYOUTAPP_DATA` / `--data-dir` が指定されている場合は変更不可。変更は**次回起動**から有効。
@@ -69,10 +72,10 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 ## キーボードショートカット
 
 以下は **`src/renderer/keymap.ts` の実際の既定キーマップから生成**（`tests/unit/readme-keymap.test.ts` が
-ズレを検出。スコープ `tabs` はワークスペースタブにフォーカスがある間、`editor:<id>` はそのエディタ上の
-エリアにカーソルが乗っている間だけ）。優先順位: タブ → エディタ固有 → グローバル。キー入力は**カーソル下の
-エリア**に働く（ホバーフォーカス）。文字入力中 / IME 変換中は Ctrl / Alt / Meta 付きと F キーのみ
-（対応コマンドは `whileTyping`）。右クリック / ContextMenu もメニューを開く。
+ズレを検出。スコープ `tabs` はワークスペースタブにフォーカスがある間、`editor:<id>`（内部名は互換のため
+`editor:`）はそのモジュール上のエリアにカーソルが乗っている間だけ）。優先順位: タブ → モジュール固有 →
+グローバル。キー入力は**カーソル下のエリア**に働く（ホバーフォーカス）。文字入力中 / IME 変換中は Ctrl / Alt / Meta
+付きと F キーのみ（対応コマンドは `whileTyping`）。右クリック / ContextMenu もメニューを開く。
 
 ユーザー上書きは `<keymap カテゴリ>/keymap.json`（既定では
 `%APPDATA%\layout-app\keymap\keymap.json`。Settings > Storage でカテゴリの保存先を確認でき、
@@ -92,11 +95,12 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 - `key`: 必須。`ctrl+` / `alt+` / `shift+` / `meta+` と 1 つのキー（`a`–`z`、`0`–`9`、`f1`–`f24`、
   `space`、`enter`、`escape`、`tab` など）。
 - `command`: 必須。コマンド ID（例: `screen.maximizeArea`、`app.cycleTheme`）または `null`（未割り当て）。
-- `scope`: 省略時は `global`。`global` / `tabs` / `editor:<エディタ ID>`（例: `editor:info`）。
+- `scope`: 省略時は `global`。`global` / `tabs` / `editor:<モジュール ID>`（例: `editor:info`。保存 ID は
+  組み込みなら `info`、外部モジュールなら `author.pack/module`）。
 - `args`: 省略可。コマンドに渡す引数オブジェクト。
 - 不正な JSON・形・キー・スコープや不明なコマンド（global / tabs）はその項目だけ無視され、
   Settings > Keymap に警告が表示されます（既定キーは有効のまま）。`editor:<id>` のコマンドは
-  実行時にエディタが解決するため、ここではコマンド名の存在確認を行いません。
+  実行時にモジュールが解決するため、ここではコマンド名の存在確認を行いません。
 
 <!-- keymap:start -->
 | スコープ | ショートカット | コマンド | 引数 |
@@ -140,16 +144,18 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 
 **Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en、close-to-tray）、Appearance
 （テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px（数値は Enter / フォーカス
-移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント）、
+移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント、モジュールのグループ表示
+`ui.moduleGrouping`: `auto`（登録パックが 2 つ以上ならパック別、1 つならフラット）/ `flat` / `by-pack`）、
 Resources（`ready` / `balanced` / `saver` / `custom` プリセット、非表示時のウィンドウ解放 `releaseWhenHidden`、GPU
-ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・エディタタイマー、実験的な低メモリモード
+ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・モジュールタイマー、実験的な低メモリモード
 （起動時のみ、既定オフ）、2 秒更新のプロセス使用量モニター）、
 Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と警告、ファイルの場所、フォーマット説明と例、フォルダを
 開く。編集は手動）、Storage（保存先）、
-設定を持つ各エディタ種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
-セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<id>`。
-ウィンドウ間同期なし（ファイル上は last-writer-wins）。詳細は [ADR-0005](docs/adr/0005-settings.md)、
-リソース設定と安全性・実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
+設定を持つ各モジュール種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
+セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<保存 ID>`（組み込みは
+`editors.clock`、外部モジュールは `editors.acme.tools/scratchpad`）。
+ウィンドウ間同期なし（ファイル上は last-writer-wins）。
+詳細は [ADR-0005](docs/adr/0005-settings.md)、リソース設定と安全性・実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
 
 ## 開発
 
@@ -190,9 +196,9 @@ src/
     settings/  スキーマ駆動設定（schema/store/dialog/apply/storage-section/editor-settings...）
     theme/     テーマトークン + 同梱フォント + パレット
     assets/    fonts（Inter / Noto Sans JP / JetBrains Mono + ライセンス）
-    keymap.ts  キーマップ（既定 + エディタ + user keymap.json）
+    keymap.ts  キーマップ（既定 + モジュール + user keymap.json）
     keymap-table.ts  README ショートカット表の生成
-    commands.ts コマンド登録 / screen.ts 画面 / topbar.ts / dialog.ts / i18n.ts ...
+    commands.ts コマンド登録 / screen.ts 画面 / topbar.ts / dialog.ts / i18n.ts / module-id.ts / editors.ts ...
   shared/      HostAPI 型 + storage/data-name 共有
 tests/
   unit/        vitest
@@ -210,7 +216,7 @@ LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 |---|---|
 | [docs/requirements-v0.1.0.md](docs/requirements-v0.1.0.md) | v0.1.0 完了要件（ヘッダー / 対象外を更新） |
 | [docs/DESIGN.md](docs/DESIGN.md) | アーキテクチャ・操作・UI 品質基準・永続化 |
-| [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0008） |
+| [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0009） |
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Blender 由来の挙動仕様（検証状況つき） |
 | [docs/packaging.md](docs/packaging.md) | Windows 配布・データ配置・CI packaging |
 | [docs/RELEASING.md](docs/RELEASING.md) | リリース手順・rollback |
@@ -223,14 +229,16 @@ LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 ## English (short)
 
 **layout-app** is a Blender-style desktop app (Electron + TypeScript, Windows 10/11): freely
-splittable/joinable areas, one editor per area, multiple workspaces (tabs), layouts & presets, undo/redo,
-extra windows, schema-driven **Settings** (language ja/en, theme, fonts, keymap view + `keymap.json`
-overrides, storage locations, per-editor options; bundled Inter / Noto Sans JP / JetBrains Mono),
-atomic per-category data storage, Japanese-primary docs. Built-in editors: Note, Clock, Info, Empty;
-plugins are planned. Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area fullscreen · `F11` window
-fullscreen · `Shift+F1…F4` switch editor · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J` flip header side ·
-`Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings · `Ctrl+Z` / `Ctrl+Shift+Z`
-undo / redo; full generated table above. **Linux is not supported yet** (unless T14 lands).
+splittable/joinable areas, one module (window) per area, multiple workspaces (tabs), layouts & presets,
+undo/redo, extra windows, schema-driven **Settings** (language ja/en, theme, fonts, module grouping,
+keymap view + `keymap.json` overrides, storage locations, per-module options; bundled Inter / Noto Sans JP /
+JetBrains Mono), atomic per-category data storage, Japanese-primary docs. Built-in modules: Note, Clock,
+Info, Empty. M1 adds module pack metadata and a grouped module picker;
+loading/installing pack code is planned (M2/M3). Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
+fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
+flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·
+`Ctrl+Z` / `Ctrl+Shift+Z` undo / redo; full generated table above. **Linux is not supported yet** (unless
+T14 lands).
 
 - Requirements: Windows 10/11; Node.js `.nvmrc` (22.22.2) + npm for development.
 - Install: `layout-app-<version>-setup.exe` (NSIS installer, choose data folder, per-user, uninstall
@@ -238,7 +246,7 @@ undo / redo; full generated table above. **Linux is not supported yet** (unless 
   bypass for trusted builds. Silent: `Setup.exe /S /DATADIR="…" /D="…"` (`/D=` last).
 - Data: `Settings > Storage`, env `LAYOUTAPP_DATA`, CLI `--data-dir=<absolute path>`, `location.json`
   (`base`, `overrides`); priority `LAYOUTAPP_DATA` > `--data-dir` > `location.json` > portable `data` >
-  `%APPDATA%\layout-app`; categories `layouts presets themes keymap settings logs`; restart required.
+  `%APPDATA%\layout-app`; categories `layouts presets themes keymap settings logs modulepacks`; restart required.
 - Develop: `npm ci`, `npm run dev`, `npm run build`, `npm run typecheck`, `npm run lint`, `npm test`,
   `npm run test:e2e`. Packaging (`npm run pack`, `npm run dist:win`) on **GitHub Actions only**.
 - Docs: [DESIGN](docs/DESIGN.md) · [ADRs](docs/adr/) · [packaging](docs/packaging.md) ·

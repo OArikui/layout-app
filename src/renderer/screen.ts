@@ -1,6 +1,14 @@
 // 画面(エリアの描画と、Blender風のマウス操作)
 import { getCommand, registerCommand } from './commands';
-import { createMissingEditor, getEditor, listEditors } from './editors';
+import {
+  createMissingEditor,
+  editorRef,
+  getEditor,
+  listEditors,
+  listEditorsByPack,
+  listPacks,
+  storedEditorId,
+} from './editors';
 import type { EditorInstance } from './editors';
 import { createEditorSettings } from './settings/editor-settings';
 import type { EditorSettingsHandle } from './settings/editor-settings';
@@ -39,7 +47,8 @@ import type { AppState, Dir, HeaderMode, HeaderSide, LNode, Rect, Side } from '.
 import { createButton } from './ui/button';
 import type { ButtonWidget } from './ui/button';
 import { createDropdown } from './ui/dropdown';
-import type { Dropdown, DropdownOption } from './ui/dropdown';
+import type { Dropdown, DropdownGroup, DropdownOption } from './ui/dropdown';
+import { effectiveModuleGrouping, MODULE_GROUPING_KEY } from './settings/module-grouping';
 import { openMenu } from './ui/menu';
 import type { MenuEntry } from './ui/menu';
 
@@ -162,7 +171,7 @@ export class Screen {
       run: (ctx) => {
         const editor = ctx.args?.editor;
         if (ctx.areaId && typeof editor === 'string' && getEditor(editor)) {
-          this.store.commit(setEditor(this.store.root, ctx.areaId, editor));
+          this.store.commit(setEditor(this.store.root, ctx.areaId, storedEditorId(editor)));
         }
       },
     });
@@ -297,9 +306,10 @@ export class Screen {
         v = this.createView(a.id);
         this.views.set(a.id, v);
       }
-      if (v.editorId !== a.editor) {
+      const targetEditor = storedEditorId(a.editor);
+      if (v.editorId !== targetEditor) {
         const initial = this.currentVisibility().get(a.id) ?? false;
-        this.mountEditor(v, a.editor, a.state, initial);
+        this.mountEditor(v, targetEditor, a.state, initial);
       }
     }
     this.layout();
@@ -329,7 +339,9 @@ export class Screen {
       className: 'editor-select',
     });
     editorSelect.el.dataset.areaId = id; // convenient target for keyboard-driven E2E
-    editorSelect.onChange((value) => this.store.commit(setEditor(this.store.root, id, value)));
+    editorSelect.onChange((value) =>
+      this.store.commit(setEditor(this.store.root, id, storedEditorId(value))),
+    );
     const spacer = div('spacer');
     const hideBtn = createButton({
       // Points toward the edge the header collapses to; layout() flips it for a bottom header.
@@ -410,11 +422,34 @@ export class Screen {
 
   private fillSelect(v: AreaView, editorId: string | null): void {
     const lang = getLang();
-    const options: DropdownOption[] = listEditors().map((d) => ({ value: d.id, label: d.title[lang] }));
-    if (editorId && !options.some((o) => o.value === editorId)) {
-      options.push({ value: editorId, label: `⚠ ${editorId}` });
+    const options: DropdownOption[] = listEditors().map((d) => ({
+      value: editorRef(d),
+      label: d.title[lang],
+    }));
+    const missing = editorId !== null && !options.some((o) => o.value === editorId);
+    const warning: DropdownOption | null =
+      missing && editorId ? { value: editorId, label: `⚠ ${editorId}` } : null;
+    const grouping = effectiveModuleGrouping(
+      this.settings?.get(MODULE_GROUPING_KEY),
+      listPacks().length,
+    );
+    if (grouping === 'by-pack') {
+      const groups: DropdownGroup[] = listEditorsByPack()
+        .filter((group) => group.editors.length > 0)
+        .map((group) => ({
+          label: group.pack.name[lang],
+          options: group.editors.map((d) => ({
+            value: editorRef(d),
+            label: d.title[lang],
+          })),
+        }));
+      if (warning && groups.length > 0) groups[groups.length - 1]?.options.push(warning);
+      else if (warning) groups.push({ label: t('editor.missing'), options: [warning] });
+      v.editorSelect.setOptions(options, groups);
+    } else {
+      if (warning) options.push(warning);
+      v.editorSelect.setOptions(options);
     }
-    v.editorSelect.setOptions(options);
     if (editorId) v.editorSelect.setValue(editorId);
   }
 
