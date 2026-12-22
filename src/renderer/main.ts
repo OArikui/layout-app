@@ -4,7 +4,6 @@ import './ui/ui.css';
 import { registerCommand } from './commands';
 import { loadTheme, listThemeNames } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
-import { registerE2EModulePacks } from './e2e-modulepacks';
 import { createHost } from './host';
 import { showLayoutDialog } from './dialog';
 import { showSettingsDialog } from './settings';
@@ -26,8 +25,10 @@ import { SettingsStore } from './settings/store';
 async function boot(): Promise<void> {
   const host = createHost();
   registerBuiltinEditors();
-  // Test-only fixture packs: no pack code is loaded from disk or the network.
+  // Test-only fixture packs: main only sets the query in E2E mode, and the dynamic import
+  // keeps the fixtures out of the production bundle path (no disk/network loading).
   if (new URLSearchParams(window.location.search).get('e2eModulePacks') === '1') {
+    const { registerE2EModulePacks } = await import('./e2e-modulepacks');
     registerE2EModulePacks();
   }
 

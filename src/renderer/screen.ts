@@ -443,8 +443,9 @@ export class Screen {
             label: d.title[lang],
           })),
         }));
-      if (warning && groups.length > 0) groups[groups.length - 1]?.options.push(warning);
-      else if (warning) groups.push({ label: t('editor.missing'), options: [warning] });
+      // A missing module is not part of any registered pack, so it always gets its own
+      // trailing group. Filing it under the last pack heading would misrepresent it.
+      if (warning) groups.push({ label: t('editor.missing'), options: [warning] });
       v.editorSelect.setOptions(options, groups);
     } else {
       if (warning) options.push(warning);

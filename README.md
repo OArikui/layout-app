@@ -5,8 +5,8 @@ Blender 風に画面を**自由に分割・結合**でき、各エリアに**モ
 Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 
 - **モジュール**: メモ（Note）、時計（Clock）、情報（Info）、空（Empty）の組み込みモジュール。モジュールパックで
-  拡張できる（M1 はパック登録メタデータ・登録済みモジュールのグループ表示・`modulepacks` 保存カテゴリまで。
-  コード実行 / インストールは M2/M3）。
+  拡張できる（M1 はパック登録メタデータ・`modulepack.json` の検証・グループ表示・`modulepacks` 保存カテゴリまで。
+  コード実行 / インストールは M2/M3。[docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
   （1/4・1/3・1/2・2/3・3/4 にスナップ、Alt で無効、最小 90px）。境界 / ヘッダー右クリック、
@@ -145,7 +145,7 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 **Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en、close-to-tray）、Appearance
 （テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px（数値は Enter / フォーカス
 移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント、モジュールのグループ表示
-`ui.moduleGrouping`: `auto`（登録パックが 2 つ以上ならパック別、1 つならフラット）/ `flat` / `by-pack`）、
+`moduleGrouping`: `auto`（登録パックが 2 つ以上ならパック別、1 つならフラット）/ `flat` / `by-pack`）、
 Resources（`ready` / `balanced` / `saver` / `custom` プリセット、非表示時のウィンドウ解放 `releaseWhenHidden`、GPU
 ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・モジュールタイマー、実験的な低メモリモード
 （起動時のみ、既定オフ）、2 秒更新のプロセス使用量モニター）、
@@ -154,7 +154,8 @@ Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と
 設定を持つ各モジュール種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
 セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<保存 ID>`（組み込みは
 `editors.clock`、外部モジュールは `editors.acme.tools/scratchpad`）。
-ウィンドウ間同期なし（ファイル上は last-writer-wins）。
+ウィンドウ間同期なし（ファイル上は last-writer-wins）。モジュールパックのマニフェスト仕様は
+[docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md) と `docs/schema/modulepack.schema.json`。
 詳細は [ADR-0005](docs/adr/0005-settings.md)、リソース設定と安全性・実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
 
 ## 開発
@@ -199,7 +200,7 @@ src/
     keymap.ts  キーマップ（既定 + モジュール + user keymap.json）
     keymap-table.ts  README ショートカット表の生成
     commands.ts コマンド登録 / screen.ts 画面 / topbar.ts / dialog.ts / i18n.ts / module-id.ts / editors.ts ...
-  shared/      HostAPI 型 + storage/data-name 共有
+  shared/      HostAPI 型 + storage/data-name + modulepack（マニフェスト検証）共有
 tests/
   unit/        vitest
   e2e/         Playwright + Electron
@@ -216,7 +217,9 @@ LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 |---|---|
 | [docs/requirements-v0.1.0.md](docs/requirements-v0.1.0.md) | v0.1.0 完了要件（ヘッダー / 対象外を更新） |
 | [docs/DESIGN.md](docs/DESIGN.md) | アーキテクチャ・操作・UI 品質基準・永続化 |
-| [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0009） |
+| [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0010） |
+| [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md) | モジュール / モジュールパック（用語・レジストリ・マニフェスト・配布） |
+| [docs/schema/modulepack.schema.json](docs/schema/modulepack.schema.json) | `modulepack.json` の JSON Schema |
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Blender 由来の挙動仕様（検証状況つき） |
 | [docs/packaging.md](docs/packaging.md) | Windows 配布・データ配置・CI packaging |
 | [docs/RELEASING.md](docs/RELEASING.md) | リリース手順・rollback |
@@ -233,7 +236,7 @@ splittable/joinable areas, one module (window) per area, multiple workspaces (ta
 undo/redo, extra windows, schema-driven **Settings** (language ja/en, theme, fonts, module grouping,
 keymap view + `keymap.json` overrides, storage locations, per-module options; bundled Inter / Noto Sans JP /
 JetBrains Mono), atomic per-category data storage, Japanese-primary docs. Built-in modules: Note, Clock,
-Info, Empty. M1 adds module pack metadata and a grouped module picker;
+Info, Empty. M1 adds module pack metadata, a validated `modulepack.json` schema and a grouped module picker;
 loading/installing pack code is planned (M2/M3). Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
 flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·
