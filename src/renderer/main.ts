@@ -5,6 +5,7 @@ import { registerCommand } from './commands';
 import { loadTheme, listThemeNames } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
 import { createHost } from './host';
+import { loadDeclarativeModulePacks } from './modulepack-boot';
 import { showLayoutDialog } from './dialog';
 import { showSettingsDialog } from './settings';
 import { setLang } from './i18n';
@@ -25,6 +26,12 @@ import { SettingsStore } from './settings/store';
 async function boot(): Promise<void> {
   const host = createHost();
   registerBuiltinEditors();
+  // Declarative packs from <modulepacks>/: metadata + placeholder modules only.
+  const packBootStarted = performance.now();
+  const packSummary = await loadDeclarativeModulePacks(host);
+  // Non-sensitive startup diagnostic used by the E2E startup-impact check.
+  document.documentElement.dataset['modulepacksMs'] = (performance.now() - packBootStarted).toFixed(2);
+  document.documentElement.dataset['modulepacksOk'] = String(packSummary.ok);
   // Test-only fixture packs: main only sets the query in E2E mode, and the dynamic import
   // keeps the fixtures out of the production bundle path (no disk/network loading).
   if (new URLSearchParams(window.location.search).get('e2eModulePacks') === '1') {

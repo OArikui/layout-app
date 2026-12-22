@@ -6,6 +6,7 @@
  * docs/DESIGN.md 3.2.
  */
 
+import type { ModulePackLoadResult } from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
   StorageApplyOptions,
@@ -33,6 +34,12 @@ export interface HostAPI {
 
   /** Absolute path of the data directory (a placeholder in the browser). */
   dataPath(): Promise<string>;
+
+  /**
+   * Installed module packs discovered by main (declaration metadata only;
+   * never code or raw file contents). No arguments are sent over IPC.
+   */
+  listModulePacks(): Promise<ModulePackLoadResult[]>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

@@ -2,6 +2,10 @@
 import { getCommand } from './commands';
 import { editorRef, getEditor, listEditors } from './editors';
 import type { HostAPI } from '../shared/host';
+import { GLOBAL_DEFAULTS, TAB_DEFAULTS } from '../shared/keymap-defaults';
+import { normalizeCombo } from '../shared/modulepack';
+
+export { normalizeCombo };
 
 export interface Binding {
   key: string;
@@ -31,20 +35,6 @@ const ALIASES: Record<string, string> = {
   command: 'meta',
   option: 'alt',
 };
-
-/** 'Shift+F1' や 'ctrl+Space' を正規化('ctrl+alt+shift+meta+<key>' の順) */
-export function normalizeCombo(s: string): string {
-  const mods = new Set<string>();
-  let key = '';
-  for (const raw of s.toLowerCase().split('+')) {
-    const p = raw.trim();
-    if (!p) continue;
-    const q = ALIASES[p] ?? p;
-    if ((MODS as readonly string[]).includes(q)) mods.add(q);
-    else key = q;
-  }
-  return [...MODS.filter((m) => mods.has(m)), key].filter(Boolean).join('+');
-}
 
 const CODE_MAP: Record<string, string> = {
   Space: 'space',
@@ -96,42 +86,6 @@ export function comboFromEvent(e: {
   parts.push(key);
   return parts.join('+');
 }
-
-/**
- * Bindings that only apply while a workspace tab has keyboard focus. The Screen looks up this
- * scope before `global`, so plain arrow keys keep working in editors and text fields.
- */
-const TAB_DEFAULTS: Binding[] = [
-  { key: 'left', command: 'workspace.tabFocusPrev', scope: 'tabs' },
-  { key: 'right', command: 'workspace.tabFocusNext', scope: 'tabs' },
-  { key: 'alt+left', command: 'workspace.tabMoveLeft', scope: 'tabs' },
-  { key: 'alt+right', command: 'workspace.tabMoveRight', scope: 'tabs' },
-  { key: 'shift+f10', command: 'workspace.tabMenu', scope: 'tabs' },
-  { key: 'contextmenu', command: 'workspace.tabMenu', scope: 'tabs' },
-];
-
-const GLOBAL_DEFAULTS: Binding[] = [
-  { key: 'ctrl+space', command: 'screen.maximizeArea' },
-  { key: 'ctrl+shift+m', command: 'screen.maximizeArea' },
-  { key: 'ctrl+alt+space', command: 'screen.fullscreenArea' },
-  { key: 'f11', command: 'app.toggleWindowFullscreen' },
-  { key: 'ctrl+z', command: 'app.undo' },
-  { key: 'ctrl+shift+z', command: 'app.redo' },
-  { key: 'ctrl+y', command: 'app.redo' },
-  { key: 'ctrl+pageup', command: 'app.workspacePrev' },
-  { key: 'ctrl+pagedown', command: 'app.workspaceNext' },
-  { key: 'ctrl+shift+a', command: 'screen.areaMenu' },
-  { key: 'shift+f10', command: 'screen.contextMenu' },
-  { key: 'contextmenu', command: 'screen.contextMenu' },
-  { key: 'ctrl+alt+h', command: 'screen.headerToggle' },
-  { key: 'ctrl+alt+j', command: 'screen.headerFlip' },
-  { key: 'ctrl+alt+n', command: 'screen.areaToWindow' },
-  { key: 'ctrl+alt+t', command: 'app.cycleTheme' },
-  { key: 'ctrl+shift+s', command: 'app.layoutDialog' },
-  { key: 'ctrl+,', command: 'app.settings' },
-  { key: 'ctrl+0', command: 'app.resetUiSize' },
-  { key: 'ctrl+q', command: 'app.quit' },
-];
 
 export type KeymapStatus = 'missing' | 'loaded' | 'invalid';
 
@@ -203,8 +157,13 @@ export class Keymap {
   /** 既定を再構築する(エディタ/プラグインの登録後に呼ぶ) */
   rebuildDefaults(): void {
     this.defaults.clear();
-    for (const b of GLOBAL_DEFAULTS) this.defaults.set(Keymap.k('global', b.key), b);
-    for (const b of TAB_DEFAULTS) this.defaults.set(Keymap.k(b.scope ?? 'global', b.key), b);
+    for (const b of GLOBAL_DEFAULTS) {
+      this.defaults.set(Keymap.k('global', b.key), { key: b.key, command: b.command });
+    }
+    for (const b of TAB_DEFAULTS) {
+      const scope = b.scope ?? 'global';
+      this.defaults.set(Keymap.k(scope, b.key), { key: b.key, command: b.command, scope });
+    }
     for (const def of listEditors()) {
       const editorId = editorRef(def);
       if (def.shortcut) {

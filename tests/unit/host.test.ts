@@ -47,6 +47,7 @@ describe('BrowserHost', () => {
     expect(await host.listWindows()).toEqual([]);
     expect(await host.dataPath()).toBe('(browser localStorage)');
     expect(await host.isFullscreen()).toBe(false);
+    expect(await host.listModulePacks()).toEqual([]);
   });
 });
 
