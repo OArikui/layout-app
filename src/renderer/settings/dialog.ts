@@ -7,7 +7,7 @@ import {
   readResourceValues,
   resourceSettingUpdates,
 } from '../../shared/resources';
-import { getEditor, listEditors } from '../editors';
+import { editorRef, getEditor, listEditors } from '../editors';
 import { dicts, getLang, setLang, t } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
@@ -112,12 +112,13 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
   categories.push({ id: 'storage', title: labelFor('settings.storage'), kind: 'storage', sections: [] });
   for (const def of listEditors()) {
     if (!def.settings || def.settings.length === 0) continue;
+    const editorKey = editorRef(def);
     categories.push({
-      id: `editor:${def.id}`,
+      id: `editor:${editorKey}`,
       title: def.title,
       kind: 'fields',
       sections: def.settings,
-      editorId: def.id,
+      editorId: editorKey,
     });
   }
 

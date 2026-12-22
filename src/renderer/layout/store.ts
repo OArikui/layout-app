@@ -1,6 +1,7 @@
 import type { HostAPI } from '../../shared/host';
 import type { AppState, AreaNode, Dir, HeaderMode, HeaderSide, Lang, LNode, SplitNode, Workspace } from './types';
 import { genId, cloneWithNewIds } from './ops';
+import { storedEditorId } from '../module-id';
 
 const MAX_HISTORY = 100;
 const HEADER_MODES: HeaderMode[] = ['top', 'bottom', 'hidden'];
@@ -19,7 +20,21 @@ interface HistoryEntry {
 }
 
 function area(editor: string, idFactory: IdFactory): AreaNode {
-  return { kind: 'area', id: idFactory('a'), editor, state: undefined };
+  return { kind: 'area', id: idFactory('a'), editor: storedEditorId(editor), state: undefined };
+}
+
+/** Normalize legacy/qualified built-in editor ids to their stored form. */
+function normalizeEditorIds(root: LNode): void {
+  if (root.kind === 'area') {
+    root.editor = storedEditorId(root.editor);
+    return;
+  }
+  normalizeEditorIds(root.a);
+  normalizeEditorIds(root.b);
+}
+
+function normalizeStateEditors(state: AppState): void {
+  for (const ws of state.workspaces) normalizeEditorIds(ws.root);
 }
 function split(dir: Dir, ratio: number, a: LNode, b: LNode, idFactory: IdFactory): SplitNode {
   return { kind: 'split', id: idFactory('s'), dir, ratio, a, b };
@@ -86,7 +101,9 @@ function isState(x: unknown): x is AppState {
 export function parseState(text: string): AppState | null {
   try {
     const parsed: unknown = JSON.parse(text);
-    return isState(parsed) ? parsed : null;
+    if (!isState(parsed)) return null;
+    normalizeStateEditors(parsed);
+    return parsed;
   } catch {
     return null;
   }
@@ -164,6 +181,7 @@ export class Store {
   /** 履歴用スナップショット(ワークスペースの名前と木のみ) */
   snapshot(): string {
     this.beforeSerialize();
+    normalizeStateEditors(this.state);
     return JSON.stringify(this.state.workspaces);
   }
 
@@ -198,6 +216,7 @@ export class Store {
 
   private restore(entry: HistoryEntry): void {
     this.state.workspaces = JSON.parse(entry.json) as Workspace[];
+    normalizeStateEditors(this.state);
     if (entry.activeId !== null) {
       this.state.activeId = entry.activeId;
     }
@@ -371,6 +390,7 @@ export class Store {
       this.savePending = false;
       try {
         this.beforeSerialize();
+        normalizeStateEditors(this.state);
         await this.host.save(this.key, JSON.stringify(this.state));
       } catch (err) {
         console.warn('layout save failed', err);

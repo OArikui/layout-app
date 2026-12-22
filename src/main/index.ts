@@ -37,6 +37,12 @@ const rendererIndexPath = join(__dirname, '../renderer/index.html');
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 const envState = parseTrayEnv(process.env);
 const e2eMode = envState.e2e;
+// Fixture packs are opt-in so other E2E specs keep the built-in-only module list.
+const e2eModulePacks = e2eMode && process.env['LAYOUTAPP_E2E_MODULEPACKS'] === '1';
+// The IPC sender policy pins the exact app URL; include the fixture query so the
+// renderer's host calls stay trusted when fixture packs are requested.
+const rendererFileUrl = pathToFileURL(rendererIndexPath);
+if (e2eModulePacks) rendererFileUrl.searchParams.set('e2eModulePacks', '1');
 
 // GPU switches must be applied before `app.whenReady()`. Reading the settings file
 // synchronously here is the only way to honor them at startup; the renderer remains
@@ -193,6 +199,7 @@ if (!primaryInstance) {
       shouldHideOnClose: () => trayCloseToTray && trayAvailable,
       onHiddenToTray: notifyFirstHide,
       onVisibilityChanged: () => resources?.visibilityChanged(),
+      e2eModulePacks,
     });
     appWindows = windowManager;
     // Geometry must be in memory before the first window is created.
@@ -242,7 +249,7 @@ if (!primaryInstance) {
       storage,
       senderPolicy: createSenderPolicy({
         devServerUrl,
-        fileUrl: pathToFileURL(rendererIndexPath).href,
+        fileUrl: rendererFileUrl.href,
       }),
       listWindows: windowManager.listWindows,
       openWindow: windowManager.openWindow,

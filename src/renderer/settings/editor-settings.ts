@@ -1,6 +1,6 @@
 // Editor-type settings bridge: per-editor defaults + a scoped subscription that is
 // always torn down with the editor (even if the editor forgets to call its own off()).
-import { listEditors } from '../editors';
+import { editorRef, listEditors } from '../editors';
 import type { EditorSettings } from '../editors';
 import { defaultsOf } from './schema';
 import type { SettingSection } from './schema';
@@ -11,11 +11,11 @@ export interface EditorSettingsHandle {
   dispose(): void;
 }
 
-/** Every registered editor that declares settings, keyed by editor id. */
+/** Every registered module that declares settings, keyed by its stored module id. */
 export function collectEditorSections(): Record<string, SettingSection[]> {
   const out: Record<string, SettingSection[]> = {};
   for (const def of listEditors()) {
-    if (def.settings && def.settings.length > 0) out[def.id] = def.settings;
+    if (def.settings && def.settings.length > 0) out[editorRef(def)] = def.settings;
   }
   return out;
 }

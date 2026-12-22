@@ -19,11 +19,18 @@ import {
 import { applyAppearance, DEFAULT_UI_FONT_SIZE } from './settings/apply';
 import { buildAppSections, storedAppSections } from './settings/app-sections';
 import { collectEditorSections } from './settings/editor-settings';
+import { MODULE_GROUPING_KEY } from './settings/module-grouping';
 import { SettingsStore } from './settings/store';
 
 async function boot(): Promise<void> {
   const host = createHost();
   registerBuiltinEditors();
+  // Test-only fixture packs: main only sets the query in E2E mode, and the dynamic import
+  // keeps the fixtures out of the production bundle path (no disk/network loading).
+  if (new URLSearchParams(window.location.search).get('e2eModulePacks') === '1') {
+    const { registerE2EModulePacks } = await import('./e2e-modulepacks');
+    registerE2EModulePacks();
+  }
 
   const keymap = new Keymap();
   await keymap.load(host);
@@ -84,6 +91,7 @@ async function boot(): Promise<void> {
     }
     applyAppearance(settings.appValues(), appSections);
     if (change.key === 'uiFontSize') screen.layout();
+    if (change.key === MODULE_GROUPING_KEY) screen.refreshLabels();
   });
 
   // App-wide commands (invoked through the keymap or menus).

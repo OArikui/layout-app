@@ -5,6 +5,7 @@ import { dicts } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
 import { RESOURCE_DEFAULTS, RESOURCE_KEYS } from '../../shared/resources';
+import { MODULE_GROUPING_KEY } from './module-grouping';
 import type { SettingField, SettingOption, SettingSection } from './schema';
 
 export const LANGUAGE_KEY = 'language';
@@ -70,6 +71,12 @@ const releaseOptions: SettingOption[] = [
 const backgroundEditorOptions: SettingOption[] = [
   { value: 'pause', label: text('settings.resources.backgroundEditors.pause') },
   { value: 'run', label: text('settings.resources.backgroundEditors.run') },
+];
+
+const moduleGroupingOptions: SettingOption[] = [
+  { value: 'auto', label: text('settings.appearance.moduleGrouping.auto') },
+  { value: 'flat', label: text('settings.appearance.moduleGrouping.flat') },
+  { value: 'by-pack', label: text('settings.appearance.moduleGrouping.by-pack') },
 ];
 
 /** The T16 resource section. Values are also used by the main process. */
@@ -185,6 +192,14 @@ export function buildAppSections(themeNames: ReadonlyArray<string>): SettingSect
           description: text('settings.appearance.monoFontDesc'),
           default: JETBRAINS_MONO_FONT,
           options: monoFontOptions,
+        },
+        {
+          key: MODULE_GROUPING_KEY,
+          type: 'enum',
+          label: text('settings.appearance.moduleGrouping'),
+          description: text('settings.appearance.moduleGroupingDesc'),
+          default: 'auto',
+          options: moduleGroupingOptions,
         },
       ],
     },

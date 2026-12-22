@@ -52,6 +52,8 @@ export interface WindowManagerOptions {
   readonly onHiddenToTray?: () => void;
   readonly flushTimeoutMs?: number;
   readonly geometryDebounceMs?: number;
+  /** Test-only: ask the renderer to register the fixture module packs (E2E). */
+  readonly e2eModulePacks?: boolean;
 }
 
 export interface WindowManager {
@@ -276,7 +278,11 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     });
 
     if (options.devServerUrl) {
-      void window.loadURL(options.devServerUrl);
+      const url = new URL(options.devServerUrl);
+      if (options.e2eModulePacks) url.searchParams.set('e2eModulePacks', '1');
+      void window.loadURL(url.toString());
+    } else if (options.e2eModulePacks) {
+      void window.loadFile(options.rendererIndexPath, { query: { e2eModulePacks: '1' } });
     } else {
       void window.loadFile(options.rendererIndexPath);
     }

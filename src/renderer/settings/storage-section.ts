@@ -49,6 +49,8 @@ function categoryLabel(category: StorageCategory): string {
       return t('settings.storage.settings');
     case 'logs':
       return t('settings.storage.logs');
+    case 'modulepacks':
+      return t('settings.storage.modulepacks');
   }
 }
 

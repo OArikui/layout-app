@@ -33,6 +33,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   showed hidden release saves ~118 MB on GPU and ~121 MB without GPU; `lowMemoryMode`
   showed no measurable benefit and remains off by default. Added
   [ADR-0009](docs/adr/0009-resource-saving.md); docs updated.
+- M1: module packs groundwork (no code loading, no install). Public UI vocabulary is now
+  module / モジュール and module pack / モジュールパック in ja/en strings, settings section
+  titles, README/docs; internal identifiers keep their names (rename list in
+  `docs/open-questions.md`). Added a pack registry (`ModulePackDef`, built-in pack `builtin`,
+  `listPacks` / `listEditorsByPack` / `registerPack` / `getPack`, test-only
+  `registerModulePackForTests` / `clearModulePacksForTests`), qualified ids
+  (`<packId>/<moduleId>`; built-ins stay stored as plain ids for layouts, per-module
+  settings `editors.<id>` and keymap scopes `editor:<id>`, legacy layouts normalize
+  `builtin/<id>`), and the `moduleGrouping` (`auto` / `flat` / `by-pack`, default
+  `auto`) setting with a grouped module picker (non-selectable `role="group"` headers,
+  keyboard and type-ahead skip headers/disabled options, theme-token styling; a
+  missing module id gets its own trailing `editor.missing` group instead of being
+  filed under an existing pack). Added
+  `docs/schema/modulepack.schema.json` and pure validator `src/shared/modulepack.ts`
+  (`validateModulePack` / `parseModulePack`), pack id rules (`author.name`, reserved
+  `builtin`), manifest fields, semver / `apiVersion: 1`, T12 module settings, duplicate
+  checks, declared-only permissions, optional sha256 integrity and strict unknown-field
+  rejection. Added the `modulepacks` storage category and `modulepack.` data-name mapping,
+  and [ADR-0010](docs/adr/0010-modulepacks.md) (manifest, `.lmpack` archive safety,
+  enable/disable/uninstall and versioning rules, plus M2 handoff notes for shortcut
+  collisions, prototype-safe `integrity.files` handling and a manifest size limit). Unit
+  tests for the validator, ids, grouping and grouped dropdown, plus the E2E
+  grouping/flat/persistence test with test-only fixture packs. `parseModulePack` strips a
+  leading UTF-8 BOM; `docs/schema/modulepack.schema.json` now matches the validator for
+  case-insensitive/symbol key combos, per-segment entry paths, `integrity.files` property
+  paths and `maxItems` limits (`settings` 32 sections / 64 fields / 64 options, `keymap`
+  64, `permissions` 7) with matching `too-many` errors. Added `ajv` (devDependency) and a
+  shared valid/invalid corpus test asserting schema and `validateModulePack` agree (with
+  documented exclusions for rules JSON Schema cannot express).
 
 ## [0.2.0] - Unreleased
 
