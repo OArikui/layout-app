@@ -211,16 +211,20 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   レイアウト読み込みでは旧素 ID・`builtin/<id>` を組み込みへ正規化し、保存では組み込みを素の ID に戻す。
   設定キー `editors.<保存 ID>`、設定カテゴリ `editor:<保存 ID>`、キーマップスコープ
   `editor:<保存 ID>` も同じ規則（`editor:clock` は不変）。
-- モジュール選択のグループ表示: 設定 `ui.moduleGrouping`（`auto` / `flat` / `by-pack`、既定 `auto`）。
+- モジュール選択のグループ表示: 設定 `moduleGrouping`（`auto` / `flat` / `by-pack`、既定 `auto`）。
   `auto` は登録パックが 2 以上なら `by-pack`、1 つなら `flat`。`Dropdown` は非選択のグループ見出し
   （`role="group"` + `aria-labelledby`）を持て、矢印・Home/End・タイプアヘッドは見出しと無効項目を飛ばす。
   フラット表示の既存 DOM / ID は不変。エリアヘッダーのモジュール選択が使用する。
 - マニフェスト: `modulepack.json` の JSON Schema `docs/schema/modulepack.schema.json` と純粋検証器
   `src/shared/modulepack.ts`（`validateModulePack` / `parseModulePack`、DOM/Node 非依存）。ID 規則
   （`author.name`・`builtin` 予約）、ja/en 名・タイトル、semver、`apiVersion: 1`、モジュール一覧
-  （一意 ID・安全な相対 `.js` エントリ・ショートカット/キーマップ・T12 設定）、宣言のみの `permissions`、
-  任意の `integrity`（sha256）を検証し、未知フィールドを全階層で拒否する。エラーは `path` / `code` /
-  メッセージを持つ。
+  （一意 ID・セグメント単位で検査する安全な相対 `.js` エントリ・大小文字/記号キー対応のショートカット/
+  キーマップ・T12 設定）、宣言のみの `permissions`、任意の `integrity`（sha256）を検証し、未知フィールドを
+  全階層で拒否する。配列上限（`modules` 64・`keymap` 64・`settings` 32 節・節あたり `fields` 64・
+  フィールドあたり `options` 64・`permissions` 7）は検証器の `too-many` とスキーマの `maxItems` が一致。
+  先頭の UTF-8 BOM（U+FEFF）だけを除去してから JSON 解析する。スキーマと検証器の判定一致は ajv を使った
+  共有コーパスの単体テストで確認し、スキーマで表現できない規則は除外リストに理由付きで明記する。
+  エラーは `path` / `code` / メッセージを持つ。
 - 配布・保存: 開発時はフォルダ、配布物は単一 zip の `.lmpack`（M1 は仕様のみ）。展開時の zip-slip 防止・
   リンク禁止・サイズ/件数上限・検証後の原子的配置は M2/M3。保存先カテゴリ `modulepacks` を追加
   （`<base>/modulepacks`、Storage 画面に表示、`modulepack.` 名はこのカテゴリへ）。
@@ -286,7 +290,7 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
 - 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、モジュール設定は `editors.<保存 ID>`(エリア単位ではなく種別単位; 組み込みは `editors.clock`、外部は `editors.acme.tools/scratchpad`)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。
-- 外観: テーマは `listThemeNames()`(ユーザーテーマ含む)から選択し、`loadTheme` で即時適用する(`Ctrl+Alt+T` と同じ経路)。フォントは `--font-ui` / `--font-mono` / `--font-size-ui` に即時反映する。フォント名は `; { } url(`・制御文字・改行・200 文字超を拒否する。モジュール選択のグループ表示 (`ui.moduleGrouping`: `auto` / `flat` / `by-pack`) もここで設定し、変更はヘッダーの選択肢へ即時反映する。
+- 外観: テーマは `listThemeNames()`(ユーザーテーマ含む)から選択し、`loadTheme` で即時適用する(`Ctrl+Alt+T` と同じ経路)。フォントは `--font-ui` / `--font-mono` / `--font-size-ui` に即時反映する。フォント名は `; { } url(`・制御文字・改行・200 文字超を拒否する。モジュール選択のグループ表示 (`moduleGrouping`: `auto` / `flat` / `by-pack`) もここで設定し、変更はヘッダーの選択肢へ即時反映する。
 - モジュール: `EditorDef.settings?: SettingSection[]` を任意で宣言すると、その種別のカテゴリが増える。`EditorContext.settings.get(key)` / `onChange(listener)` を提供し、購読は `Screen` がモジュール破棄時に必ず解除する。内蔵の時計は 24 時間表示と秒表示に使う。
 - 操作: カテゴリは矢印キー(roving tabindex)で移動、Tab はダイアログ内に閉じ込め、Esc で閉じて元のフォーカスへ戻す。変更は即時保存し、項目ごとのリセットとセクション単位のリセット(確認あり)を持つ。IME 変換中はショートカットを発火しない。最後のカテゴリはメモリ上で覚える。
 - キーマップは読み取り専用(既定と `keymap.json` 上書きの解決結果、ファイルの場所、フォルダを開く)。編集 UI は将来の課題。保存先は T13 の画面をこのシェルへ移した。

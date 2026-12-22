@@ -52,6 +52,7 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
+      "maxItems": 7,
       "items": { "$ref": "#/$defs/permission" },
       "description": "Declarations only. M1 never grants or enforces permissions (M3)."
     },
@@ -81,31 +82,35 @@
         "entry": {
           "type": "string",
           "maxLength": 200,
-          "pattern": "^(?!/)(?!.*\\\\)(?!.*:)(?!.*(^|/)\\.\\.?/)(?!.*//)(?!.*\\.$)(?!.* )(?!.*\\.$).+\\.js$",
-          "description": "Safe pack-relative .js entry path; no .., backslashes, drive letters or absolute paths."
+          "pattern": "^(?=.*\\.js$)(?:(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)/)*(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)$",
+          "description": "Safe pack-relative .js entry path: segments must not be empty, '.', '..' or end in a dot/space; no backslashes, colons, control characters or absolute paths."
         },
-        "shortcut": {
-          "type": "string",
-          "maxLength": 80,
-          "pattern": "^(?:(?:ctrl|alt|shift|meta|control|cmd|command|option)\\+)*(?:[a-z0-9]|f(?:[1-9]|1[0-9]|2[0-4])|space|escape|enter|tab|backspace|delete|pageup|pagedown|home|end|left|right|up|down|contextmenu)$",
-          "description": "Optional global shortcut that focuses an area running this module."
-        },
+        "shortcut": { "$ref": "#/$defs/keyCombo" },
         "keymap": {
           "type": "array",
+          "maxItems": 64,
           "items": { "$ref": "#/$defs/keyBinding" }
         },
         "settings": {
           "type": "array",
+          "maxItems": 32,
           "items": { "$ref": "#/$defs/settingSection" }
         }
       }
+    },
+    "keyCombo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^(?:\\s*(?:[cC][tT][rR][lL]|[cC][oO][nN][tT][rR][oO][lL]|[aA][lL][tT]|[oO][pP][tT][iI][oO][nN]|[sS][hH][iI][fF][tT]|[mM][eE][tT][aA]|[cC][mM][dD]|[cC][oO][mM][mM][aA][nN][dD])\\s*\\+)*\\s*(?:[a-zA-Z0-9]|[fF](?:[1-9]|1[0-9]|2[0-4])|[sS][pP][aA][cC][eE]|[eE][sS][cC][aA][pP][eE]|[eE][nN][tT][eE][rR]|[tT][aA][bB]|[bB][aA][cC][kK][sS][pP][aA][cC][eE]|[dD][eE][lL][eE][tT][eE]|[pP][aA][gG][eE][uU][pP]|[pP][aA][gG][eE][dD][oO][wW][nN]|[hH][oO][mM][eE]|[eE][nN][dD]|[lL][eE][fF][tT]|[rR][iI][gG][hH][tT]|[uU][pP]|[dD][oO][wW][nN]|[cC][oO][nN][tT][eE][xX][tT][mM][eE][nN][uU]|[eE][sS][cC]|[dD][eE][lL]|[pP][gG][uU][pP]|[pP][gG][dD][nN]|[pP][gG][dD][oO][wW][nN]|[sS][pP][aA][cC][eE][bB][aA][rR]|[rR][eE][tT][uU][rR][nN]|[aA][rR][rR][oO][wW][lL][eE][fF][tT]|[aA][rR][rR][oO][wW][rR][iI][gG][hH][tT]|[aA][rR][rR][oO][wW][uU][pP]|[aA][rR][rR][oO][wW][dD][oO][wW][nN]|[^a-zA-Z0-9\\s+])\\s*(?:\\+\\s*(?:[cC][tT][rR][lL]|[cC][oO][nN][tT][rR][oO][lL]|[aA][lL][tT]|[oO][pP][tT][iI][oO][nN]|[sS][hH][iI][fF][tT]|[mM][eE][tT][aA]|[cC][mM][dD]|[cC][oO][mM][mM][aA][nN][dD])\\s*)*$",
+      "description": "Key combo in the app keymap syntax: modifiers (ctrl/alt/shift/meta and aliases) plus exactly one key; case-insensitive, symbol keys allowed."
     },
     "keyBinding": {
       "type": "object",
       "additionalProperties": false,
       "required": ["key", "command"],
       "properties": {
-        "key": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "key": { "$ref": "#/$defs/keyCombo" },
         "command": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
@@ -126,6 +131,7 @@
         "fields": {
           "type": "array",
           "minItems": 1,
+          "maxItems": 64,
           "items": { "$ref": "#/$defs/settingField" }
         }
       }
@@ -146,6 +152,7 @@
         "default": {},
         "options": {
           "type": "array",
+          "maxItems": 64,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -206,6 +213,11 @@
         "files": {
           "type": "object",
           "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(?:(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)/)*(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)$"
+          },
           "additionalProperties": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"

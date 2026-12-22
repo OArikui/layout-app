@@ -15,6 +15,10 @@ export const MAX_PACK_ID_LENGTH = 64;
 export const MAX_MODULE_ID_LENGTH = 48;
 export const MAX_PACK_PATH_LENGTH = 200;
 export const MAX_PACK_MODULES = 64;
+export const MAX_MODULE_KEYMAP = 64;
+export const MAX_MODULE_SETTINGS_SECTIONS = 32;
+export const MAX_SETTING_FIELDS = 64;
+export const MAX_SETTING_OPTIONS = 64;
 export const RESERVED_PACK_IDS: ReadonlyArray<string> = ['builtin'];
 
 /** Initial permission vocabulary. M1 only validates declarations; nothing is enforced yet. */
@@ -28,6 +32,7 @@ export const PACK_PERMISSIONS = [
   'fs:data',
 ] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
+export const MAX_PACK_PERMISSIONS = PACK_PERMISSIONS.length;
 
 export interface LocalizedText {
   ja: string;
@@ -289,6 +294,10 @@ function validateKeymap(ctx: ValidateContext, value: unknown, path: string): voi
     fail(ctx, path, 'invalid-keymap', 'Expected an array of { key, command }');
     return;
   }
+  if (value.length > MAX_MODULE_KEYMAP) {
+    fail(ctx, path, 'too-many', `A module may have at most ${MAX_MODULE_KEYMAP} key bindings`);
+    return;
+  }
   for (let i = 0; i < value.length; i += 1) {
     const entry = value[i];
     const at = `${path}[${i}]`;
@@ -356,6 +365,13 @@ function validateSettingField(ctx: ValidateContext, value: unknown, path: string
   if (value.options !== undefined) {
     if (!Array.isArray(value.options)) {
       fail(ctx, `${path}.options`, 'invalid-setting', 'options must be an array');
+    } else if (value.options.length > MAX_SETTING_OPTIONS) {
+      fail(
+        ctx,
+        `${path}.options`,
+        'too-many',
+        `At most ${MAX_SETTING_OPTIONS} options are allowed per field`,
+      );
     } else {
       enumValues = [];
       for (let i = 0; i < value.options.length; i += 1) {
@@ -429,6 +445,15 @@ function validateSettings(ctx: ValidateContext, value: unknown, path: string): v
     fail(ctx, path, 'invalid-setting', 'settings must be an array of sections');
     return;
   }
+  if (value.length > MAX_MODULE_SETTINGS_SECTIONS) {
+    fail(
+      ctx,
+      path,
+      'too-many',
+      `A module may have at most ${MAX_MODULE_SETTINGS_SECTIONS} settings sections`,
+    );
+    return;
+  }
   const sectionIds = new Set<string>();
   const fieldKeys = new Set<string>();
   for (let i = 0; i < value.length; i += 1) {
@@ -449,6 +474,15 @@ function validateSettings(ctx: ValidateContext, value: unknown, path: string): v
     localizedField(ctx, section.title, `${at}.title`, 120);
     if (!Array.isArray(section.fields) || section.fields.length === 0) {
       fail(ctx, `${at}.fields`, 'invalid-setting', 'Section needs a non-empty fields array');
+      continue;
+    }
+    if (section.fields.length > MAX_SETTING_FIELDS) {
+      fail(
+        ctx,
+        `${at}.fields`,
+        'too-many',
+        `A section may have at most ${MAX_SETTING_FIELDS} fields`,
+      );
       continue;
     }
     for (let j = 0; j < section.fields.length; j += 1) {
@@ -525,6 +559,10 @@ function validateUrl(ctx: ValidateContext, value: unknown, path: string): void {
 function validatePermissions(ctx: ValidateContext, value: unknown, path: string): void {
   if (!Array.isArray(value)) {
     fail(ctx, path, 'invalid-permission', 'permissions must be an array');
+    return;
+  }
+  if (value.length > MAX_PACK_PERMISSIONS) {
+    fail(ctx, path, 'too-many', `permissions may list at most ${MAX_PACK_PERMISSIONS} entries`);
     return;
   }
   const seen = new Set<string>();
@@ -703,9 +741,11 @@ function normalizeCombo(raw: string): string {
 
 /** Parses JSON text and validates it. Invalid JSON is reported at path `""`. */
 export function parseModulePack(text: string): ModulePackValidationResult {
+  // Windows editors may save UTF-8 with a leading BOM; only that leading U+FEFF is ignored.
+  const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = JSON.parse(source);
   } catch (err) {
     return {
       ok: false,

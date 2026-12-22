@@ -1,6 +1,6 @@
-// Module picker grouping setting (`ui.moduleGrouping`). Pure helpers.
+// Module picker grouping setting (`moduleGrouping`). Pure helpers.
 
-export const MODULE_GROUPING_KEY = 'ui.moduleGrouping';
+export const MODULE_GROUPING_KEY = 'moduleGrouping';
 
 export const MODULE_GROUPING_VALUES = ['auto', 'flat', 'by-pack'] as const;
 export type ModuleGrouping = (typeof MODULE_GROUPING_VALUES)[number];

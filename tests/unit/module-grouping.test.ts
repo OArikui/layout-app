@@ -8,7 +8,7 @@ import {
 } from '../../src/renderer/editors';
 import { Keymap } from '../../src/renderer/keymap';
 import { Store } from '../../src/renderer/layout/store';
-import { findArea } from '../../src/renderer/layout/ops';
+import { findArea, setEditor } from '../../src/renderer/layout/ops';
 import { buildAppSections, storedAppSections } from '../../src/renderer/settings/app-sections';
 import { collectEditorSections } from '../../src/renderer/settings/editor-settings';
 import {
@@ -49,7 +49,38 @@ function closeOpenDropdown(): void {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 }
 
-describe('ui.moduleGrouping setting', () => {
+/** Mounts a Screen on a sized root element with a fresh layout and settings store. */
+async function mountScreen(
+  storeKey: string,
+): Promise<{ screenEl: HTMLElement; store: Store; screen: Screen; settings: SettingsStore }> {
+  document.body.innerHTML = '<div id="screen"></div><div id="statusbar"></div>';
+  const screenEl = document.getElementById('screen') as HTMLElement;
+  Object.defineProperty(screenEl, 'clientWidth', { value: 1000, configurable: true });
+  Object.defineProperty(screenEl, 'clientHeight', { value: 700, configurable: true });
+  screenEl.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700, x: 0, y: 0, toJSON() {} }) as DOMRect;
+  const host = createFakeHost();
+  const keymap = new Keymap();
+  await keymap.load(host);
+  const store = await Store.create(host, storeKey);
+  const sections = buildAppSections([]);
+  const settings = await SettingsStore.create(
+    host,
+    storedAppSections(sections),
+    collectEditorSections(),
+  );
+  const screen = new Screen(
+    screenEl,
+    store,
+    document.getElementById('statusbar') as HTMLElement,
+    host,
+    keymap,
+    settings,
+  );
+  return { screenEl, store, screen, settings };
+}
+
+describe('moduleGrouping setting', () => {
   it('coerces values and resolves auto from the registered pack count', () => {
     expect(coerceModuleGrouping('auto')).toBe('auto');
     expect(coerceModuleGrouping('flat')).toBe('flat');
@@ -70,7 +101,7 @@ describe('ui.moduleGrouping setting', () => {
     const appearance = sections.find((section) => section.id === 'appearance');
     const field = appearance?.fields.find((f) => f.key === MODULE_GROUPING_KEY);
     expect(field).toBeDefined();
-    if (!field) throw new Error('missing ui.moduleGrouping field');
+    if (!field) throw new Error('missing moduleGrouping field');
     expect(field.type).toBe('enum');
     expect(field.default).toBe('auto');
     expect(field.options?.map((o) => o.value)).toEqual(['auto', 'flat', 'by-pack']);
@@ -102,30 +133,7 @@ describe('ui.moduleGrouping setting', () => {
       { id: 'example.notes', name: { ja: 'サンプルノート', en: 'Sample Notes' } },
       [{ id: 'checklist', title: { ja: 'チェックリスト', en: 'Checklist' } }],
     );
-    document.body.innerHTML = '<div id="screen"></div><div id="statusbar"></div>';
-    const screenEl = document.getElementById('screen') as HTMLElement;
-    Object.defineProperty(screenEl, 'clientWidth', { value: 1000, configurable: true });
-    Object.defineProperty(screenEl, 'clientHeight', { value: 700, configurable: true });
-    screenEl.getBoundingClientRect = () =>
-      ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700, x: 0, y: 0, toJSON() {} }) as DOMRect;
-    const host = createFakeHost();
-    const keymap = new Keymap();
-    await keymap.load(host);
-    const store = await Store.create(host, 'layout.grouping');
-    const sections = buildAppSections([]);
-    const settings = await SettingsStore.create(
-      host,
-      storedAppSections(sections),
-      collectEditorSections(),
-    );
-    const screen = new Screen(
-      screenEl,
-      store,
-      document.getElementById('statusbar') as HTMLElement,
-      host,
-      keymap,
-      settings,
-    );
+    const { screenEl, store, screen, settings } = await mountScreen('layout.grouping');
 
     const trigger = screenEl.querySelector('.editor-select') as HTMLElement;
     const groupLabels = (): string[] =>
@@ -167,6 +175,44 @@ describe('ui.moduleGrouping setting', () => {
     expect(area.querySelector('.ed-test-module')?.getAttribute('data-module-id')).toBe(
       'acme.tools/scratchpad',
     );
+    closeOpenDropdown();
+  });
+
+  it('puts a missing module id in its own trailing group, not under the last pack heading', async () => {
+    registerModulePackForTests(
+      { id: 'acme.tools', name: { ja: 'Acme ツール', en: 'Acme Tools' } },
+      [{ id: 'scratchpad', title: { ja: 'スクラッチパッド', en: 'Scratchpad' } }],
+    );
+    registerModulePackForTests(
+      { id: 'example.notes', name: { ja: 'サンプルノート', en: 'Sample Notes' } },
+      [{ id: 'checklist', title: { ja: 'チェックリスト', en: 'Checklist' } }],
+    );
+    const { screenEl, store } = await mountScreen('layout.grouping-missing');
+    const area = screenEl.querySelector<HTMLElement>('.area');
+    const areaId = area?.dataset.areaId;
+    if (!areaId) throw new Error('area missing');
+    store.commit(setEditor(store.root, areaId, 'ghost.pack/missing'));
+
+    const trigger = area?.querySelector('.editor-select') as HTMLElement;
+    trigger.click();
+    const groups = [...document.querySelectorAll('.ui-dropdown-group')].map((group) => ({
+      label: group.querySelector('.ui-dropdown-group-label')?.textContent ?? '',
+      values: [...group.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (el) => el.dataset.value ?? '',
+      ),
+    }));
+    expect(groups.map((g) => g.label)).toEqual([
+      '組み込み',
+      'Acme ツール',
+      'サンプルノート',
+      dicts.ja['editor.missing'],
+    ]);
+    expect(groups[2]?.values).not.toContain('ghost.pack/missing');
+    expect(groups[groups.length - 1]?.values).toEqual(['ghost.pack/missing']);
+    const missingOption = document.querySelector<HTMLElement>(
+      '[role="option"][data-value="ghost.pack/missing"]',
+    );
+    expect(missingOption?.textContent).toBe('⚠ ghost.pack/missing');
     closeOpenDropdown();
   });
 });

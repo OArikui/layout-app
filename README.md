@@ -145,7 +145,7 @@ UTF-8（BOM 付きも可）の JSON で、形式は `{ "bindings": [ ... ] }`:
 **Settings（`Ctrl+,`、歯車ボタン、`app.settings`）**。カテゴリ: General（言語 ja / en、close-to-tray）、Appearance
 （テーマ `dark` / `dark-contrast` / ユーザーテーマ、UI フォント、UI フォントサイズ 10–24 px（数値は Enter / フォーカス
 移動で確定、↑↓ で 1 ずつ、`Ctrl+0` で既定の 12 px に戻す）、等幅フォント、モジュールのグループ表示
-`ui.moduleGrouping`: `auto`（登録パックが 2 つ以上ならパック別、1 つならフラット）/ `flat` / `by-pack`）、
+`moduleGrouping`: `auto`（登録パックが 2 つ以上ならパック別、1 つならフラット）/ `flat` / `by-pack`）、
 Resources（`ready` / `balanced` / `saver` / `custom` プリセット、非表示時のウィンドウ解放 `releaseWhenHidden`、GPU
 ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・モジュールタイマー、実験的な低メモリモード
 （起動時のみ、既定オフ）、2 秒更新のプロセス使用量モニター）、

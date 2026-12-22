@@ -65,7 +65,7 @@ test('header picker groups modules by pack, flattens on setting, skips headers a
     const dialog = page.locator('[data-settings-dialog]');
     await expect(dialog).toBeVisible();
     await dialog.locator('[data-category-id="appearance"]').click();
-    const groupingTrigger = dialog.locator('[data-setting-key="ui.moduleGrouping"] .ui-dropdown-trigger');
+    const groupingTrigger = dialog.locator('[data-setting-key="moduleGrouping"] .ui-dropdown-trigger');
     await groupingTrigger.click();
     const settingPopup = page.locator('.ui-dropdown-popup');
     await expect(settingPopup).toBeVisible();

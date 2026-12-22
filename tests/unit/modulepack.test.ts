@@ -1,12 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import Ajv2020 from 'ajv/dist/2020';
 import {
   isValidKeyCombo,
   isValidModuleId,
   isValidPackId,
   isValidSemver,
   isSafePackPath,
+  MAX_MODULE_KEYMAP,
+  MAX_MODULE_SETTINGS_SECTIONS,
+  MAX_PACK_PERMISSIONS,
+  MAX_SETTING_FIELDS,
+  MAX_SETTING_OPTIONS,
   parseModulePack,
   validateModulePack,
 } from '../../src/shared/modulepack';
@@ -111,6 +117,10 @@ describe('module pack id/path helpers', () => {
     expect(isValidKeyCombo('shift+f5')).toBe(true);
     expect(isValidKeyCombo('ctrl+alt+space')).toBe(true);
     expect(isValidKeyCombo('r')).toBe(true);
+    expect(isValidKeyCombo('Shift+F5')).toBe(true);
+    expect(isValidKeyCombo('Option+ArrowLeft')).toBe(true);
+    expect(isValidKeyCombo('Ctrl+,')).toBe(true);
+    expect(isValidKeyCombo('ctrl+alt+!')).toBe(true);
     expect(isValidKeyCombo('shift+f25')).toBe(false);
     expect(isValidKeyCombo('ctrl+')).toBe(false);
     expect(isValidKeyCombo('')).toBe(false);
@@ -157,6 +167,14 @@ describe('validateModulePack', () => {
     expectError(validateModulePack([]), 'shape', '');
     expectError(parseModulePack('{ not json'), 'shape', '');
     expect(parseModulePack(JSON.stringify(validManifest())).ok).toBe(true);
+  });
+
+  it('strips a leading UTF-8 BOM before parsing JSON', () => {
+    const text = JSON.stringify(validManifest());
+    expect(parseModulePack(`\uFEFF${text}`).ok).toBe(true);
+    expectError(parseModulePack('\uFEFF{ not json'), 'shape', '');
+    // Only a leading BOM is ignored; one after the JSON text still makes it invalid.
+    expectError(parseModulePack(`${text}\uFEFF`), 'shape', '');
   });
 
   it('reports every missing required root field', () => {
@@ -361,12 +379,631 @@ describe('validateModulePack', () => {
     }));
     expectError(validateModulePack(many), 'too-many', 'modules');
   });
+
+  it('caps keymap, settings sections/fields/options and permissions with too-many', () => {
+    const withModule = (patch: (module: Record<string, unknown>) => void): Record<string, unknown> => {
+      const raw = validManifest();
+      patch((raw.modules as Array<Record<string, unknown>>)[0] as Record<string, unknown>);
+      return raw;
+    };
+    const section = (i: number): Record<string, unknown> => ({
+      id: `section-${i}`,
+      title: { ja: '節', en: 'Section' },
+      fields: [{ key: `key-${i}`, type: 'boolean', label: { ja: '項', en: 'Field' }, default: false }],
+    });
+
+    const tooManyKeymap = withModule((module) => {
+      module.keymap = Array.from({ length: MAX_MODULE_KEYMAP + 1 }, () => ({
+        key: 'r',
+        command: 'refresh',
+      }));
+    });
+    expectError(validateModulePack(tooManyKeymap), 'too-many', 'modules[0].keymap');
+
+    const tooManySections = withModule((module) => {
+      module.settings = Array.from({ length: MAX_MODULE_SETTINGS_SECTIONS + 1 }, (_, i) => section(i));
+    });
+    expectError(validateModulePack(tooManySections), 'too-many', 'modules[0].settings');
+
+    const tooManyFields = withModule((module) => {
+      module.settings = [
+        {
+          id: 's',
+          title: { ja: '節', en: 'Section' },
+          fields: Array.from({ length: MAX_SETTING_FIELDS + 1 }, (_, i) => ({
+            key: `key-${i}`,
+            type: 'boolean',
+            label: { ja: '項', en: 'Field' },
+            default: false,
+          })),
+        },
+      ];
+    });
+    expectError(validateModulePack(tooManyFields), 'too-many', 'modules[0].settings[0].fields');
+
+    const tooManyOptions = withModule((module) => {
+      module.settings = [
+        {
+          id: 's',
+          title: { ja: '節', en: 'Section' },
+          fields: [
+            {
+              key: 'mode',
+              type: 'enum',
+              label: { ja: 'モード', en: 'Mode' },
+              default: 'v0',
+              options: Array.from({ length: MAX_SETTING_OPTIONS + 1 }, (_, i) => ({
+                value: `v${i}`,
+                label: { ja: `値${i}`, en: `Value ${i}` },
+              })),
+            },
+          ],
+        },
+      ];
+    });
+    expectError(
+      validateModulePack(tooManyOptions),
+      'too-many',
+      'modules[0].settings[0].fields[0].options',
+    );
+
+    const tooManyPermissions = validManifest();
+    tooManyPermissions.permissions = Array.from({ length: MAX_PACK_PERMISSIONS + 1 }, () => 'tray');
+    expectError(validateModulePack(tooManyPermissions), 'too-many', 'permissions');
+
+    // At the limits the same shapes are accepted.
+    const atLimitKeymap = withModule((module) => {
+      module.keymap = Array.from({ length: MAX_MODULE_KEYMAP }, () => ({
+        key: 'r',
+        command: 'refresh',
+      }));
+    });
+    expect(validateModulePack(atLimitKeymap).ok).toBe(true);
+    const atLimitSections = withModule((module) => {
+      module.settings = Array.from({ length: MAX_MODULE_SETTINGS_SECTIONS }, (_, i) => section(i));
+    });
+    expect(validateModulePack(atLimitSections).ok).toBe(true);
+  });
 });
+
+const SCHEMA_PATH = join(__dirname, '..', '..', 'docs', 'schema', 'modulepack.schema.json');
+
+interface ManifestCase {
+  name: string;
+  manifest: Record<string, unknown>;
+}
+
+function manifestCase(name: string, patch: (raw: Record<string, unknown>) => void): ManifestCase {
+  const manifest = validManifest();
+  patch(manifest);
+  return { name, manifest };
+}
+
+function firstModule(raw: Record<string, unknown>): Record<string, unknown> {
+  return (raw.modules as Array<Record<string, unknown>>)[0] as Record<string, unknown>;
+}
+
+function firstSection(raw: Record<string, unknown>): Record<string, unknown> {
+  return ((firstModule(raw).settings as Array<Record<string, unknown>>)[0] ?? {}) as Record<
+    string,
+    unknown
+  >;
+}
+
+function fieldCase(
+  name: string,
+  patch: (field: Record<string, unknown>) => void,
+  index = 0,
+): ManifestCase {
+  return manifestCase(name, (raw) => {
+    const fields = firstSection(raw).fields as Array<Record<string, unknown>>;
+    patch(fields[index] as Record<string, unknown>);
+  });
+}
+
+function sectionCase(
+  name: string,
+  patch: (section: Record<string, unknown>) => void,
+): ManifestCase {
+  return manifestCase(name, (raw) => patch(firstSection(raw)));
+}
+
+function moduleCase(
+  name: string,
+  patch: (module: Record<string, unknown>) => void,
+): ManifestCase {
+  return manifestCase(name, (raw) => patch(firstModule(raw)));
+}
+
+function buildParityCorpus(): {
+  validCases: ManifestCase[];
+  invalidCases: ManifestCase[];
+  limitationCases: ManifestCase[];
+} {
+  const validCases: ManifestCase[] = [
+    { name: 'complete manifest', manifest: validManifest() },
+    {
+      name: 'minimal manifest',
+      manifest: {
+        id: 'example.notes',
+        name: { ja: 'メモ', en: 'Notes' },
+        version: '0.1.0',
+        apiVersion: 1,
+        description: 'Plain string description',
+        modules: [{ id: 'notes', title: { ja: 'メモ', en: 'Notes' }, entry: 'notes.js' }],
+      },
+    },
+    moduleCase('uppercase, alias, spaced and symbol shortcuts', (module) => {
+      module.shortcut = 'Shift+F5';
+      module.keymap = [
+        { key: 'Option+ArrowLeft', command: 'refresh' },
+        { key: 'Ctrl+,', command: 'settings' },
+        { key: ' alt + ! ', command: 'bang' },
+      ];
+    }),
+    moduleCase('entry with dotted and spaced segments', (module) => {
+      module.entry = 'modules/my mod.v1/app.js';
+    }),
+    manifestCase('all permissions', (raw) => {
+      raw.permissions = [
+        'tray',
+        'notifications',
+        'server:loopback',
+        'server:public',
+        'network',
+        'schedule',
+        'fs:data',
+      ];
+    }),
+  ];
+
+  const invalidCases: ManifestCase[] = [
+    manifestCase('root unknown field', (raw) => {
+      raw.mystery = true;
+    }),
+    manifestCase('missing id', (raw) => {
+      delete raw.id;
+    }),
+    manifestCase('missing name', (raw) => {
+      delete raw.name;
+    }),
+    manifestCase('missing version', (raw) => {
+      delete raw.version;
+    }),
+    manifestCase('missing apiVersion', (raw) => {
+      delete raw.apiVersion;
+    }),
+    manifestCase('missing modules', (raw) => {
+      delete raw.modules;
+    }),
+    manifestCase('reserved pack id', (raw) => {
+      raw.id = 'builtin';
+    }),
+    manifestCase('uppercase pack id', (raw) => {
+      raw.id = 'Acme.Tools';
+    }),
+    manifestCase('pack id without dot', (raw) => {
+      raw.id = 'acme';
+    }),
+    manifestCase('pack id too long', (raw) => {
+      raw.id = `${'a'.repeat(60)}.tool`;
+    }),
+    manifestCase('invalid version', (raw) => {
+      raw.version = '1.2';
+    }),
+    manifestCase('invalid minAppVersion', (raw) => {
+      raw.minAppVersion = 'v0.2.0';
+    }),
+    manifestCase('unsupported apiVersion', (raw) => {
+      raw.apiVersion = 2;
+    }),
+    manifestCase('empty description string', (raw) => {
+      raw.description = '';
+    }),
+    manifestCase('localized description with unknown field', (raw) => {
+      raw.description = { ja: '説明', en: 'Description', fr: 'Description' };
+    }),
+    manifestCase('localized description missing en', (raw) => {
+      raw.description = { ja: '説明' };
+    }),
+    manifestCase('too-long author', (raw) => {
+      raw.author = 'a'.repeat(121);
+    }),
+    manifestCase('non-http homepage', (raw) => {
+      raw.homepage = 'file:///etc/passwd';
+    }),
+    manifestCase('too-long homepage', (raw) => {
+      raw.homepage = `https://example.com/${'a'.repeat(300)}`;
+    }),
+    manifestCase('empty modules', (raw) => {
+      raw.modules = [];
+    }),
+    manifestCase('too many modules', (raw) => {
+      raw.modules = Array.from({ length: 65 }, (_, i) => ({
+        id: `module-${i}`,
+        title: { ja: '題', en: 'Title' },
+        entry: `modules/module-${i}.js`,
+      }));
+    }),
+    moduleCase('module unknown field', (module) => {
+      module.hidden = true;
+    }),
+    moduleCase('invalid module id', (module) => {
+      module.id = 'Bad_Id';
+    }),
+    moduleCase('module id too long', (module) => {
+      module.id = `a${'b'.repeat(48)}`;
+    }),
+    moduleCase('module title missing ja', (module) => {
+      module.title = { en: 'Title' };
+    }),
+    moduleCase('entry escapes with ..', (module) => {
+      module.entry = '../escape.js';
+    }),
+    moduleCase('entry has dot segment', (module) => {
+      module.entry = 'modules/./mod.js';
+    }),
+    moduleCase('entry has dotdot segment', (module) => {
+      module.entry = 'modules/../mod.js';
+    }),
+    moduleCase('entry segment ends with dot', (module) => {
+      module.entry = 'modules/name./mod.js';
+    }),
+    moduleCase('entry segment ends with space', (module) => {
+      module.entry = 'modules/name /mod.js';
+    }),
+    moduleCase('entry has empty segment', (module) => {
+      module.entry = 'modules//mod.js';
+    }),
+    moduleCase('entry has backslash', (module) => {
+      module.entry = 'modules\\mod.js';
+    }),
+    moduleCase('entry has colon', (module) => {
+      module.entry = 'C:mod.js';
+    }),
+    moduleCase('entry is absolute', (module) => {
+      module.entry = '/mod.js';
+    }),
+    moduleCase('entry has control character', (module) => {
+      module.entry = 'mod\u0001.js';
+    }),
+    moduleCase('entry is not .js', (module) => {
+      module.entry = 'modules/mod.ts';
+    }),
+    moduleCase('entry too long', (module) => {
+      module.entry = `${'a/'.repeat(100)}mod.js`;
+    }),
+    moduleCase('invalid shortcut', (module) => {
+      module.shortcut = 'ctrl+notakey';
+    }),
+    moduleCase('shortcut f25', (module) => {
+      module.shortcut = 'shift+f25';
+    }),
+    moduleCase('shortcut trailing plus', (module) => {
+      module.shortcut = 'ctrl+';
+    }),
+    moduleCase('shortcut too long', (module) => {
+      module.shortcut = `${'ctrl+'.repeat(16)}a`;
+    }),
+    moduleCase('keymap unknown field', (module) => {
+      module.keymap = [{ key: 'r', command: 'refresh', extra: 1 }];
+    }),
+    moduleCase('keymap invalid key', (module) => {
+      module.keymap = [{ key: 'bad combo', command: 'refresh' }];
+    }),
+    moduleCase('keymap invalid command', (module) => {
+      module.keymap = [{ key: 'r', command: 'not a command' }];
+    }),
+    moduleCase('too many keymap entries', (module) => {
+      module.keymap = Array.from({ length: MAX_MODULE_KEYMAP + 1 }, () => ({
+        key: 'r',
+        command: 'refresh',
+      }));
+    }),
+    sectionCase('settings section unknown field', (section) => {
+      section.extra = 1;
+    }),
+    sectionCase('settings section invalid id', (section) => {
+      section.id = '1bad';
+    }),
+    sectionCase('settings section empty fields', (section) => {
+      section.fields = [];
+    }),
+    manifestCase('too many settings sections', (raw) => {
+      firstModule(raw).settings = Array.from(
+        { length: MAX_MODULE_SETTINGS_SECTIONS + 1 },
+        (_, i) => ({
+          id: `s${i}`,
+          title: { ja: '節', en: 'Section' },
+          fields: [
+            {
+              key: `k${i}`,
+              type: 'boolean',
+              label: { ja: '項', en: 'Field' },
+              default: false,
+            },
+          ],
+        }),
+      );
+    }),
+    sectionCase('too many setting fields', (section) => {
+      section.fields = Array.from({ length: MAX_SETTING_FIELDS + 1 }, (_, i) => ({
+        key: `key-${i}`,
+        type: 'boolean',
+        label: { ja: '項', en: 'Field' },
+        default: false,
+      }));
+    }),
+    fieldCase('setting field unknown field', (field) => {
+      field.extra = 1;
+    }),
+    fieldCase('setting field invalid key', (field) => {
+      field.key = '1bad';
+    }),
+    fieldCase('setting field key too long', (field) => {
+      field.key = `k${'a'.repeat(80)}`;
+    }),
+    fieldCase('setting field invalid type', (field) => {
+      field.type = 'color';
+    }),
+    fieldCase('setting field label missing en', (field) => {
+      field.label = { ja: '項' };
+    }),
+    fieldCase('setting field description missing ja', (field) => {
+      field.description = { en: 'Description' };
+    }),
+    fieldCase('boolean default is a string', (field) => {
+      field.default = 'yes';
+    }),
+    fieldCase(
+      'number default is a string',
+      (field) => {
+        field.default = '10';
+      },
+      1,
+    ),
+    fieldCase('string default is a number', (field) => {
+      field.type = 'string';
+      field.default = 1;
+    }),
+    fieldCase('font default is a number', (field) => {
+      field.type = 'font';
+      field.default = 1;
+    }),
+    fieldCase(
+      'enum default is a number',
+      (field) => {
+        field.default = 1;
+      },
+      2,
+    ),
+    sectionCase('enum field without options', (section) => {
+      section.fields = [
+        {
+          key: 'mode',
+          type: 'enum',
+          label: { ja: 'モード', en: 'Mode' },
+          default: 'plain',
+        },
+      ];
+    }),
+    fieldCase(
+      'enum field with empty options',
+      (field) => {
+        field.options = [];
+      },
+      2,
+    ),
+    fieldCase(
+      'too many setting options',
+      (field) => {
+        field.options = Array.from({ length: MAX_SETTING_OPTIONS + 1 }, (_, i) => ({
+          value: `v${i}`,
+          label: { ja: `値${i}`, en: `Value ${i}` },
+        }));
+      },
+      2,
+    ),
+    fieldCase(
+      'option value empty',
+      (field) => {
+        (field.options as Array<Record<string, unknown>>)[0] = {
+          value: '',
+          label: { ja: '値', en: 'Value' },
+        };
+      },
+      2,
+    ),
+    fieldCase(
+      'option value too long',
+      (field) => {
+        (field.options as Array<Record<string, unknown>>)[0] = {
+          value: 'v'.repeat(121),
+          label: { ja: '値', en: 'Value' },
+        };
+      },
+      2,
+    ),
+    fieldCase(
+      'option unknown field',
+      (field) => {
+        (field.options as Array<Record<string, unknown>>)[0] = {
+          value: 'plain',
+          label: { ja: '標準', en: 'Plain' },
+          extra: true,
+        };
+      },
+      2,
+    ),
+    fieldCase(
+      'option label missing ja',
+      (field) => {
+        (field.options as Array<Record<string, unknown>>)[0] = {
+          value: 'plain',
+          label: { en: 'Plain' },
+        };
+      },
+      2,
+    ),
+    manifestCase('unknown permission', (raw) => {
+      raw.permissions = ['root-shell'];
+    }),
+    manifestCase('duplicate permission', (raw) => {
+      raw.permissions = ['tray', 'tray'];
+    }),
+    manifestCase('too many permissions', (raw) => {
+      raw.permissions = Array.from({ length: MAX_PACK_PERMISSIONS + 1 }, () => 'tray');
+    }),
+    manifestCase('unknown integrity algorithm', (raw) => {
+      raw.integrity = { algorithm: 'md5', files: { 'modulepack.json': 'a'.repeat(64) } };
+    }),
+    manifestCase('integrity with empty files', (raw) => {
+      raw.integrity = { algorithm: 'sha256', files: {} };
+    }),
+    manifestCase('integrity with bad hash', (raw) => {
+      raw.integrity = { algorithm: 'sha256', files: { 'modulepack.json': 'not-a-hash' } };
+    }),
+    manifestCase('integrity with unsafe path', (raw) => {
+      raw.integrity = {
+        algorithm: 'sha256',
+        files: { '../escape.js': 'a'.repeat(64) },
+      };
+    }),
+    manifestCase('integrity unknown field', (raw) => {
+      raw.integrity = {
+        algorithm: 'sha256',
+        files: { 'modulepack.json': 'a'.repeat(64) },
+        extra: true,
+      };
+    }),
+  ];
+
+  // Rules the JSON Schema cannot express as a single-document validator. Each case is
+  // schema-valid and validateModulePack-invalid; the test asserts that mismatch explicitly.
+  const limitationCases: ManifestCase[] = [
+    manifestCase('whitespace-only localized name', (raw) => {
+      raw.name = { ja: '  ', en: 'Name' };
+    }),
+    manifestCase('whitespace-only author', (raw) => {
+      raw.author = '   ';
+    }),
+    manifestCase('whitespace-only description string', (raw) => {
+      raw.description = '   ';
+    }),
+    moduleCase('module title over 80 chars', (module) => {
+      module.title = { ja: 'あ'.repeat(81), en: 'Title' };
+    }),
+    fieldCase('setting label over 120 chars', (field) => {
+      field.label = { ja: 'あ'.repeat(121), en: 'Label' };
+    }),
+    fieldCase('setting description over 500 chars', (field) => {
+      field.description = { ja: 'あ'.repeat(501), en: 'Description' };
+    }),
+    fieldCase(
+      'number min greater than max',
+      (field) => {
+        field.default = 80;
+        field.min = 100;
+        field.max = 50;
+      },
+      1,
+    ),
+    fieldCase(
+      'enum default not in options',
+      (field) => {
+        field.default = 'missing';
+      },
+      2,
+    ),
+    manifestCase('duplicate module ids', (raw) => {
+      const module = firstModule(raw);
+      (raw.modules as unknown[]).push({
+        id: module.id,
+        title: { ja: '別', en: 'Other' },
+        entry: 'modules/other.js',
+      });
+    }),
+    manifestCase('duplicate shortcuts after normalization', (raw) => {
+      (raw.modules as unknown[]).push({
+        id: 'calendar',
+        title: { ja: 'カレンダー', en: 'Calendar' },
+        entry: 'modules/calendar.js',
+        shortcut: 'Shift+F5',
+      });
+    }),
+    manifestCase('duplicate settings section ids', (raw) => {
+      const section = firstSection(raw);
+      (firstModule(raw).settings as unknown[]).push({
+        ...section,
+        fields: [
+          {
+            key: 'other',
+            type: 'boolean',
+            label: { ja: '別', en: 'Other' },
+            default: false,
+          },
+        ],
+      });
+    }),
+    manifestCase('duplicate setting field keys', (raw) => {
+      (firstSection(raw).fields as unknown[]).push({
+        key: 'wrap',
+        type: 'boolean',
+        label: { ja: '別', en: 'Other' },
+        default: true,
+      });
+    }),
+    manifestCase('homepage that only matches the http(s) prefix', (raw) => {
+      raw.homepage = 'https://';
+    }),
+  ];
+
+  return { validCases, invalidCases, limitationCases };
+}
+
+const SCHEMA_LIMITATIONS: ReadonlyMap<string, string> = new Map([
+  ['whitespace-only localized name', 'validator trims text and rejects empty; schema checks minLength only'],
+  ['whitespace-only author', 'validator trims text and rejects empty; schema checks minLength only'],
+  [
+    'whitespace-only description string',
+    'validator trims text and rejects empty; schema checks minLength only',
+  ],
+  [
+    'module title over 80 chars',
+    'schema shares one localizedText definition without the per-field max length',
+  ],
+  [
+    'setting label over 120 chars',
+    'schema shares one localizedText definition without the per-field max length',
+  ],
+  [
+    'setting description over 500 chars',
+    'schema shares one localizedText definition without the per-field max length',
+  ],
+  ['number min greater than max', 'JSON Schema cannot compare two sibling numeric properties'],
+  [
+    'enum default not in options',
+    'JSON Schema cannot check default membership against sibling option values',
+  ],
+  ['duplicate module ids', 'JSON Schema cannot enforce uniqueness of one property across array items'],
+  [
+    'duplicate shortcuts after normalization',
+    'validator lowercases and resolves aliases before comparing; schema has no normalization',
+  ],
+  [
+    'duplicate settings section ids',
+    'JSON Schema cannot enforce uniqueness of one property across array items',
+  ],
+  [
+    'duplicate setting field keys',
+    'JSON Schema cannot enforce uniqueness of one property across array items',
+  ],
+  ['homepage that only matches the http(s) prefix', 'validator parses with URL; schema checks the prefix only'],
+]);
 
 describe('modulepack.schema.json', () => {
   it('is valid JSON and lists the same required root fields as the validator', () => {
-    const path = join(__dirname, '..', '..', 'docs', 'schema', 'modulepack.schema.json');
-    const schema = JSON.parse(readFileSync(path, 'utf8')) as {
+    const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8')) as {
       required?: string[];
       additionalProperties?: boolean;
       properties?: Record<string, unknown>;
@@ -391,5 +1028,39 @@ describe('modulepack.schema.json', () => {
         'integrity',
       ]),
     );
+  });
+
+  it('accepts and rejects the same manifests as validateModulePack (except documented schema limits)', () => {
+    const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8')) as object;
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    const validateSchema = ajv.compile(schema);
+    const { validCases, invalidCases, limitationCases } = buildParityCorpus();
+    const allCases = [...validCases, ...invalidCases, ...limitationCases];
+    const seen = new Set<string>();
+
+    for (const { name, manifest } of allCases) {
+      expect(seen.has(name)).toBe(false);
+      seen.add(name);
+      const result = validateModulePack(manifest);
+      const schemaOk = validateSchema(manifest) === true;
+      const limitation = SCHEMA_LIMITATIONS.get(name);
+      if (limitation !== undefined) {
+        expect(limitation.trim().length).toBeGreaterThan(0);
+        expect(schemaOk).toBe(true);
+        expect(result.ok).toBe(false);
+      } else {
+        expect({ name, schemaOk }).toEqual({ name, schemaOk: result.ok });
+      }
+    }
+    for (const name of SCHEMA_LIMITATIONS.keys()) {
+      expect(seen.has(name)).toBe(true);
+    }
+    for (const { name, manifest } of validCases) {
+      expect({ name, ok: validateModulePack(manifest).ok }).toEqual({ name, ok: true });
+    }
+    for (const { name, manifest } of invalidCases) {
+      expect({ name, ok: validateModulePack(manifest).ok }).toEqual({ name, ok: false });
+      expect(SCHEMA_LIMITATIONS.has(name)).toBe(false);
+    }
   });
 });

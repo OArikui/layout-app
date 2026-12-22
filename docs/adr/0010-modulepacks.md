@@ -70,7 +70,7 @@ interface ModulePackDef {
 
 ### Grouped module picker (implemented in M1)
 
-- Setting `ui.moduleGrouping` (`auto | flat | by-pack`, default `auto`) lives in
+- Setting `moduleGrouping` (`auto | flat | by-pack`, default `auto`) lives in
   Settings > Appearance. Effective behavior resolves `auto` to `by-pack` when
   more than one pack is registered and `flat` otherwise; `flat` and `by-pack`
   are explicit.
@@ -95,11 +95,15 @@ characters. `builtin` is reserved and rejected in manifests. Module ids match
 match `[A-Za-z][A-Za-z0-9._-]*`. Versions are semantic versions
 (`major.minor.patch` with optional prerelease/build).
 
-The manifest file is `modulepack.json`. Its JSON Schema is
-`docs/schema/modulepack.schema.json`; the pure validator
+The manifest file is `modulepack.json`. A leading UTF-8 BOM (U+FEFF) is
+stripped before JSON parsing; a BOM anywhere else is still invalid. Its JSON
+Schema is `docs/schema/modulepack.schema.json`; the pure validator
 (`validateModulePack` / `parseModulePack` in `src/shared/modulepack.ts`, no DOM
 or Node imports) returns `{ ok, manifest, errors }` where errors carry a dotted
 `path`, a stable `code` and a message. M2 can reuse it in main before loading.
+The schema and validator are kept in sync by a shared valid/invalid corpus test
+(`tests/unit/modulepack.test.ts`, using `ajv`); rules JSON Schema cannot express
+are listed explicitly as documented schema limitations there.
 
 | Field | Required | Rules |
 |---|---|---|
@@ -114,12 +118,16 @@ or Node imports) returns `{ ok, manifest, errors }` where errors carry a dotted
 | `modules` | yes | Non-empty array, at most 64 modules, unique module ids. |
 | `modules[].id` | yes | Module id rules above. |
 | `modules[].title` | yes | `{ ja, en }`, both non-empty, at most 80 chars each. |
-| `modules[].entry` | yes | Safe pack-relative `.js` path (see archive rules). |
-| `modules[].shortcut` | no | Key combo using the app keymap syntax (`shift+f5`, `ctrl+alt+t`, …); duplicate shortcuts within a pack are rejected. |
-| `modules[].keymap` | no | Array of `{ key, command }`; `key` is a key combo, `command` is a local command id (`[A-Za-z][A-Za-z0-9._-]*`). |
-| `modules[].settings` | no | T12 `SettingSection[]`: unique section ids, non-empty `fields`, unique field keys, types `boolean \| enum \| string \| number \| font`, ja/en labels and descriptions, defaults consistent with the type/range/enum options. |
-| `permissions` | no | Declared-only array of the provisional vocabulary `tray`, `notifications`, `server:loopback`, `server:public`, `network`, `schedule`, `fs:data`; duplicates rejected. Nothing is granted or enforced in M1. |
+| `modules[].entry` | yes | Safe pack-relative `.js` path checked per segment (see archive rules). |
+| `modules[].shortcut` | no | Key combo using the app keymap syntax (`shift+f5`, `ctrl+alt+t`, `Shift+F5`, `Ctrl+,`, …; case-insensitive, symbol keys allowed); at most 80 chars; duplicate shortcuts within a pack are rejected after normalization. |
+| `modules[].keymap` | no | Array of at most 64 `{ key, command }`; `key` is a key combo, `command` is a local command id (`[A-Za-z][A-Za-z0-9._-]*`). |
+| `modules[].settings` | no | At most 32 T12 `SettingSection[]`: unique section ids, non-empty `fields` (at most 64), unique field keys, types `boolean \| enum \| string \| number \| font`, ja/en labels and descriptions, at most 64 `options`, defaults consistent with the type/range/enum options. |
+| `permissions` | no | Declared-only array of at most 7 entries from the provisional vocabulary `tray`, `notifications`, `server:loopback`, `server:public`, `network`, `schedule`, `fs:data`; duplicates rejected. Nothing is granted or enforced in M1. |
 | `integrity` | no | `{ algorithm: 'sha256', files: Record<safe path, 64 lowercase hex> }` with at least one file. |
+
+- Array limits (`modules`, `keymap`, `settings` sections/fields/options,
+  `permissions`) return `too-many` in the validator and carry matching
+  `maxItems` in the JSON Schema.
 
 - **Unknown fields are rejected at every level** (root, module, binding, setting
   section/field/option, integrity) so a manifest never carries behavior an older
@@ -210,6 +218,30 @@ or Node imports) returns `{ ok, manifest, errors }` where errors carry a dotted
   isolated process; see ADR-0003 and `docs/design-module-runtime.md`) and the
   permission grant UX/enforcement model remain open for M3 and are tracked in
   `docs/open-questions.md`.
+
+### Handoff to M2
+
+- **Shortcut collision detection:** M1 only rejects duplicate `modules[].shortcut`
+  values within one manifest (after lowercasing/alias normalization). M2 must
+  detect collisions across all loaded packs and against the built-in/global
+  keymap and `Shift+F1…F4` bindings, and define which binding wins or whether
+  the later pack is rejected/disabled. Per-module `keymap` entries are scoped to
+  `editor:<stored id>`, so their collisions are per scope, but the merged keymap
+  must still report them deterministically.
+- **`integrity.files` must be handled as a `Map` or null-prototype object:**
+  file paths come from the manifest and may be names such as `__proto__`,
+  `constructor` or `toString` (they are syntactically safe pack paths). Do not
+  assign them into a plain `{}` or look them up through inherited properties;
+  use `new Map(...)` or `Object.create(null)` and own-property checks to avoid
+  prototype pollution and lookup bugs. The validator already iterates
+  `Object.entries` for this reason.
+- **`modulepack.json` size limit:** `parseModulePack` parses whatever text it is
+  given and does not cap bytes. The M2 loader must enforce a maximum manifest
+  size (and archive limits listed above) before reading/decompressing the whole
+  file into memory, and report a clear error instead of parsing an unbounded
+  document. Choose and document the concrete limit with the loader.
+- Keep `docs/schema/modulepack.schema.json` and `validateModulePack` in sync;
+  extend the shared ajv parity corpus when adding fields or limits.
 
 ## Example manifest (two modules)
 
