@@ -193,7 +193,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（将来; v0.2.0 ではランタイム未実装）
+## 8. モジュール / モジュールパック設計（M1・M2a 実装済み。コード実行は M3 で未実装）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -231,14 +231,40 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - **M1 の対象外**: パック走査、`import()`、インストール/アンインストール UI、コード実行、権限の許可・強制。
   `permissions` は宣言の検証のみ。
 
+**M2a 実装済み: 読み取り専用ローダーと宣言のみのプレースホルダー**:
+
+- main の `src/main/modulepacks.ts`（`scanModulePacks`）が、ルーティング済みカテゴリ
+  `<modulepacks>/<packId>/` を非同期 I/O で走査する（同期 FS 呼び出しなし、欠落フォルダは 0 件、最大 64 パック）。
+  各フォルダで symlink/junction・特殊ファイルを拒否し、フォルダ名 = `manifest.id`、`modulepack.json` は
+  256 KiB 上限（先頭 UTF-8 BOM 可）で `parseModulePack` / `validateModulePack` に通す。宣言された全
+  `module.entry` が通常ファイルとして存在すること、任意の `integrity`（sha256、`Map` で `__proto__` 等も安全に扱う）を
+  検証する。結果は `{ dirName, status, manifest?, errors: [{path,code,message}], warnings }` で、不正な 1 パックが
+  他パックや起動を妨げない。
+- 衝突規則: パック ID（大小文字無視のフォルダ名含む）の重複は辞書順で最初の有効フォルダを採用し、以降は
+  `duplicate-pack` で invalid。ショートカットは `normalizeCombo` で正規化し、グローバル/タブ既定・組み込み
+  モジュール（`Shift+F1…F4`）・先行パックと衝突した場合だけそのショートカットを外して warning を付け、パック自体は
+  ok のままにする。`modules[].keymap[]` は M3 まで登録しない（スキーマ検証のみ、未知コマンド警告なし）。
+- `HostAPI.listModulePacks()` は引数なしの IPC `host:modulepacks-list`（既存 sender 検証、`BrowserHost` は `[]`）。
+  コードやファイル内容は返さず、検証済みマニフェストと診断のみ。preload は最小の invoke 1 本。
+- renderer の `registerDeclarativePack(manifest)` がパック情報とモジュールを `EditorDef` として登録する
+  （`shortcut` は衝突解決後、`settings` はマニフェストの `SettingSection[]` を変換し `editors.<packId>/<moduleId>` に保存）。
+  `create()` はコードを import/評価/実行せず、パック名・バージョン・モジュール ID・説明と
+  「このモジュールのコード実行は未対応です(今後対応予定)」/ 英語の通知だけを表示する宣言のみのプレースホルダー。
+  スタイルはテーマトークンのみ。
+- 起動時に `registerBuiltinEditors()` の後、キーマップ/画面構築の前に `listModulePacks()` を await して ok パックを登録する。
+  読み込み失敗時は警告 1 回で組み込みのみで継続する。未導入/不正/削除済みパックを参照するレイアウトは保存 ID を
+  書き換えず既存の `editor.missing` プレースホルダー（ピッカーは ⚠）になる。パックを戻すと再起動で復元される。
+- 起動時のスキャン時間は `html[data-modulepacks-ms]` に記録する（E2E の起動影響確認用）。
+
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
 自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
 代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装**: `plugins/` / `modulepacks/` の走査、`modulepack.json` の読み込み、renderer `import()`、
-専用プロトコル、アーカイブ展開・インストール、モジュール用サンドボックス、権限の許可・強制、
-モジュール別の設定名前空間の実行時連携。**この節は v0.2.0 の現行 API ではなく、将来の方針。**
+**未実装（M3 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
+アーカイブ展開・インストール/アンインストール UI、有効/無効 UI、モジュール `keymap[]` の登録、
+モジュール用サンドボックス、権限の許可・強制。M2a で追加したのは読み取り専用ローダーと宣言のみの
+プレースホルダーまで。**ランタイムとしては将来の方針のまま。**
 
 将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:
@@ -286,7 +312,7 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 
 設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン `app.settings`)に集約する。左のカテゴリ一覧(一般・外観・
 リソース・キーマップ・保存先・設定を持つ各モジュール種別)と、右のスキーマ描画ペインで構成する。現状は
-組み込み + 登録された `EditorDef.settings`; 外部モジュールパックの読み込みは §8 未実装。
+組み込み + 登録された `EditorDef.settings`（M2a の宣言パックも含む）。パックのコード実行は §8 のとおり M3 で未実装。
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
 - 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、モジュール設定は `editors.<保存 ID>`(エリア単位ではなく種別単位; 組み込みは `editors.clock`、外部は `editors.acme.tools/scratchpad`)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。

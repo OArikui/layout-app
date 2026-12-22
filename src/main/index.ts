@@ -17,6 +17,7 @@ import {
 } from '../shared/tray';
 import { createRoutedDataStore } from './data';
 import { registerIpcHandlers } from './ipc';
+import { scanModulePacks } from './modulepacks';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -258,6 +259,11 @@ if (!primaryInstance) {
         // the stored setting, which must not re-enable tray hiding in tests.
         trayCloseToTray = closeToTrayFromEnv(process.env, policy.closeToTray);
         resources?.update(policy);
+      },
+      listModulePacks: async () => {
+        const scan = await scanModulePacks(categoryDirs.modulepacks);
+        for (const warning of scan.warnings) console.warn('modulepacks:', warning);
+        return scan.packs;
       },
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),
       ackQuitFrom: windowManager.ackQuitFrom,

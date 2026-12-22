@@ -65,6 +65,29 @@ unchecked items visible in the release PR until the owner has verified them.
       They must be crisp (no half-pixel blur), hit targets must stay the expected CSS size, and
       dialogs must stay inside the screen.
 
+## Module packs (M2a loader / placeholders)
+
+Use a temporary data folder (`LAYOUTAPP_DATA`) and create
+`<data>/modulepacks/acme.tools/modulepack.json` plus the declared entry file (for example
+`modules/scratchpad.js`; the code is never executed in M2a).
+
+- [ ] **Valid pack appears grouped with a placeholder.** Restart the app. The area module picker
+      lists a separate group for the pack name (default grouping) with its module. Selecting it shows
+      the declaration-only placeholder with module title, pack name, version, module id, description
+      and 「このモジュールのコード実行は未対応です(今後対応予定)」. Switch to English and confirm the
+      English notice and metadata update. No pack code runs and the placeholder uses only theme colors.
+- [ ] **Shortcut and settings category.** The module's declared shortcut (e.g. `Shift+F5`) switches the
+      hovered area to the module; a shortcut colliding with a built-in/global binding is not bound while
+      the pack still loads. Settings shows a category for the module with the declared fields, and edits
+      persist in `settings.json` under `editors.<packId>/<moduleId>`.
+- [ ] **Removal fallback and restore without rewriting layout.** Save a layout using the pack module,
+      quit, remove the pack folder, and restart. The area shows the existing missing-module placeholder and
+      ⚠ in the picker; `layout.main.json` still contains the qualified id. Restore the pack folder and
+      restart; the module placeholder and title return.
+- [ ] **Invalid pack isolation.** Place an invalid pack folder (bad `modulepack.json`, missing entry,
+      folder/id mismatch, or a manifest over 256 KiB) next to a valid pack. The app still starts with
+      built-in modules and the valid pack; the invalid pack is absent from the picker. If supported on the
+      machine, a symlinked/junction pack folder or content is rejected as invalid.
 ## Installer and uninstaller (packaged build)
 
 - [ ] **Localized installer text.** On an English and a Japanese Windows UI language, the Data

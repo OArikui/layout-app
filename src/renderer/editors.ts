@@ -3,7 +3,19 @@ import { dicts, getLang, onLangChange, t } from './i18n';
 import type { Key } from './i18n';
 import type { Lang } from './layout/types';
 import { BUILTIN_PACK_ID, editorPackId as sharedEditorPackId, editorRef as sharedEditorRef, qualifiedEditorId, storedEditorId } from './module-id';
-import type { SettingSection } from './settings/schema';
+import {
+  BUILTIN_MODULE_SHORTCUTS,
+  GLOBAL_DEFAULTS,
+  TAB_DEFAULTS,
+} from '../shared/keymap-defaults';
+import { normalizeCombo } from '../shared/modulepack';
+import type {
+  ModulePackManifest,
+  ModulePackModule,
+  ModuleSettingField,
+  ModuleSettingSection,
+} from '../shared/modulepack';
+import type { SettingField, SettingOption, SettingSection } from './settings/schema';
 import type { Palette } from './theme/palette';
 import type { TimerScheduler } from './timers';
 
@@ -181,6 +193,131 @@ export function registerModulePackForTests(
   }
 }
 
+function convertSettingField(field: ModuleSettingField): SettingField {
+  const out: SettingField = {
+    key: field.key,
+    type: field.type,
+    label: { ja: field.label.ja, en: field.label.en },
+    default: field.default,
+  };
+  if (field.description) {
+    out.description = { ja: field.description.ja, en: field.description.en };
+  }
+  if (field.options) {
+    out.options = field.options.map(
+      (option): SettingOption => ({
+        value: option.value,
+        label: { ja: option.label.ja, en: option.label.en },
+      }),
+    );
+  }
+  if (field.min !== undefined) out.min = field.min;
+  if (field.max !== undefined) out.max = field.max;
+  if (field.step !== undefined) out.step = field.step;
+  if (field.restartRequired !== undefined) out.restartRequired = field.restartRequired;
+  return out;
+}
+
+/** Converts manifest `SettingSection[]` records into renderer schema sections. */
+function convertSettingSections(sections: ReadonlyArray<ModuleSettingSection>): SettingSection[] {
+  return sections.map((section) => ({
+    id: section.id,
+    title: { ja: section.title.ja, en: section.title.en },
+    fields: section.fields.map(convertSettingField),
+  }));
+}
+
+function addMetaRow(list: HTMLElement, label: string, value: string): void {
+  const row = el('div', 'ed-declarative-row');
+  const dt = el('dt');
+  dt.textContent = label;
+  const dd = el('dd');
+  dd.textContent = value;
+  row.append(dt, dd);
+  list.append(row);
+}
+
+function createDeclarativePlaceholder(
+  manifest: ModulePackManifest,
+  mod: ModulePackModule,
+): () => EditorInstance {
+  return () => {
+    const root = el('div', 'ed-placeholder ed-declarative-pack');
+    root.dataset.packId = manifest.id;
+    root.dataset.packVersion = manifest.version;
+    root.dataset.moduleId = `${manifest.id}/${mod.id}`;
+    const render = (): void => {
+      const lang = getLang();
+      root.replaceChildren();
+      const title = el('div', 'ed-declarative-title');
+      title.textContent = mod.title[lang];
+      const meta = el('dl', 'ed-declarative-meta');
+      addMetaRow(meta, t('editor.packLabel'), manifest.name[lang]);
+      addMetaRow(meta, t('editor.packVersionLabel'), manifest.version);
+      addMetaRow(meta, t('editor.packModuleIdLabel'), `${manifest.id}/${mod.id}`);
+      if (manifest.description !== undefined) {
+        const description = manifest.description;
+        addMetaRow(
+          meta,
+          t('editor.packDescriptionLabel'),
+          description === undefined
+            ? t('editor.packNoDescription')
+            : typeof description === 'string'
+              ? description
+              : description[lang],
+        );
+      }
+      const notice = el('div', 'ed-declarative-notice');
+      notice.textContent = t('editor.packPlaceholder');
+      root.append(title, meta, notice);
+    };
+    render();
+    const offLang = onLangChange(render);
+    return { el: root, dispose: () => offLang() };
+  };
+}
+
+/**
+ * Registers a validated, declarative module pack (M2a). No pack code is loaded
+ * or executed; each module gets a declaration-only placeholder editor. The
+ * manifest's `keymap[]` entries are intentionally ignored until M3.
+ */
+export function registerDeclarativePack(manifest: ModulePackManifest): void {
+  registerPack({
+    id: manifest.id,
+    name: { ja: manifest.name.ja, en: manifest.name.en },
+    version: manifest.version,
+  });
+  // Main already stripped colliding shortcuts; repeat the check defensively so a
+  // pack can never shadow a built-in/global shortcut or an earlier module.
+  const used = new Set<string>();
+  for (const binding of GLOBAL_DEFAULTS) used.add(normalizeCombo(binding.key));
+  for (const binding of TAB_DEFAULTS) used.add(normalizeCombo(binding.key));
+  for (const combo of Object.values(BUILTIN_MODULE_SHORTCUTS)) used.add(normalizeCombo(combo));
+  for (const def of registry.values()) {
+    if (def.shortcut) used.add(normalizeCombo(def.shortcut));
+  }
+  for (const mod of manifest.modules) {
+    const settings = mod.settings ? convertSettingSections(mod.settings) : undefined;
+    let shortcut: string | undefined;
+    if (mod.shortcut !== undefined) {
+      const normalized = normalizeCombo(mod.shortcut);
+      if (!used.has(normalized)) {
+        shortcut = mod.shortcut;
+        used.add(normalized);
+      }
+    }
+    registerEditor({
+      id: mod.id,
+      packId: manifest.id,
+      title: { ja: mod.title.ja, en: mod.title.en },
+      ...(shortcut !== undefined ? { shortcut } : {}),
+      ...(settings !== undefined ? { settings } : {}),
+      create: createDeclarativePlaceholder(manifest, mod),
+    });
+  }
+}
+
 /** Removes registrations made through the test hook, keeping built-ins intact. */
 export function clearModulePacksForTests(): void {
   for (const [key, def] of [...registry]) {
@@ -218,7 +355,7 @@ export function registerBuiltinEditors(): void {
   registerEditor({
     id: 'note',
     title: uiText('editor.title.note'),
-    shortcut: 'shift+f1',
+    shortcut: BUILTIN_MODULE_SHORTCUTS.note,
     keymap: [{ key: 'ctrl+alt+d', command: 'insertDate' }],
     create: (ctx) => {
       const ta = el('textarea', 'ed-note');
@@ -246,7 +383,7 @@ export function registerBuiltinEditors(): void {
   registerEditor({
     id: 'clock',
     title: uiText('editor.title.clock'),
-    shortcut: 'shift+f2',
+    shortcut: BUILTIN_MODULE_SHORTCUTS.clock,
     keymap: [{ key: 'space', command: 'toggle24h' }],
     settings: [
       {
@@ -307,7 +444,7 @@ export function registerBuiltinEditors(): void {
   registerEditor({
     id: 'info',
     title: uiText('editor.title.info'),
-    shortcut: 'shift+f3',
+    shortcut: BUILTIN_MODULE_SHORTCUTS.info,
     keymap: [{ key: 'r', command: 'refresh' }],
     create: (ctx) => {
       const box = el('div', 'ed-info');
@@ -336,7 +473,7 @@ export function registerBuiltinEditors(): void {
   registerEditor({
     id: 'empty',
     title: uiText('editor.title.empty'),
-    shortcut: 'shift+f4',
+    shortcut: BUILTIN_MODULE_SHORTCUTS.empty,
     create: () => {
       const box = el('div', 'ed-placeholder');
       box.textContent = t('editor.empty');

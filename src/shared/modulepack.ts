@@ -727,7 +727,8 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
   return { ok: true, manifest: raw as unknown as ModulePackManifest, errors: [] };
 }
 
-function normalizeCombo(raw: string): string {
+/** Normalizes a key combo to `ctrl+alt+shift+meta+<key>` order (shared with loader/keymap). */
+export function normalizeCombo(raw: string): string {
   const mods = new Set<string>();
   let key = '';
   for (const part of raw.toLowerCase().split('+')) {

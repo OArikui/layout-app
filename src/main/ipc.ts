@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, OpenDialogOptions, WebContents } from 'electron';
 import { assertValidDataName } from '../shared/data-name';
 import { IPC_CHANNELS } from '../shared/ipc';
+import type { ModulePackLoadResult } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
@@ -83,6 +84,7 @@ export interface IpcDependencies {
   readonly listWindows: () => Promise<string[]>;
   readonly openWindow: (label: string, title: string) => void;
   readonly applyResources: (policy: ResourcesRuntimePolicy) => void;
+  readonly listModulePacks: () => Promise<ModulePackLoadResult[]>;
   readonly getAppMetrics: () => AppMetrics;
   readonly ackQuitFrom: (sender: WebContents) => void;
   readonly ackFlushFrom: (sender: WebContents, success: boolean) => void;
@@ -173,6 +175,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle(IPC_CHANNELS.applyResources, (_event, policy) => {
     if (!isResourcesRuntimePolicy(policy)) throw new TypeError('resource policy is invalid');
     deps.applyResources(policy);
+  });
+
+  handle(IPC_CHANNELS.listModulePacks, (_event, ...args) => {
+    if (args.length > 0) throw new TypeError('listModulePacks takes no arguments');
+    return deps.listModulePacks();
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

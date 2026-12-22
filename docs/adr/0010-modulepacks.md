@@ -243,6 +243,67 @@ are listed explicitly as documented schema limitations there.
 - Keep `docs/schema/modulepack.schema.json` and `validateModulePack` in sync;
   extend the shared ajv parity corpus when adding fields or limits.
 
+### M2a 実装メモ (2026-12-22)
+
+M2a adds the read-only loader and declaration-only placeholder UI. It never
+imports, evaluates or executes pack code; `permissions` are still validated only.
+
+**Main-process loader (`src/main/modulepacks.ts`, `scanModulePacks`):**
+
+- Scans `<modulepacks category>/<packId>/` using the routed storage category path
+  (`categoryDirs.modulepacks`, honoring data-dir priority and category overrides). A
+  missing folder yields no packs. Uses async `fs/promises` + hash streams only (no sync
+  filesystem calls at startup).
+- Folder names are processed in lexicographic order. At most 64 pack folders are scanned;
+  extras are ignored with a scan-level warning. Per pack: `lstat` rejects symlink/junction
+  pack folders; a recursive walk rejects symlinks/junctions and special files anywhere in
+  the pack (defensive caps: 1024 entries, nesting depth 16); the folder name must equal
+  `manifest.id`; `modulepack.json` is inspected with `lstat`, capped at **256 KiB** before
+  reading/parsing (UTF-8 BOM still allowed by `parseModulePack`), and validated with
+  `validateModulePack`; every declared `module.entry` must be an existing regular file
+  inside the pack; optional `integrity` entries are checked with sha256 (missing files and
+  mismatches invalidate the pack). `integrity.files` is copied into a `Map`, so keys such
+  as `__proto__` are own data and cannot pollute prototypes or be skipped.
+- One invalid pack never blocks other packs or startup. Result per folder:
+  `{ dirName, status: 'ok' | 'invalid', manifest?, errors: [{ path, code, message }], warnings: string[] }`.
+  A valid `manifest` is returned only for `status: 'ok'` and never contains code or entry
+  file contents.
+- **Collision rules:** duplicate pack ids (and case-insensitively equal folder names) are
+  resolved by keeping the lexicographically first valid folder; later folders are invalid
+  with code `duplicate-pack`. Shortcut collisions are checked after normalization with the
+  shared `normalizeCombo` against global/tab keymap defaults, built-in module shortcuts
+  (`Shift+F1…F4`) and shortcuts accepted from earlier modules/packs. On a collision only
+  that module's shortcut is removed from the effective manifest and a warning is attached;
+  the pack stays `ok`. The renderer repeats the check defensively.
+- **`modules[].keymap[]` is not registered in M2a.** It is still schema-validated, but its
+  commands are module-local and must only be bound when M3 actually runs the module, so no
+  scoped keymap entries or unknown-command warnings are produced yet.
+
+**IPC / preload / renderer:**
+
+- `HostAPI.listModulePacks(): Promise<ModulePackLoadResult[]>` maps to
+  `IPC_CHANNELS.listModulePacks` (`host:modulepacks-list`). It takes no arguments (extra
+  arguments are rejected), uses the existing sender check, and `BrowserHost` returns `[]`.
+  Only validated manifests and diagnostics cross IPC; no file content or code is returned.
+- `registerDeclarativePack(manifest)` in `src/renderer/editors.ts` registers pack metadata
+  (`id`, `name`, `version`) and each module as `EditorDef` with its (post-collision)
+  shortcut and converted `SettingSection[]` under `editors.<packId>/<moduleId>`. Its
+  `create()` returns a declaration-only placeholder showing pack name, version, module id,
+  description and the localized notice 「このモジュールのコード実行は未対応です(今後対応予定)」/
+  “Code execution for this module is not supported yet (planned for a future release)”.
+  Placeholder styling uses theme tokens only.
+- Boot (`src/renderer/main.ts` → `modulepack-boot.ts`) awaits `listModulePacks()` after
+  `registerBuiltinEditors()` and before keymap/screen construction, registering `ok` packs.
+  A load failure (reject, malformed response or one pack failing to register) logs one
+  warning per problem and continues with built-in modules. Startup scan timing is exposed
+  on `html[data-modulepacks-ms]` for the E2E startup-impact check.
+- Layouts that reference a module from a removed, invalid or not-yet-installed pack keep
+  their stored qualified id and use the existing `editor.missing` placeholder (⚠ in the
+  picker). Restoring the pack folder restores the module after restart.
+- Out of scope for M2a (M2b/M2c/M3): enable/disable UI, import/uninstall/zip extraction,
+  module settings management UI, code loading/execution, module-local keymap registration,
+  sandboxing and permission grants/enforcement.
+
 ## Example manifest (two modules)
 
 ```json
