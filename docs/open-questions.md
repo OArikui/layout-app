@@ -342,4 +342,18 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   storage category (in addition to `STORAGE_CATEGORIES` including it); the exact per-pack
   data file layout is left to M2. Storage dialog shows `modulepacks` now so its location can
   be overridden before installing packs. No installer or writer exists in M1.
+- 2026-12-22 (opencode, M2a): read-only loader assumptions recorded while implementing M2a:
+  scans the routed `modulepacks` category dir (`<base>/modulepacks/<packId>/`) and returns
+  `{ dirName, status, manifest?, errors, warnings }[]`; duplicate pack ids keep the
+  lexicographically first valid folder and mark later ones `duplicate-pack`; shortcut
+  collisions (normalized via shared `normalizeCombo` against global/tab defaults, built-in
+  `Shift+F1…F4`, and earlier accepted modules) disable only the colliding shortcut with a
+  warning while the pack stays `ok`; `modulepack.json` is capped at 256 KiB, at most 64 pack
+  folders are scanned, and pack contents are walked with defensive caps (1024 entries, depth
+  16) only to reject symlinks/special files and verify declared entries/integrity. Declared
+  `modules[].keymap[]` is intentionally not registered until M3 (would warn as unknown
+  commands or bind code that does not run). Code execution isolation and permission
+  enforcement are still **unresolved for M3** (see the 2026-12-20 entry); M2a adds no IPC
+  returning code and never imports/evals/executes pack files. M2a was developed on a branch
+  stacked on the still-open M1 PRs; rebase before merge if `main` has not merged them yet.
 

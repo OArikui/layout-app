@@ -63,6 +63,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shared valid/invalid corpus test asserting schema and `validateModulePack` agree (with
   documented exclusions for rules JSON Schema cannot express).
 
+- M2a: read-only module pack loader and declaration-only placeholders (no code loading,
+  evaluation or execution yet). Main scans the routed `modulepacks` category folder
+  (`<base>/modulepacks/<packId>/`) asynchronously: rejects symlinks/junctions and special
+  files, requires folder name = manifest id, caps `modulepack.json` at 256 KiB, validates
+  with the shared M1 validator (leading UTF-8 BOM allowed), verifies every declared entry
+  file and optional sha256 `integrity` with prototype-safe `Map` handling, caps scans at 64
+  packs, and applies deterministic collisions (first lexicographic pack folder wins duplicate
+  ids -> `duplicate-pack`; colliding shortcuts against global/tab/builtin/earlier pack
+  bindings are disabled with a warning while the pack stays `ok`). Invalid packs never block
+  startup or other packs. Added `HostAPI.listModulePacks()` / IPC
+  `host:modulepacks-list` (no args, sender checked, manifests/diagnostics only; `BrowserHost`
+  returns `[]`), `registerDeclarativePack(manifest)` in the renderer (pack metadata, module
+  `EditorDef`s with post-collision shortcut and converted settings under
+  `editors.<packId>/<moduleId>`, theme-token placeholder showing pack name/version/module
+  id/description and the ja/en not-yet-supported notice), boot-time registration before
+  keymap/screen with one-warning fallback to built-ins, and the existing `editor.missing`
+  fallback (⚠) for layouts whose pack is absent/invalid/removed without rewriting saved ids.
+  Module-local `keymap[]` entries stay unregistered until M3. Added unit/jsdom tests for the
+  loader, IPC, boot fallback and declarative registry/settings/placeholder/missing fallback;
+  E2E `tests/e2e/modulepack-loader.spec.ts` loads a real fixture pack from disk alongside an
+  invalid pack and covers grouped picker, placeholder, shortcut, save/restart restore, pack
+  removal -> ⚠ -> restore, and zero-pack startup scan timing (`html[data-modulepacks-ms]`).
+  Updated ADR-0010 (M2a notes), DESIGN §8/§8.2, README, manual checklist, E2E coverage and
+  open questions.
+
 ## [0.2.0] - Unreleased
 
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,

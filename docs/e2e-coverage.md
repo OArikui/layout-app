@@ -56,14 +56,25 @@ work where tests exist. These are covered, not newly implemented by T09.
 | Light theme / per-editor palette UI / import-export | Not implemented; no test claimed. |
 | Markdown/LaTeX editor; task editor; AI delegation; toolbar/sidebar areas | Not implemented; no test claimed. |
 
+## Module packs (M2a loader and placeholders)
+
+| Requirement | `file::test` | Kind | Notes |
+|---|---|---|---|
+| Read-only loader validation, errors, limits, symlink rejection, integrity/prototype safety, duplicate/shortcut collisions, async-only I/O | `tests/unit/main/modulepack-loader.test.ts`; `tests/unit/main/ipc-modulepacks.test.ts` | unit (node) | Valid/invalid packs, folder/id mismatch, missing entry, sha256 mismatch/missing file, `__proto__` safe handling, oversized manifest (>256 KiB), BOM, invalid JSON, duplicate id `duplicate-pack`, shortcut collisions (built-ins/globals/earlier packs, pack stays ok), 64-pack cap, symlink test skips only when the OS refuses link creation. |
+| `listModulePacks()` IPC contract, no args, sender check, no code/raw file contents | `tests/unit/main/ipc-modulepacks.test.ts`; `tests/unit/main/sender-validation.test.ts`; `tests/unit/host.test.ts` | unit | Handler registered, result shape, extra args rejected, untrusted sender rejected before loader, `BrowserHost` returns `[]`. |
+| Declarative pack registry, placeholder metadata/notice ja+en, settings under `editors.<pack>/<module>`, shortcut, `keymap[]` deferred, missing fallback | `tests/unit/modulepack-declarative.test.ts`; `tests/unit/modulepack-boot.test.ts`; `tests/unit/module-packs.test.ts`; `tests/unit/module-grouping.test.ts`; `tests/unit/no-hardcoded-colors.test.ts` | unit/jsdom | Grouping, settings dialog category, ja/en placeholder and dispose, missing `editor.missing` placeholder without rewriting saved ids, boot failure/non-array/one-bad-pack fallback with warn once, no keymap scope entries/unknown-command issues. |
+| Real disk pack E2E: grouped picker, placeholder, shortcut, save/restart restore, removal -> ⚠ -> restore, invalid pack mixed in, zero-pack boot timing | `tests/e2e/modulepack-loader.spec.ts` | E2E | Fixture `modulepacks/acme.tools` + invalid `broken.pack` in temp data dir; `html[data-modulepacks-ok]` and `html[data-modulepacks-ms]` diagnostics. Existing `tests/e2e/module-grouping.spec.ts` remains for test-only fixture grouping/flat/persistence. |
+| M2a manual checks (English notice, settings category/value persistence, symlink rejection, invalid-pack isolation on a real desktop) | [`docs/manual-checklist.md`](manual-checklist.md) | manual | Use temporary `LAYOUTAPP_DATA`; code execution/install/permissions remain out of scope (M3). |
+
 ## Explicitly manual-only
 
 - **v0.2.0 GUI verification leftovers**: [`docs/manual-checklist.md`](manual-checklist.md) lists the
   remaining human checks (IME in rename/search/dialogs, drag smoothness, tab drag Escape, Alt+Arrow
   during rename, tab-strip scrolling, dropdown Home/End/typeahead, extra-window restore, storage
   move conflicts, Settings focus return, `Ctrl+Alt+T` in dialogs, high-DPI sharpness, installer
-  localization/Browse keyboard access, uninstall keeps data). Keep them unchecked in the release PR
-  until the owner verifies them.
+  localization/Browse keyboard access, uninstall keeps data). Also includes the **M2a module pack**
+  placeholder/removal/invalid-pack isolation checks added for the read-only loader. Keep them unchecked
+  in the release PR until the owner verifies them.
 - **High-DPI pixel-for-pixel blur** (§3.6): automated DPR=2 checks verify CSS-pixel geometry, a 1px
   CSS probe, vector fonts and preservation of app rectangles. A human screenshot comparison on a
   physical/fractional-scale display is still required for actual raster blur; no pixel-for-pixel

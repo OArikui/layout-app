@@ -5,8 +5,9 @@ Blender 風に画面を**自由に分割・結合**でき、各エリアに**モ
 Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 
 - **モジュール**: メモ（Note）、時計（Clock）、情報（Info）、空（Empty）の組み込みモジュール。モジュールパックで
-  拡張できる（M1 はパック登録メタデータ・`modulepack.json` の検証・グループ表示・`modulepacks` 保存カテゴリまで。
-  コード実行 / インストールは M2/M3。[docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
+  拡張できる（M1 はパック登録メタデータ・`modulepack.json` の検証・グループ表示・`modulepacks` 保存カテゴリ。
+  M2a は `<data>/modulepacks/<packId>/` の読み取り専用ローダーと宣言のみのプレースホルダー表示まで。
+  コード実行 / インストールは M3 以降。[docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
   （1/4・1/3・1/2・2/3・3/4 にスナップ、Alt で無効、最小 90px）。境界 / ヘッダー右クリック、
@@ -62,8 +63,11 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 - カテゴリ（各 `<base>/<カテゴリ>`、**Settings > Storage / 設定 → 保存先** でカテゴリ別に変更可）:
   `layouts` `presets` `themes` `keymap` `settings` `logs` `modulepacks`。
 - 主なファイル: `layouts/layout.main.json` `layouts/layout.win-*.json` `presets/preset.<name>.json`
-  `themes/theme.<name>.json` `keymap/keymap.json` `settings/settings.json`。`modulepacks/` はモジュールパックの
-  インストール先（M1 ではカテゴリと Storage 表示のみで、書き込みは M2 以降）。
+  `themes/theme.<name>.json` `keymap/keymap.json` `settings/settings.json`。`modulepacks/<packId>/modulepack.json`
+  （+ エントリファイル）は M2a の読み取り専用ローダーが起動時に検証して宣言のみ登録する（最大 64 パック、
+  マニフェスト 256 KiB、symlink 禁止、sha256 integrity 対応）。コードは実行せず、モジュールはパック名・
+  バージョン・説明と「コード実行は未対応」のプレースホルダーになる。インストール/アンインストール UI や
+  有効/無効切替は M3 以降。詳細は [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)「M2a 実装メモ」。
 - **Settings > Storage（設定 → 保存先）**: 基本フォルダとカテゴリ別フォルダの変更、既存データの**コピー / 移動**
   （上書きは確認、移動はコピー成功後に元を削除、`location.json` は原子的書き込み）、フォルダを開く、
   再起動。`LAYOUTAPP_DATA` / `--data-dir` が指定されている場合は変更不可。変更は**次回起動**から有効。
@@ -237,7 +241,9 @@ undo/redo, extra windows, schema-driven **Settings** (language ja/en, theme, fon
 keymap view + `keymap.json` overrides, storage locations, per-module options; bundled Inter / Noto Sans JP /
 JetBrains Mono), atomic per-category data storage, Japanese-primary docs. Built-in modules: Note, Clock,
 Info, Empty. M1 adds module pack metadata, a validated `modulepack.json` schema and a grouped module picker;
-loading/installing pack code is planned (M2/M3). Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
+M2a adds a read-only loader for `<data>/modulepacks/<packId>/` (validated manifests, collision checks,
+declaration-only placeholder modules; no code execution or install UI). Running/installing pack code is
+planned for M3. Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
 flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·
 `Ctrl+Z` / `Ctrl+Shift+Z` undo / redo; full generated table above. **Linux is not supported yet** (unless
