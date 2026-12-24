@@ -7,7 +7,10 @@
  */
 import { assertValidDataName } from '../shared/data-name';
 import type { HostAPI } from '../shared/host';
-import type { ModulePackLoadResult } from '../shared/modulepack-loader';
+import type {
+  ModulePackScanResult,
+  ModulePackSetEnabledResult,
+} from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageApplyOptions,
@@ -101,9 +104,16 @@ export class BrowserHost implements HostAPI {
     return BROWSER_DATA_PATH;
   }
 
-  async listModulePacks(): Promise<ModulePackLoadResult[]> {
+  async listModulePacks(): Promise<ModulePackScanResult> {
     // A plain browser has no data folder to scan.
-    return [];
+    return { packs: [], warnings: [] };
+  }
+
+  async setModulePackEnabled(
+    _packId: string,
+    _enabled: boolean,
+  ): Promise<ModulePackSetEnabledResult> {
+    return { ok: false, reason: 'unsupported' };
   }
 
   async storageInfo(): Promise<StorageInfo> {

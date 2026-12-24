@@ -65,11 +65,12 @@ unchecked items visible in the release PR until the owner has verified them.
       They must be crisp (no half-pixel blur), hit targets must stay the expected CSS size, and
       dialogs must stay inside the screen.
 
-## Module packs (M2a loader / placeholders)
+## Module packs (M2a loader / M2b enable-disable)
 
 Use a temporary data folder (`LAYOUTAPP_DATA`) and create
 `<data>/modulepacks/acme.tools/modulepack.json` plus the declared entry file (for example
-`modules/scratchpad.js`; the code is never executed in M2a).
+`modules/scratchpad.js`; the code is never executed in M2a/M2b). Also place a valid `clock`
+module layout and an invalid pack folder if checking diagnostics.
 
 - [ ] **Valid pack appears grouped with a placeholder.** Restart the app. The area module picker
       lists a separate group for the pack name (default grouping) with its module. Selecting it shows
@@ -88,6 +89,27 @@ Use a temporary data folder (`LAYOUTAPP_DATA`) and create
       folder/id mismatch, or a manifest over 256 KiB) next to a valid pack. The app still starts with
       built-in modules and the valid pack; the invalid pack is absent from the picker. If supported on the
       machine, a symlinked/junction pack folder or content is rejected as invalid.
+- [ ] **Module packs Settings pane.** Open Settings > モジュールパック. Confirm the built-in pack is listed
+      first and cannot be toggled, the valid pack shows its version/status, and the invalid pack shows its
+      validation errors with a disabled toggle. Switch to English and confirm all labels, statuses and
+      errors translate. Theme colors only; keyboard and mouse both operate the toggle, reload and
+      open-folder buttons.
+- [ ] **Disable and restore a pack.** Turn off `acme.tools`, confirm the restart notice appears, and check
+      `<data>/modulepacks/modulepack.state.json` contains `{"version":1,"disabled":["acme.tools"]}`.
+      Quit and relaunch: the pack is absent from the area picker, its module-local settings remain in
+      `settings.json`, and an area saved with `acme.tools/...` shows the missing-module placeholder (⚠ in
+      the picker) with the saved qualified id still in the layout file. Turn it back on, relaunch, and
+      confirm the placeholder and module settings return. No pack code runs at any point.
+- [ ] **State file corruption.** Quit, replace `modulepack.state.json` with invalid JSON (or an unknown
+      version), and relaunch. All packs load again with one warning; the raw file is preserved as
+      `modulepack.state.bak.json` and the primary is unchanged until the next toggle write.
+- [ ] **Reload does not re-register.** After toggling a pack, click reload (or restart) and confirm the
+      picker/placeholder state updates without duplicate modules; toggling an invalid or built-in pack is
+      rejected (`unknown-pack` / `builtin`) and any write failure (`too-many` beyond 64 disabled) reverts
+      the checkbox with an inline reason.
+- [ ] **Empty packs state and open folder.** Remove all valid pack folders and open Settings > モジュールパック:
+      the empty-state message appears, built-in remains listed, and open-folder opens the active
+      `modulepacks` data folder.
 ## Installer and uninstaller (packaged build)
 
 - [ ] **Localized installer text.** On an English and a Japanese Windows UI language, the Data

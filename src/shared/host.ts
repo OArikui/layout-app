@@ -6,7 +6,10 @@
  * docs/DESIGN.md 3.2.
  */
 
-import type { ModulePackLoadResult } from './modulepack-loader';
+import type {
+  ModulePackScanResult,
+  ModulePackSetEnabledResult,
+} from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
   StorageApplyOptions,
@@ -36,10 +39,16 @@ export interface HostAPI {
   dataPath(): Promise<string>;
 
   /**
-   * Installed module packs discovered by main (declaration metadata only;
-   * never code or raw file contents). No arguments are sent over IPC.
+   * Installed module packs discovered by main with enable/disable state and
+   * diagnostics (declaration metadata only; never code or raw file contents).
+   * No arguments are sent over IPC.
    */
-  listModulePacks(): Promise<ModulePackLoadResult[]>;
+  listModulePacks(): Promise<ModulePackScanResult>;
+  /**
+   * Persists a pack toggle in `modulepack.state`; no code runs and the change
+   * takes effect after restart.
+   */
+  setModulePackEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

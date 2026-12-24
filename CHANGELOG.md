@@ -87,6 +87,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removal -> ⚠ -> restore, and zero-pack startup scan timing (`html[data-modulepacks-ms]`).
   Updated ADR-0010 (M2a notes), DESIGN §8/§8.2, README, manual checklist, E2E coverage and
   open questions.
+- M2b: module pack Settings pane and persisted enable/disable (still no code execution,
+  install/uninstall or zip extraction). Added `<modulepacks>/modulepack.state.json`
+  (`{ version: 1, disabled: [...] }`) with atomic writes, a serialized main-process controller,
+  corrupt/unknown-version backup to `modulepack.state.bak.json` (primary untouched, all enabled
+  with one warning), pack-id validation (never `builtin`, case-insensitive dedupe, max 64), and
+  `listModulePacks()` now returning `{ packs, warnings }` with `enabled` per pack. Collision rules
+  apply only to enabled packs; disabled packs are still validated/reported (invalid stays invalid)
+  and skip shortcut claims/stripping. Added `HostAPI.setModulePackEnabled(packId, enabled)` / IPC
+  `host:modulepacks-set-enabled` (string/boolean validation, sender check, `{ ok: true }` or
+  `{ ok: false, reason: invalid-pack-id | builtin | unknown-pack | too-many | write-failed | unsupported }`);
+  `unknown-pack` means not present as a valid `ok` scan; `BrowserHost` returns `unsupported`.
+  Boot builds a pack catalog and skips disabled packs (restart/reload to apply; reloading does not
+  clear registry entries), while disabled/invalid/missing modules keep saved qualified ids and show
+  the missing-editor placeholder with localized reasons. Settings > Module packs lists the built-in
+  pack first, then scanned packs with status/errors/warnings, a toggle (disabled for built-in and
+  invalid packs), restart notice + reload button, empty state, open-folder action, ja/en strings and
+  theme-token-only styles; toggle failures revert with an inline reason. `html[data-modulepacks-ms]`
+  is now emitted only for E2E launches (`e2e=1`). Added unit tests for state sanitization/corruption/
+  concurrency/write failures, disabled collision rules, boot/catalog/missing messages, IPC validation
+  and the Settings pane, plus E2E `tests/e2e/modulepack-settings.spec.ts` (disable -> restart ->
+  disabled placeholder/⚠ with state and settings preserved -> re-enable -> restart restore, invalid
+  pack diagnostics, empty state and open folder). Updated ADR-0010 (M2b notes), DESIGN §6/§8/§8.2,
+  README, manual checklist, E2E coverage and open questions.
 
 ## [0.2.0] - Unreleased
 

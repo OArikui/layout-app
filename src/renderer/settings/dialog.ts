@@ -27,6 +27,8 @@ import { isValidFontFamily } from './apply';
 import { createResourceMonitor } from './resources-monitor';
 import { coerce, isModified, matches } from './schema';
 import type { SettingField, SettingSection } from './schema';
+import { createModulePacksSection } from './modulepacks-section';
+import type { ModulePacksSection } from './modulepacks-section';
 import { createStorageSection, joinDisplayPath } from './storage-section';
 import type { StorageSection } from './storage-section';
 import type { SettingsStore } from './store';
@@ -37,7 +39,7 @@ export interface SettingsDialogDeps {
   keymap: Keymap;
 }
 
-type CategoryKind = 'fields' | 'resources' | 'keymap' | 'storage';
+type CategoryKind = 'fields' | 'resources' | 'keymap' | 'storage' | 'modulepacks';
 
 interface DialogCategory {
   id: string;
@@ -110,6 +112,12 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
   }));
   categories.push({ id: 'keymap', title: labelFor('settings.keymap'), kind: 'keymap', sections: [] });
   categories.push({ id: 'storage', title: labelFor('settings.storage'), kind: 'storage', sections: [] });
+  categories.push({
+    id: 'modulepacks',
+    title: labelFor('settings.modulepacks'),
+    kind: 'modulepacks',
+    sections: [],
+  });
   for (const def of listEditors()) {
     if (!def.settings || def.settings.length === 0) continue;
     const editorKey = editorRef(def);
@@ -129,6 +137,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
       : (categories[0]?.id ?? 'general');
   let query = '';
   let storageSection: StorageSection | null = null;
+  let modulepacksSection: ModulePacksSection | null = null;
   const paneWidgets: Array<{ destroy: () => void }> = [];
   const navItems: NavItem[] = [];
   // Rows of the Resources pane have to reflect preset expansion (one change writes
@@ -209,6 +218,8 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
   function destroyPane(): void {
     storageSection?.dispose();
     storageSection = null;
+    modulepacksSection?.dispose();
+    modulepacksSection = null;
     for (const widget of paneWidgets) widget.destroy();
     paneWidgets.length = 0;
     resourceRefreshers.clear();
@@ -725,6 +736,11 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     }
     if (category.kind === 'keymap') {
       renderKeymap(category);
+      return;
+    }
+    if (category.kind === 'modulepacks') {
+      modulepacksSection = createModulePacksSection(host);
+      pane.append(modulepacksSection.el);
       return;
     }
     storageSection = createStorageSection(host, { onCancel: () => closeSettingsDialog() });

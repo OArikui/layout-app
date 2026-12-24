@@ -356,4 +356,22 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   enforcement are still **unresolved for M3** (see the 2026-12-20 entry); M2a adds no IPC
   returning code and never imports/evals/executes pack files. M2a was developed on a branch
   stacked on the still-open M1 PRs; rebase before merge if `main` has not merged them yet.
+- 2026-12-24 (opencode, M2b): implemented enable/disable assumptions in ADR-0010/DESIGN §8.
+  State is `<modulepacks>/modulepack.state.json` (`{ version: 1, disabled: [...] }`) instead
+  of `settings.json` `app['modulepacks.disabled']`, so it follows the `modulepacks` data
+  location and is never written into pack folders. Atomic writes use the storage helper;
+  corrupt/invalid/unknown-version state backs up the raw file to `modulepack.state.bak.json`,
+  leaves the primary untouched, and loads all packs enabled with one warning. `builtin` is
+  never stored; entries are valid pack ids only, case-insensitively deduped, capped at 64.
+  `listModulePacks()` now returns `{ packs, warnings }`; each result has `enabled`. Disabled
+  packs are still scanned/listed/validated (invalid stays invalid) and do not claim or strip
+  shortcuts or participate in collision resolution. `setModulePackEnabled(packId, enabled)`
+  returns `{ ok: true } | { ok: false, reason: invalid-pack-id | builtin | unknown-pack |
+  too-many | write-failed | unsupported }`; `unknown-pack` requires a currently valid `ok`
+  scanned pack, so invalid/missing packs cannot be toggled. Changes are persisted immediately
+  but take effect on restart or the Settings reload action (reload appends registration without
+  clearing existing registry entries; no hot-unload). `html[data-modulepacks-ms]` is emitted
+  only when the E2E launch query `e2e=1` is present, while `html[data-modulepacks-ok]` stays
+  always set. Code execution, module-local keymap registration, sandboxes and permissions
+  remain M3 and unresolved; M2c (install/uninstall/zip extraction) is still out of scope.
 

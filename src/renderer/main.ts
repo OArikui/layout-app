@@ -29,12 +29,15 @@ async function boot(): Promise<void> {
   // Declarative packs from <modulepacks>/: metadata + placeholder modules only.
   const packBootStarted = performance.now();
   const packSummary = await loadDeclarativeModulePacks(host);
-  // Non-sensitive startup diagnostic used by the E2E startup-impact check.
-  document.documentElement.dataset['modulepacksMs'] = (performance.now() - packBootStarted).toFixed(2);
+  const launchQuery = new URLSearchParams(window.location.search);
+  // Non-sensitive startup diagnostic; only E2E exposes the scan duration attribute.
+  if (launchQuery.get('e2e') === '1') {
+    document.documentElement.dataset['modulepacksMs'] = (performance.now() - packBootStarted).toFixed(2);
+  }
   document.documentElement.dataset['modulepacksOk'] = String(packSummary.ok);
   // Test-only fixture packs: main only sets the query in E2E mode, and the dynamic import
   // keeps the fixtures out of the production bundle path (no disk/network loading).
-  if (new URLSearchParams(window.location.search).get('e2eModulePacks') === '1') {
+  if (launchQuery.get('e2eModulePacks') === '1') {
     const { registerE2EModulePacks } = await import('./e2e-modulepacks');
     registerE2EModulePacks();
   }

@@ -35,6 +35,8 @@ interface PackContext {
   readonly claimedFolders: Map<string, string>;
   readonly claimedShortcuts: Map<string, string>;
   readonly reservedShortcuts: Map<string, string>;
+  /** Lower-cased pack ids disabled in `modulepack.state` (M2b). */
+  readonly disabled: ReadonlySet<string>;
 }
 
 type Candidate =
@@ -292,8 +294,10 @@ async function inspectPack(
   context: PackContext,
 ): Promise<ModulePackLoadResult> {
   const dirName = candidate.name;
+  const disabled = context.disabled.has(dirName.toLowerCase());
   const invalid = (errors: ModulePackLoadError[], warnings: string[] = []): ModulePackLoadResult => ({
     dirName,
+    enabled: !disabled,
     status: 'invalid',
     errors,
     warnings,
@@ -314,7 +318,7 @@ async function inspectPack(
 
   const packDir = resolve(rootDir, dirName);
   const folderKey = dirName.toLowerCase();
-  const previousFolder = context.claimedFolders.get(folderKey);
+  const previousFolder = disabled ? undefined : context.claimedFolders.get(folderKey);
   if (previousFolder !== undefined) {
     return invalid([
       {
@@ -333,7 +337,7 @@ async function inspectPack(
   const manifest = manifestResult.manifest;
 
   const idKey = manifest.id.toLowerCase();
-  const previousId = context.claimedIds.get(idKey);
+  const previousId = disabled ? undefined : context.claimedIds.get(idKey);
   if (previousId !== undefined) {
     return invalid([
       {
@@ -415,21 +419,23 @@ async function inspectPack(
 
   const warnings: string[] = [];
   const strippedModules = new Set<number>();
-  for (let index = 0; index < manifest.modules.length; index += 1) {
-    const mod = manifest.modules[index];
-    if (!mod?.shortcut) continue;
-    const normalized = normalizeCombo(mod.shortcut);
-    const conflict =
-      context.reservedShortcuts.get(normalized) ??
-      context.claimedShortcuts.get(normalized);
-    if (conflict !== undefined) {
-      warnings.push(
-        `modules[${index}].shortcut "${mod.shortcut}" was disabled: ${conflict} already uses "${normalized}"`,
-      );
-      strippedModules.add(index);
-    } else {
-      // Claim immediately so a second module in this same pack cannot reuse it.
-      context.claimedShortcuts.set(normalized, `${manifest.id}/${mod.id}`);
+  if (!disabled) {
+    for (let index = 0; index < manifest.modules.length; index += 1) {
+      const mod = manifest.modules[index];
+      if (!mod?.shortcut) continue;
+      const normalized = normalizeCombo(mod.shortcut);
+      const conflict =
+        context.reservedShortcuts.get(normalized) ??
+        context.claimedShortcuts.get(normalized);
+      if (conflict !== undefined) {
+        warnings.push(
+          `modules[${index}].shortcut "${mod.shortcut}" was disabled: ${conflict} already uses "${normalized}"`,
+        );
+        strippedModules.add(index);
+      } else {
+        // Claim immediately so a second module in this same pack cannot reuse it.
+        context.claimedShortcuts.set(normalized, `${manifest.id}/${mod.id}`);
+      }
     }
   }
 
@@ -446,11 +452,14 @@ async function inspectPack(
           }),
         };
 
-  context.claimedIds.set(idKey, dirName);
-  context.claimedFolders.set(folderKey, dirName);
+  if (!disabled) {
+    context.claimedIds.set(idKey, dirName);
+    context.claimedFolders.set(folderKey, dirName);
+  }
 
   return {
     dirName,
+    enabled: !disabled,
     status: 'ok',
     manifest: effective,
     errors: [],
@@ -464,7 +473,15 @@ async function inspectPack(
  * `MAX_MODULE_PACKS` pack folders are scanned and the rest are ignored with a
  * scan warning.
  */
-export async function scanModulePacks(rootDir: string): Promise<ModulePackScanResult> {
+export interface ScanModulePacksOptions {
+  /** Lower- or mixed-case disabled pack ids; matches folder names case-insensitively. */
+  readonly disabled?: ReadonlySet<string>;
+}
+
+export async function scanModulePacks(
+  rootDir: string,
+  options: ScanModulePacksOptions = {},
+): Promise<ModulePackScanResult> {
   let names: string[];
   try {
     names = (await readdir(rootDir)).sort();
@@ -501,6 +518,7 @@ export async function scanModulePacks(rootDir: string): Promise<ModulePackScanRe
     claimedFolders: new Map(),
     claimedShortcuts: new Map(),
     reservedShortcuts: reservedShortcuts(),
+    disabled: new Set([...(options.disabled ?? [])].map((id) => id.toLowerCase())),
   };
   const packs: ModulePackLoadResult[] = [];
   for (const candidate of candidates) {

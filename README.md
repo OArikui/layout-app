@@ -7,7 +7,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 - **モジュール**: メモ（Note）、時計（Clock）、情報（Info）、空（Empty）の組み込みモジュール。モジュールパックで
   拡張できる（M1 はパック登録メタデータ・`modulepack.json` の検証・グループ表示・`modulepacks` 保存カテゴリ。
   M2a は `<data>/modulepacks/<packId>/` の読み取り専用ローダーと宣言のみのプレースホルダー表示まで。
-  コード実行 / インストールは M3 以降。[docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
+  M2b は設定画面のモジュールパック一覧と有効/無効化（状態は `<modulepacks>/modulepack.state.json`、次回起動または
+  再読み込みで反映、パックのコードは実行しない）。コード実行 / インストールは M3 以降。
+  [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
   （1/4・1/3・1/2・2/3・3/4 にスナップ、Alt で無効、最小 90px）。境界 / ヘッダー右クリック、
@@ -18,13 +20,15 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 - **設定（Settings、`Ctrl+,` / 歯車ボタン）**: 一般（言語・close-to-tray）、外観（テーマ・UI フォント / サイズ・等幅フォント・
   モジュールのグループ表示）、リソース（プリセット・非表示時の解放 / 優先度 / キャッシュ破棄 / モジュールタイマー・GPU・
   実験的低メモリモード・使用量監視）、キーマップ（読み取り専用 + `keymap.json` 上書きの確認）、保存先（Storage）、
+  モジュールパック（一覧・状態・エラー表示・有効/無効化・再読み込み・フォルダを開く）、
   モジュール別設定（時計など）。スキーマ駆動、即時保存、項目 / セクションのリセット、検索。同梱フォント:
   Inter / Noto Sans JP / JetBrains Mono。
 - **負荷とメモリ**: ウィンドウ位置を記憶し、トレイに隠れている間は優先度・キャッシュ・モジュールタイマーを設定に従って抑えます。
   `releaseWhenHidden` は保存を確認してから非表示のウィンドウを解放し、表示時にレイアウトと追加ウィンドウを復元します
   （トレイが使える場合のみ）。詳細と実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
-- **データ**: レイアウト / プリセット / テーマ / キーマップ / 設定 / ログ / モジュールパックのカテゴリフォルダ。一時ファイル +
-  rename の原子的書き込み。保存先は設定または `location.json` / `LAYOUTAPP_DATA` / `--data-dir` で変更可。
+- **データ**: レイアウト / プリセット / テーマ / キーマップ / 設定 / ログ / モジュールパックのカテゴリフォルダ
+  （モジュールパックの有効/無効状態は `modulepack.state.json`）。一時ファイル + rename の原子的書き込み。
+  保存先は設定または `location.json` / `LAYOUTAPP_DATA` / `--data-dir` で変更可。
 
 ## 動作要件
 
@@ -154,7 +158,8 @@ Resources（`ready` / `balanced` / `saver` / `custom` プリセット、非表�
 ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・モジュールタイマー、実験的な低メモリモード
 （起動時のみ、既定オフ）、2 秒更新のプロセス使用量モニター）、
 Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と警告、ファイルの場所、フォーマット説明と例、フォルダを
-開く。編集は手動）、Storage（保存先）、
+開く。編集は手動）、Storage（保存先）、Module packs（組み込みと各パックの一覧・状態・警告、有効/無効トグル、変更後の
+再読み込み、フォルダを開く。状態は `modulepack.state.json`）、
 設定を持つ各モジュール種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
 セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<保存 ID>`（組み込みは
 `editors.clock`、外部モジュールは `editors.acme.tools/scratchpad`）。
@@ -222,7 +227,7 @@ LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 | [docs/requirements-v0.1.0.md](docs/requirements-v0.1.0.md) | v0.1.0 完了要件（ヘッダー / 対象外を更新） |
 | [docs/DESIGN.md](docs/DESIGN.md) | アーキテクチャ・操作・UI 品質基準・永続化 |
 | [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0010） |
-| [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md) | モジュール / モジュールパック（用語・レジストリ・マニフェスト・配布） |
+| [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md) | モジュール / モジュールパック（用語・レジストリ・マニフェスト・配布・M2b 有効/無効化） |
 | [docs/schema/modulepack.schema.json](docs/schema/modulepack.schema.json) | `modulepack.json` の JSON Schema |
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Blender 由来の挙動仕様（検証状況つき） |
 | [docs/packaging.md](docs/packaging.md) | Windows 配布・データ配置・CI packaging |
@@ -242,8 +247,11 @@ keymap view + `keymap.json` overrides, storage locations, per-module options; bu
 JetBrains Mono), atomic per-category data storage, Japanese-primary docs. Built-in modules: Note, Clock,
 Info, Empty. M1 adds module pack metadata, a validated `modulepack.json` schema and a grouped module picker;
 M2a adds a read-only loader for `<data>/modulepacks/<packId>/` (validated manifests, collision checks,
-declaration-only placeholder modules; no code execution or install UI). Running/installing pack code is
-planned for M3. Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
+declaration-only placeholder modules; no code execution or install UI). M2b adds Settings > Module packs
+with per-pack status/warnings, enable/disable toggles persisted in `<modulepacks>/modulepack.state.json`
+(corrupt state backed up to `.bak.json`; changes take effect after restart/reload; disabled packs keep
+files and settings and their modules show the missing placeholder with saved ids intact). Running/installing
+pack code is planned for M3. Shortcuts: `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
 flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·
 `Ctrl+Z` / `Ctrl+Shift+Z` undo / redo; full generated table above. **Linux is not supported yet** (unless
