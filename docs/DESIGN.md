@@ -1,6 +1,6 @@
 # レイアウトアプリ 設計書(Electron 版)
 
-最終更新: 2026-12-20（M1 モジュールパック基盤 / T15・T16、v0.2.0）。前版: Tauri 版(M2 時点)。技術判断は `docs/adr/` を参照。
+最終更新: 2026-12-24（M2b モジュールパック設定・有効/無効化）。前版: 2026-12-20（M1 / T15・T16、v0.2.0）。技術判断は `docs/adr/` を参照。
 
 ---
 
@@ -10,7 +10,7 @@
 |---|---|
 | 初期用途 | タスク管理と AI への委任。将来的にオールマイティなソフトにする(自由度は高く保つ) |
 | 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のモジュール(窓)を割り当てられる |
-| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1 は登録メタデータ・マニフェスト検証・グループ表示・保存カテゴリまで。実行/インストールは M2/M3、ランタイム未実装。詳細は [ADR-0010](adr/0010-modulepacks.md)） |
+| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1・M2a・M2b 実装済み: 登録メタデータ・マニフェスト検証・グループ表示・保存カテゴリ・読み取り専用ローダーとプレースホルダー・有効/無効化 UI。実行/インストールは M2c/M3、ランタイム未実装。詳細は [ADR-0010](adr/0010-modulepacks.md)） |
 | 言語 | 日本語 / English。フォント等のカスタマイズ（T12）。将来 Markdown / LaTeX |
 | プラグイン | 当面は自分用。信頼しないプラグインは別サンドボックスが必要 |
 | OS | **Windows 10 / 11（x64）が主・唯一の配布対象。Linux は現在サポートしない**（T14 が着地しない限り）。コードは壊さない方針。 |
@@ -180,7 +180,8 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 | `keymap/keymap.json` | ユーザーのキー上書き |
 | `settings/settings.json` | アプリ共通設定(外観・モジュール設定)。v1 は `{ version, app, editors }`。`settings.bak` は壊れた JSON の退避 |
 | `logs/log.*.json` | 予約カテゴリ。v0.2.0 でも未使用（app はここに書かない）。 |
-| `modulepacks/<packId>/` | モジュールパックのインストール先（M1 はカテゴリと `modulepack.` 名の割り当てのみ。書き込みは M2 以降）。 |
+| `modulepacks/<packId>/` | モジュールパックのインストール先（M1 はカテゴリと `modulepack.` 名の割り当て、M2a は読み取り専用走査のみ。書き込みは M2c 以降）。 |
+| `modulepacks/modulepack.state.json` | 無効化したモジュールパック ID（M2b。`{ version: 1, disabled: [...] }`、原子的書き込み、壊れた場合は `.bak.json` に退避して全有効で起動）。 |
 
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
 - 別窓化は、複製した単一エリアのレイアウトを新しい窓用ファイルに書いて `BrowserWindow` を生成する。追加ウィンドウを単独で閉じるとそのレイアウトは破棄する。
@@ -193,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1・M2a 実装済み。コード実行は M3 で未実装）
+## 8. モジュール / モジュールパック設計（M1・M2a・M2b 実装済み。コード実行は M3 で未実装）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -256,15 +257,38 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   書き換えず既存の `editor.missing` プレースホルダー（ピッカーは ⚠）になる。パックを戻すと再起動で復元される。
 - 起動時のスキャン時間は `html[data-modulepacks-ms]` に記録する（E2E の起動影響確認用）。
 
+**M2b 実装済み: 設定画面のモジュールパック一覧と有効/無効化（コード実行なし）**:
+
+- 状態ファイル `src/main/modulepack-state.ts`: `<modulepacks>/modulepack.state.json` に
+  `{ version: 1, disabled: [packId, ...] }`。書き込みは一時ファイル + rename、一覧/切替は
+  コントローラのキューで直列化。壊れた JSON・不明バージョン・読み込み失敗は警告 1 回で全有効に戻し、
+  元ファイルを `modulepack.state.bak.json` に退避、次回書き込みまで本体は変更しない。無効 ID は
+  正規化（有効 ID のみ・大小文字無視で重複排除・最大 64）、`builtin` は保存しない。
+- `listModulePacks()` は `{ packs, warnings }` を返し、各パックに `enabled` を付与。無効パックも
+  走査・検証して一覧に載せる（不正なら `invalid` のまま）。衝突規則（重複 ID・ショートカット）は
+  有効パックだけが対象で、無効パックはショートカットを占有せず、衝突による除去も受けない。
+- 新 IPC `setModulePackEnabled(packId, enabled)`（`host:modulepacks-set-enabled`、引数検証 + 既存
+  sender 検証）。戻り値は `{ ok: true }` または `{ ok: false, reason }`
+  （`invalid-pack-id / builtin / unknown-pack / too-many / write-failed / unsupported`）。
+  `unknown-pack` は現在のデータパスで有効な `ok` パックとして存在しない場合。64 件超は
+  `too-many`。`BrowserHost` は `unsupported`。
+- 起動時はスキャン結果からカタログを作り、`enabled: false` のパックを登録しない。無効・不正・
+  未導入のモジュールを参照するレイアウトは保存 ID を保持したまま `editor.missing` にし、理由別の
+  ローカライズ文言を表示（ピッカーは ⚠）。再読み込みは再取得・再登録のみで、既存レジストリは消さない。
+- 設定 → モジュールパック: 組み込み → 各パックの順で状態・エラー・警告・有効トグル（組み込み/不正は
+  無効化不可）を表示。変更後は再起動案内と再読み込みボタン、切替失敗時はチェックを戻して理由を表示。
+  空状態・フォルダを開く操作あり。文言は ja/en、色はテーマトークンのみ。起動計測属性
+  `html[data-modulepacks-ms]` は E2E 起動時（`e2e=1`）のみ設定する。
+
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
 自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
 代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装（M3 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
-アーカイブ展開・インストール/アンインストール UI、有効/無効 UI、モジュール `keymap[]` の登録、
+**未実装（M2c / M3 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
+アーカイブ展開・インストール/アンインストール UI、モジュール `keymap[]` の登録、
 モジュール用サンドボックス、権限の許可・強制。M2a で追加したのは読み取り専用ローダーと宣言のみの
-プレースホルダーまで。**ランタイムとしては将来の方針のまま。**
+プレースホルダー、M2b は設定画面の一覧と有効/無効化まで。**ランタイムとしては将来の方針のまま。**
 
 将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:
@@ -311,8 +335,9 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 ### 8.2 設定（T12 + T13 + v0.2.0; 実装済み。プラグイン API ではなく `EditorDef` / `ModulePackDef` hook）
 
 設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン `app.settings`)に集約する。左のカテゴリ一覧(一般・外観・
-リソース・キーマップ・保存先・設定を持つ各モジュール種別)と、右のスキーマ描画ペインで構成する。現状は
-組み込み + 登録された `EditorDef.settings`（M2a の宣言パックも含む）。パックのコード実行は §8 のとおり M3 で未実装。
+リソース・キーマップ・保存先・モジュールパック・設定を持つ各モジュール種別)と、右のスキーマ描画ペインで構成する。現状は
+組み込み + 登録された `EditorDef.settings`（M2a の宣言パックも含む）と M2b のモジュールパック管理ペイン
+（有効/無効化、状態・エラー表示）。パックのコード実行は §8 のとおり M3 で未実装。
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
 - 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、モジュール設定は `editors.<保存 ID>`(エリア単位ではなく種別単位; 組み込みは `editors.clock`、外部は `editors.acme.tools/scratchpad`)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。

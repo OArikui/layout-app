@@ -18,6 +18,7 @@ import type {
 import type { SettingField, SettingOption, SettingSection } from './settings/schema';
 import type { Palette } from './theme/palette';
 import type { TimerScheduler } from './timers';
+import { missingModuleMessage } from './modulepack-status';
 
 /** Registered pack metadata. The built-in pack is always registered first. */
 export interface ModulePackDef {
@@ -342,7 +343,8 @@ function uiText(key: Key): Record<Lang, string> {
 /** 未登録のモジュールID用の代替表示(パックが無い場合でもレイアウトは壊さない) */
 export function createMissingEditor(id: string): EditorInstance {
   const box = el('div', 'ed-placeholder');
-  box.textContent = `${t('editor.missing')}: ${id}`;
+  box.dataset.missingModuleId = id;
+  box.textContent = missingModuleMessage(id);
   return { el: box };
 }
 

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeHost } from './fake-host';
-import type { ModulePackLoadResult } from '../../src/shared/modulepack-loader';
+import type {
+  ModulePackLoadResult,
+  ModulePackScanResult,
+} from '../../src/shared/modulepack-loader';
 import type { ModulePackManifest } from '../../src/shared/modulepack';
 import {
   clearModulePacksForTests,
@@ -10,6 +13,7 @@ import {
   registerBuiltinEditors,
 } from '../../src/renderer/editors';
 import { loadDeclarativeModulePacks } from '../../src/renderer/modulepack-boot';
+import { clearModulePackCatalog } from '../../src/renderer/modulepack-status';
 
 function manifest(id: string): ModulePackManifest {
   return {
@@ -29,21 +33,37 @@ function manifest(id: string): ModulePackManifest {
   };
 }
 
-function ok(id: string, warnings: string[] = []): ModulePackLoadResult {
-  return { dirName: id, status: 'ok', manifest: manifest(id), errors: [], warnings };
+function ok(id: string, warnings: string[] = [], enabled = true): ModulePackLoadResult {
+  return {
+    dirName: id,
+    enabled,
+    status: 'ok',
+    manifest: manifest(id),
+    errors: [],
+    warnings,
+  };
 }
 
 const invalid: ModulePackLoadResult = {
   dirName: 'broken.pack',
+  enabled: true,
   status: 'invalid',
   errors: [{ path: 'id', code: 'folder-mismatch', message: 'mismatch' }],
   warnings: [],
 };
 
+function scan(
+  packs: ModulePackLoadResult[],
+  warnings: string[] = [],
+): ModulePackScanResult {
+  return { packs, warnings };
+}
+
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   clearModulePacksForTests();
+  clearModulePackCatalog();
   registerBuiltinEditors();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -51,21 +71,34 @@ beforeEach(() => {
 afterEach(() => {
   warn.mockRestore();
   clearModulePacksForTests();
+  clearModulePackCatalog();
 });
 
 describe('loadDeclarativeModulePacks', () => {
   it('registers valid packs and skips invalid ones without blocking startup', async () => {
     const host = createFakeHost({
-      listModulePacks: async () => [ok('acme.tools', ['shortcut disabled']), invalid],
+      listModulePacks: async () => scan([ok('acme.tools', ['shortcut disabled']), invalid]),
     });
     const summary = await loadDeclarativeModulePacks(host);
-    expect(summary).toEqual({ ok: 1, invalid: 1, warnings: 1 });
+    expect(summary).toEqual({ ok: 1, disabled: 0, invalid: 1, warnings: 1 });
     expect(getEditor('acme.tools/scratchpad')).toBeDefined();
     // Built-ins stay available when a pack is invalid.
     expect(listEditors().map((def) => def.id)).toEqual(
       expect.arrayContaining(['note', 'clock', 'info', 'empty']),
     );
     expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips disabled packs while keeping their catalog entry and scan warnings', async () => {
+    const host = createFakeHost({
+      listModulePacks: async () =>
+        scan([ok('acme.tools', [], false), ok('example.notes')], ['state warning']),
+    });
+    const summary = await loadDeclarativeModulePacks(host);
+    expect(summary).toEqual({ ok: 1, disabled: 1, invalid: 0, warnings: 1 });
+    expect(getEditor('acme.tools/scratchpad')).toBeUndefined();
+    expect(getEditor('example.notes/scratchpad')).toBeDefined();
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('continues with built-ins when listModulePacks rejects (warn once)', async () => {
@@ -76,6 +109,7 @@ describe('loadDeclarativeModulePacks', () => {
     });
     await expect(loadDeclarativeModulePacks(host)).resolves.toEqual({
       ok: 0,
+      disabled: 0,
       invalid: 0,
       warnings: 0,
     });
@@ -87,10 +121,11 @@ describe('loadDeclarativeModulePacks', () => {
 
   it('treats a malformed response as a load failure and warns once', async () => {
     const host = createFakeHost({
-      listModulePacks: async () => null as unknown as ModulePackLoadResult[],
+      listModulePacks: async () => null as unknown as ModulePackScanResult,
     });
     await expect(loadDeclarativeModulePacks(host)).resolves.toEqual({
       ok: 0,
+      disabled: 0,
       invalid: 0,
       warnings: 0,
     });
@@ -107,10 +142,11 @@ describe('loadDeclarativeModulePacks', () => {
       },
     });
     const host = createFakeHost({
-      listModulePacks: async () => [
-        { dirName: 'bad.pack', status: 'ok', manifest: breaking, errors: [], warnings: [] },
-        ok('acme.tools'),
-      ],
+      listModulePacks: async () =>
+        scan([
+          { dirName: 'bad.pack', enabled: true, status: 'ok', manifest: breaking, errors: [], warnings: [] },
+          ok('acme.tools'),
+        ]),
     });
     const summary = await loadDeclarativeModulePacks(host);
     expect(summary.ok).toBe(1);

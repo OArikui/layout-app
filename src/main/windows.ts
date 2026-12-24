@@ -52,6 +52,8 @@ export interface WindowManagerOptions {
   readonly onHiddenToTray?: () => void;
   readonly flushTimeoutMs?: number;
   readonly geometryDebounceMs?: number;
+  /** Test-only mode flag: lets the renderer expose E2E timing hooks. */
+  readonly e2e?: boolean;
   /** Test-only: ask the renderer to register the fixture module packs (E2E). */
   readonly e2eModulePacks?: boolean;
 }
@@ -279,10 +281,14 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
 
     if (options.devServerUrl) {
       const url = new URL(options.devServerUrl);
+      if (options.e2e) url.searchParams.set('e2e', '1');
       if (options.e2eModulePacks) url.searchParams.set('e2eModulePacks', '1');
       void window.loadURL(url.toString());
-    } else if (options.e2eModulePacks) {
-      void window.loadFile(options.rendererIndexPath, { query: { e2eModulePacks: '1' } });
+    } else if (options.e2e || options.e2eModulePacks) {
+      const query: Record<string, string> = {};
+      if (options.e2e) query['e2e'] = '1';
+      if (options.e2eModulePacks) query['e2eModulePacks'] = '1';
+      void window.loadFile(options.rendererIndexPath, { query });
     } else {
       void window.loadFile(options.rendererIndexPath);
     }

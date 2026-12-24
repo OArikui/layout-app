@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { HostAPI } from '../shared/host';
 import { IPC_CHANNELS } from '../shared/ipc';
-import type { ModulePackLoadResult } from '../shared/modulepack-loader';
+import type {
+  ModulePackScanResult,
+  ModulePackSetEnabledResult,
+} from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageChangeResult,
@@ -77,7 +80,13 @@ const host: HostAPI = {
   dataPath: () => ipcRenderer.invoke(IPC_CHANNELS.dataPath) as Promise<string>,
 
   listModulePacks: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.listModulePacks) as Promise<ModulePackLoadResult[]>,
+    ipcRenderer.invoke(IPC_CHANNELS.listModulePacks) as Promise<ModulePackScanResult>,
+  setModulePackEnabled: (packId, enabled) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.setModulePackEnabled,
+      packId,
+      enabled,
+    ) as Promise<ModulePackSetEnabledResult>,
 
   storageInfo: () => ipcRenderer.invoke(IPC_CHANNELS.storageInfo) as Promise<StorageInfo>,
   previewStorage: (request) =>

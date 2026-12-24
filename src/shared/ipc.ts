@@ -16,6 +16,7 @@ export const IPC_CHANNELS = {
   applyResources: 'host:resources-apply',
   appMetrics: 'host:resources-metrics',
   listModulePacks: 'host:modulepacks-list',
+  setModulePackEnabled: 'host:modulepacks-set-enabled',
   setFullscreen: 'host:set-fullscreen',
   isFullscreen: 'host:is-fullscreen',
   beforeQuit: 'host:before-quit',

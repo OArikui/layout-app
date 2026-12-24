@@ -182,13 +182,16 @@ are listed explicitly as documented schema limitations there.
   built-in modules keep their plain keys. Settings live in `settings.json`, not
   inside the pack folder, so upgrading or disabling a pack does not erase user
   values.
-- **Enable/disable (M2):** a disabled pack keeps its files, modules and settings
+- **Enable/disable (M2b):** a disabled pack keeps its files, modules and settings
   but its modules are hidden from pickers and its shortcuts/keymap scopes are
   inactive. Areas whose layout references a disabled module show the existing
   missing-module placeholder, and the layout keeps the qualified id so enabling
-  the pack restores the module. The planned state is
-  `app['modulepacks.disabled']` (array of pack ids) in `settings.json`; the exact
-  UI is selected with the M2 loader.
+  the pack restores the module. State lives in a dedicated per-category file
+  `<modulepacks>/modulepack.state.json` (`{ "version": 1, "disabled": [...] }`)
+  rather than `settings.json`, so it follows the `modulepacks` storage location
+  and disabling never edits pack folders or module settings. Changes take effect
+  on the next launch (the Settings pane offers a reload); M2b does not hot-load
+  code.
 - **Uninstall (M2):** after confirmation, remove the pack folder and that pack's
   `editors.<packId>/...` entries. Layouts keep their qualified ids and show the
   missing-module placeholder; reinstalling the same pack/module ids restores
@@ -303,6 +306,48 @@ imports, evaluates or executes pack code; `permissions` are still validated only
 - Out of scope for M2a (M2b/M2c/M3): enable/disable UI, import/uninstall/zip extraction,
   module settings management UI, code loading/execution, module-local keymap registration,
   sandboxing and permission grants/enforcement.
+
+### M2b 実装メモ (2026-12-24)
+
+M2b adds the Settings > モジュールパック pane and persisted enable/disable state. It
+still never imports, evaluates or executes pack code; disabled is UI/registration state
+only.
+
+- **State file (`src/main/modulepack-state.ts`):** `<modulepacks category>/modulepack.state.json`
+  with `{ "version": 1, "disabled": [packId, ...] }`. Writes are atomic (tmp + rename) and
+  serialized with list/set operations in a controller queue. Corrupt JSON, wrong shape,
+  unsupported version or unreadable state falls back to "all enabled" with one warning;
+  the raw file is copied to `modulepack.state.bak.json` and the primary is left untouched
+  until the next write (next write replaces it). Invalid/duplicate entries are sanitized
+  (valid pack id, case-insensitive dedupe, max 64). `builtin` is never stored.
+- **List result:** `listModulePacks()` now returns `{ packs: ModulePackLoadResult[], warnings: string[] }`
+  (scan-level warnings separated). Each pack result has `enabled: boolean`; disabled packs
+  are still scanned and listed with their validation status (an invalid disabled pack stays
+  `status: 'invalid'`). Collision rules (duplicate folder/id, shortcut collisions) apply
+  only to enabled packs, and disabled packs neither claim shortcuts nor have colliding
+  shortcuts stripped. `modules[].keymap[]` remains unregistered until M3.
+- **IPC:** new `setModulePackEnabled(packId, enabled)` -> `host:modulepacks-set-enabled`
+  validates string + boolean, existing sender check. Result `{ ok: true }` or
+  `{ ok: false, reason }` with `invalid-pack-id | builtin | unknown-pack | too-many | write-failed | unsupported`
+  (`BrowserHost` returns `unsupported`). `unknown-pack` means the pack was not present as
+  a valid `ok` scan on the current data path; invalid/missing packs cannot be toggled.
+  Enabling beyond 64 disabled entries fails `too-many`. State is re-read/written through
+  the same controller so concurrent window toggles serialize.
+- **Renderer/boot:** boot reads the scan result, builds a catalog of listed pack ids and
+  skips registration for `enabled: false` packs. Missing/disabled/invalid/layout-referenced
+  modules keep saved ids and use `editor.missing` with a localized reason (disabled/
+  invalid/generic) while the picker shows ⚠. Reload re-fetches and re-registers without
+  erasing registry entries (registry is append-only for the page).
+- **Settings UI (`src/renderer/settings/modulepacks-section.ts`):** built-in pack first,
+  then each scanned pack with status/errors/warnings, enabled toggle (disabled for
+  built-in/invalid), restart notice + reload button after a successful change. Toggle
+  failures revert the checkbox and show an inline error; the state file is the single
+  source of truth. Empty state and open-folder action included; all strings ja/en and
+  theme-token styles only. `html[data-modulepacks-ms]` is only set under E2E launch
+  (`e2e=1`), `html[data-modulepacks-ok]` remains diagnostic.
+- Out of scope for M2b: install/uninstall/zip extraction (M2c), import/rename UI, module
+  settings management UI, code loading/execution, module-local keymap registration,
+  sandboxing and permission enforcement (M3).
 
 ## Example manifest (two modules)
 

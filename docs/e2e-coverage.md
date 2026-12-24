@@ -56,15 +56,19 @@ work where tests exist. These are covered, not newly implemented by T09.
 | Light theme / per-editor palette UI / import-export | Not implemented; no test claimed. |
 | Markdown/LaTeX editor; task editor; AI delegation; toolbar/sidebar areas | Not implemented; no test claimed. |
 
-## Module packs (M2a loader and placeholders)
+## Module packs (M2a loader and placeholders, M2b enable/disable)
 
 | Requirement | `file::test` | Kind | Notes |
 |---|---|---|---|
 | Read-only loader validation, errors, limits, symlink rejection, integrity/prototype safety, duplicate/shortcut collisions, async-only I/O | `tests/unit/main/modulepack-loader.test.ts`; `tests/unit/main/ipc-modulepacks.test.ts` | unit (node) | Valid/invalid packs, folder/id mismatch, missing entry, sha256 mismatch/missing file, `__proto__` safe handling, oversized manifest (>256 KiB), BOM, invalid JSON, duplicate id `duplicate-pack`, shortcut collisions (built-ins/globals/earlier packs, pack stays ok), 64-pack cap, symlink test skips only when the OS refuses link creation. |
-| `listModulePacks()` IPC contract, no args, sender check, no code/raw file contents | `tests/unit/main/ipc-modulepacks.test.ts`; `tests/unit/main/sender-validation.test.ts`; `tests/unit/host.test.ts` | unit | Handler registered, result shape, extra args rejected, untrusted sender rejected before loader, `BrowserHost` returns `[]`. |
+| `listModulePacks()` IPC contract, no args, sender check, no code/raw file contents | `tests/unit/main/ipc-modulepacks.test.ts`; `tests/unit/main/sender-validation.test.ts`; `tests/unit/host.test.ts` | unit | Handler registered, `{ packs, warnings }` result shape and per-pack `enabled`, extra args rejected, untrusted sender rejected before loader, `BrowserHost` returns `{ packs: [], warnings: [] }`. |
 | Declarative pack registry, placeholder metadata/notice ja+en, settings under `editors.<pack>/<module>`, shortcut, `keymap[]` deferred, missing fallback | `tests/unit/modulepack-declarative.test.ts`; `tests/unit/modulepack-boot.test.ts`; `tests/unit/module-packs.test.ts`; `tests/unit/module-grouping.test.ts`; `tests/unit/no-hardcoded-colors.test.ts` | unit/jsdom | Grouping, settings dialog category, ja/en placeholder and dispose, missing `editor.missing` placeholder without rewriting saved ids, boot failure/non-array/one-bad-pack fallback with warn once, no keymap scope entries/unknown-command issues. |
-| Real disk pack E2E: grouped picker, placeholder, shortcut, save/restart restore, removal -> ⚠ -> restore, invalid pack mixed in, zero-pack boot timing | `tests/e2e/modulepack-loader.spec.ts` | E2E | Fixture `modulepacks/acme.tools` + invalid `broken.pack` in temp data dir; `html[data-modulepacks-ok]` and `html[data-modulepacks-ms]` diagnostics. Existing `tests/e2e/module-grouping.spec.ts` remains for test-only fixture grouping/flat/persistence. |
-| M2a manual checks (English notice, settings category/value persistence, symlink rejection, invalid-pack isolation on a real desktop) | [`docs/manual-checklist.md`](manual-checklist.md) | manual | Use temporary `LAYOUTAPP_DATA`; code execution/install/permissions remain out of scope (M3). |
+| Real disk pack E2E: grouped picker, placeholder, shortcut, save/restart restore, removal -> ⚠ -> restore, invalid pack mixed in, zero-pack boot timing | `tests/e2e/modulepack-loader.spec.ts` | E2E | Fixture `modulepacks/acme.tools` + invalid `broken.pack` in temp data dir; `html[data-modulepacks-ok]` and E2E-only `html[data-modulepacks-ms]` diagnostics. Existing `tests/e2e/module-grouping.spec.ts` remains for test-only fixture grouping/flat/persistence. |
+| M2b state parse/serialize/sanitize (id rules, dedupe, 64 cap), corrupt/unknown-version backup `.bak`, write failure, concurrency, `setEnabled` validation (`invalid-pack-id`/`builtin`/`unknown-pack`/`too-many`/`write-failed`) | `tests/unit/main/modulepack-state.test.ts` | unit (node) | State file `<modulepacks>/modulepack.state.json`; controller queue serialization; primary untouched on corrupt read; one warning. |
+| M2b disabled semantics (skip registration, enabled-only collisions, invalid disabled stays invalid, no shortcut stripping) | `tests/unit/main/modulepack-loader.test.ts`; `tests/unit/modulepack-boot.test.ts`; `tests/unit/modulepack-missing.test.ts` | unit/jsdom | Disabled packs listed with `enabled:false`; catalog/missing messages (disabled/invalid/generic) and saved qualified ids preserved; boot clears catalog on failure and counts disabled separately. |
+| M2b Settings > Module packs UI (list, builtin first, status/warnings, toggle/revert, restart notice, reload, empty, open folder, ja/en, theme tokens) | `tests/unit/settings-modulepacks.test.ts`; `tests/unit/no-hardcoded-colors.test.ts` | jsdom | Toggle success updates state file, failure rolls back with localized reason; built-in/invalid not toggleable; reload re-renders without re-registering. |
+| M2b real disk E2E: disable -> restart -> disabled placeholder/⚠/state untouched -> re-enable -> restart restore; invalid pack diagnostics; empty/open folder | `tests/e2e/modulepack-settings.spec.ts` | E2E | Uses fixture `acme.tools` + invalid `broken.pack` in temp data dir; checks `modulepack.state.json`, `settings.json` preservation and saved ids. |
+| M2a/M2b manual checks (English notice, settings category/value persistence, symlink rejection, invalid-pack isolation, enable/disable UI, state corruption, empty/open-folder on a real desktop) | [`docs/manual-checklist.md`](manual-checklist.md) | manual | Use temporary `LAYOUTAPP_DATA`; code execution/install/permissions remain out of scope (M3). |
 
 ## Explicitly manual-only
 
@@ -72,9 +76,9 @@ work where tests exist. These are covered, not newly implemented by T09.
   remaining human checks (IME in rename/search/dialogs, drag smoothness, tab drag Escape, Alt+Arrow
   during rename, tab-strip scrolling, dropdown Home/End/typeahead, extra-window restore, storage
   move conflicts, Settings focus return, `Ctrl+Alt+T` in dialogs, high-DPI sharpness, installer
-  localization/Browse keyboard access, uninstall keeps data). Also includes the **M2a module pack**
-  placeholder/removal/invalid-pack isolation checks added for the read-only loader. Keep them unchecked
-  in the release PR until the owner verifies them.
+  localization/Browse keyboard access, uninstall keeps data). Also includes the **M2a/M2b module pack**
+  placeholder/removal/invalid-pack isolation and Settings enable/disable/state-corruption checks added for
+  the loader and module pack pane. Keep them unchecked in the release PR until the owner verifies them.
 - **High-DPI pixel-for-pixel blur** (§3.6): automated DPR=2 checks verify CSS-pixel geometry, a 1px
   CSS probe, vector fonts and preservation of app rectangles. A human screenshot comparison on a
   physical/fractional-scale display is still required for actual raster blur; no pixel-for-pixel

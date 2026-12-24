@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import type { ModulePackLoadResult } from '../../../src/shared/modulepack-loader';
+import type {
+  ModulePackLoadResult,
+  ModulePackScanResult,
+  ModulePackSetEnabledResult,
+} from '../../../src/shared/modulepack-loader';
 
 const harness = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
@@ -29,6 +33,7 @@ const FILE_URL = 'file:///C:/apps/layout-app/resources/renderer/index.html';
 
 const SAMPLE_RESULT: ModulePackLoadResult = {
   dirName: 'acme.tools',
+  enabled: true,
   status: 'ok',
   manifest: {
     id: 'acme.tools',
@@ -50,7 +55,15 @@ const SAMPLE_RESULT: ModulePackLoadResult = {
 };
 
 describe('IPC listModulePacks handler', () => {
-  const listModulePacks = vi.fn(async () => [SAMPLE_RESULT]);
+  const SAMPLE_SCAN: ModulePackScanResult = {
+    packs: [SAMPLE_RESULT],
+    warnings: ['state warning'],
+  };
+  const listModulePacks = vi.fn(async () => SAMPLE_SCAN);
+  const setModulePackEnabled = vi.fn(
+    async (packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult> =>
+      packId === 'acme.tools' && enabled ? { ok: true } : { ok: false, reason: 'unknown-pack' },
+  );
   registerIpcHandlers({
     store: {} as never,
     storage: {} as never,
@@ -62,6 +75,7 @@ describe('IPC listModulePacks handler', () => {
     openWindow: () => undefined,
     applyResources: () => undefined,
     listModulePacks,
+    setModulePackEnabled,
     getAppMetrics: () => ({
       available: false,
       at: 0,
@@ -76,22 +90,40 @@ describe('IPC listModulePacks handler', () => {
   });
 
   const handler = harness.handlers.get(IPC_CHANNELS.listModulePacks);
+  const setEnabledHandler = harness.handlers.get(IPC_CHANNELS.setModulePackEnabled);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
   it('registers the channel and returns the loader result shape', async () => {
     expect(handler).toBeTypeOf('function');
     const result = await handler?.(trusted);
-    expect(result).toEqual([SAMPLE_RESULT]);
+    expect(result).toEqual(SAMPLE_SCAN);
     expect(listModulePacks).toHaveBeenCalledTimes(1);
     expect(listModulePacks).toHaveBeenCalledWith();
     expect(Object.keys(SAMPLE_RESULT).sort()).toEqual([
       'dirName',
+      'enabled',
       'errors',
       'manifest',
       'status',
       'warnings',
     ]);
+  });
+
+  it('validates setModulePackEnabled arguments and delegates to the controller', async () => {
+    expect(setEnabledHandler).toBeTypeOf('function');
+    await expect(setEnabledHandler?.(trusted, 'acme.tools', true)).resolves.toEqual({ ok: true });
+    expect(setModulePackEnabled).toHaveBeenCalledWith('acme.tools', true);
+    await expect(setEnabledHandler?.(trusted, 'missing.pack', false)).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-pack',
+    });
+    expect(() => setEnabledHandler?.(trusted, 'acme.tools', 'yes')).toThrow(TypeError);
+    expect(() => setEnabledHandler?.(trusted, 42, true)).toThrow(TypeError);
+    expect(() => setEnabledHandler?.(untrusted, 'acme.tools', true)).toThrow(
+      'IPC sender is not the app page',
+    );
+    expect(setModulePackEnabled).toHaveBeenCalledTimes(2);
   });
 
   it('rejects untrusted senders before calling the loader', async () => {

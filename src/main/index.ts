@@ -17,7 +17,7 @@ import {
 } from '../shared/tray';
 import { createRoutedDataStore } from './data';
 import { registerIpcHandlers } from './ipc';
-import { scanModulePacks } from './modulepacks';
+import { createModulePackController } from './modulepack-state';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -43,6 +43,7 @@ const e2eModulePacks = e2eMode && process.env['LAYOUTAPP_E2E_MODULEPACKS'] === '
 // The IPC sender policy pins the exact app URL; include the fixture query so the
 // renderer's host calls stay trusted when fixture packs are requested.
 const rendererFileUrl = pathToFileURL(rendererIndexPath);
+if (e2eMode) rendererFileUrl.searchParams.set('e2e', '1');
 if (e2eModulePacks) rendererFileUrl.searchParams.set('e2eModulePacks', '1');
 
 // GPU switches must be applied before `app.whenReady()`. Reading the settings file
@@ -133,6 +134,10 @@ if (!primaryInstance) {
       categoryDirs[category] = runtime.categories[category].path;
     }
     const dataStore = createRoutedDataStore(runtime.base, categoryDirs);
+    const modulePacks = createModulePackController({
+      store: dataStore,
+      packsDir: categoryDirs.modulepacks,
+    });
     try {
       await dataStore.ensure();
     } catch (error) {
@@ -200,6 +205,7 @@ if (!primaryInstance) {
       shouldHideOnClose: () => trayCloseToTray && trayAvailable,
       onHiddenToTray: notifyFirstHide,
       onVisibilityChanged: () => resources?.visibilityChanged(),
+      e2e: e2eMode,
       e2eModulePacks,
     });
     appWindows = windowManager;
@@ -261,10 +267,11 @@ if (!primaryInstance) {
         resources?.update(policy);
       },
       listModulePacks: async () => {
-        const scan = await scanModulePacks(categoryDirs.modulepacks);
+        const scan = await modulePacks.list();
         for (const warning of scan.warnings) console.warn('modulepacks:', warning);
-        return scan.packs;
+        return scan;
       },
+      setModulePackEnabled: (packId, enabled) => modulePacks.setEnabled(packId, enabled),
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),
       ackQuitFrom: windowManager.ackQuitFrom,
       ackFlushFrom: windowManager.ackFlushFrom,

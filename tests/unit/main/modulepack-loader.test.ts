@@ -347,6 +347,50 @@ describe('scanModulePacks', () => {
     expect(scan.warnings[0]).toContain('limit 64');
   });
 
+  it('does not let disabled packs claim shortcuts or strip later enabled shortcuts', async () => {
+    await writePack('acme.tools', manifestFor('acme.tools', {
+      modules: [
+        {
+          id: 'scratchpad',
+          title: { ja: 'スクラッチパッド', en: 'Scratchpad' },
+          entry: 'modules/scratchpad.js',
+          shortcut: 'shift+f5',
+        },
+      ],
+    }));
+    await writePack('example.notes', manifestFor('example.notes', {
+      modules: [
+        {
+          id: 'scratchpad',
+          title: { ja: 'スクラッチパッド', en: 'Scratchpad' },
+          entry: 'modules/scratchpad.js',
+          shortcut: 'shift+f5',
+        },
+      ],
+    }));
+
+    const enabledScan = await scanModulePacks(root);
+    expect(enabledScan.packs[0]?.enabled).toBe(true);
+    expect(enabledScan.packs[1]?.warnings).toHaveLength(1);
+
+    const disabledScan = await scanModulePacks(root, { disabled: new Set(['acme.tools']) });
+    const acme = disabledScan.packs.find((pack) => pack.dirName === 'acme.tools');
+    const example = disabledScan.packs.find((pack) => pack.dirName === 'example.notes');
+    expect(acme?.enabled).toBe(false);
+    expect(acme?.warnings).toEqual([]);
+    expect(acme?.manifest?.modules[0]?.shortcut).toBe('shift+f5');
+    expect(example?.enabled).toBe(true);
+    expect(example?.warnings).toEqual([]);
+    expect(example?.manifest?.modules[0]?.shortcut).toBe('shift+f5');
+  });
+
+  it('reports an invalid disabled pack as invalid while keeping enabled false', async () => {
+    await writePack('broken.pack', '{ not json');
+    const scan = await scanModulePacks(root, { disabled: new Set(['broken.pack']) });
+    expect(scan.packs[0]).toMatchObject({ dirName: 'broken.pack', enabled: false, status: 'invalid' });
+    expect(scan.packs[0]?.errors.length).toBeGreaterThan(0);
+  });
+
   it('uses only async filesystem APIs in the loader source', async () => {
     const source = await readFile(join(process.cwd(), 'src', 'main', 'modulepacks.ts'), 'utf8');
     expect(source).not.toMatch(

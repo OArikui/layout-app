@@ -16,6 +16,12 @@ export const MAX_MODULE_PACKS = 64;
 /** Content walk limits (M2a only validates entries/integrity; no archive extraction). */
 export const MAX_MODULE_PACK_ENTRIES = 1024;
 export const MAX_MODULE_PACK_DEPTH = 16;
+/** At most this many disabled pack ids are kept in `modulepack.state`. */
+export const MAX_DISABLED_MODULE_PACKS = 64;
+/** Routed data names for the module-pack enable/disable state (M2b). */
+export const MODULEPACK_STATE_DATA_NAME = 'modulepack.state';
+export const MODULEPACK_STATE_BACKUP_DATA_NAME = 'modulepack.state.bak';
+export const MODULEPACK_STATE_VERSION = 1;
 
 export type ModulePackLoadErrorCode =
   | ModulePackErrorCode
@@ -42,6 +48,8 @@ export interface ModulePackLoadError {
 export interface ModulePackLoadResult {
   /** Folder name under the `modulepacks` category (also `dirName` in the IPC payload). */
   dirName: string;
+  /** User enable/disable state from `modulepack.state` (independent of `status`). */
+  enabled: boolean;
   status: 'ok' | 'invalid';
   /** Present only when `status` is `ok`; colliding shortcuts are already removed. */
   manifest?: ModulePackManifest;
@@ -49,10 +57,25 @@ export interface ModulePackLoadResult {
   warnings: string[];
 }
 
-/** Result of one scan; `warnings` holds scan-level notes (for example the pack cap). */
+/**
+ * Result of one scan/list; `warnings` holds scan-level and state-file notes
+ * (for example the pack cap or a corrupt `modulepack.state`).
+ */
 export interface ModulePackScanResult {
   packs: ModulePackLoadResult[];
   warnings: string[];
 }
+
+export type ModulePackSetEnabledErrorReason =
+  | 'invalid-pack-id'
+  | 'builtin'
+  | 'unknown-pack'
+  | 'too-many'
+  | 'write-failed'
+  | 'unsupported';
+
+export type ModulePackSetEnabledResult =
+  | { ok: true }
+  | { ok: false; reason: ModulePackSetEnabledErrorReason };
 
 export type { ModulePackValidationError };
