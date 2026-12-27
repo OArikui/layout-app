@@ -271,6 +271,67 @@ describe('module pack archive preparation', () => {
     });
   });
 
+  it('auto-unwraps a single top-level archive folder with the manifest directly inside', async () => {
+    const manifest = JSON.stringify(manifestFor('acme.tools'));
+    const cases = [
+      [
+        { name: 'release-pack/modulepack.json', data: manifest },
+        { name: 'release-pack/modules/scratchpad.js', data: ENTRY },
+      ],
+      [
+        { name: 'Release Pack/', data: '' },
+        { name: 'Release Pack/modulepack.json', data: manifest },
+        { name: 'Release Pack/modules/scratchpad.js', data: ENTRY },
+      ],
+    ] as const;
+    for (const [index, entries] of cases.entries()) {
+      const archive = await writeArchive(entries, `wrapped-${index}.lmpack`);
+      const packsDir = join(root, `packs-wrapped-${index}`);
+      const { installer } = makeHarness({ packsDir });
+      const prepared = await installer.prepare(archive);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      expect(prepared.summary.packId).toBe('acme.tools');
+      await expect(installer.confirm(prepared.summary.token)).resolves.toMatchObject({ ok: true });
+      expect((await scanModulePacks(packsDir)).packs[0]).toMatchObject({
+        dirName: 'acme.tools',
+        status: 'ok',
+      });
+      expect(
+        await readFile(join(packsDir, 'acme.tools', 'modules', 'scratchpad.js'), 'utf8'),
+      ).toBe(ENTRY);
+      expect(await stagingNames(packsDir)).toEqual([]);
+    }
+  });
+
+  it('rejects a real high-compression zip bomb quickly without staging files', async () => {
+    const manifest = JSON.stringify(
+      manifestFor('bomb.pack', {
+        modules: [
+          {
+            id: 'bomb',
+            title: { ja: '爆弾', en: 'Bomb' },
+            entry: 'modules/bomb.js',
+          },
+        ],
+      }),
+    );
+    const archive = await writeArchive(
+      [
+        { name: 'modulepack.json', data: manifest },
+        { name: 'modules/bomb.js', data: Buffer.alloc(24 * 1024 * 1024), method: 8 },
+      ],
+      'zip-bomb.lmpack',
+    );
+    const { installer, packsDir } = makeHarness();
+    const started = performance.now();
+    const result = await installer.prepare(archive);
+    const elapsed = performance.now() - started;
+    expect(result).toMatchObject({ ok: false, reason: 'compression-ratio' });
+    expect(elapsed).toBeLessThan(2000);
+    expect(await stagingNames(packsDir)).toEqual([]);
+  });
+
   it('copies a selected folder into staging and accepts deflated archive entries with integrity', async () => {
     const source = await writeFolderPack(root, 'source.folder');
     const folderHarness = makeHarness({ packsDir: join(root, 'packs-folder') });
@@ -340,10 +401,27 @@ describe('module pack archive preparation', () => {
     await expectFailure([{ name: 'modules/scratchpad.js', data: ENTRY }], 'missing-manifest');
     await expectFailure(
       [
-        { name: 'nested/modulepack.json', data: JSON.stringify(manifestFor('acme.tools')) },
-        { name: 'nested/modules/scratchpad.js', data: ENTRY },
+        { name: 'outer/inner/modulepack.json', data: JSON.stringify(manifestFor('acme.tools')) },
+        { name: 'outer/inner/modules/scratchpad.js', data: ENTRY },
       ],
       'nested-root-folder',
+    );
+    await expectFailure(
+      [
+        { name: 'nested/', data: '' },
+        { name: 'nested/modulepack.json', data: JSON.stringify(manifestFor('acme.tools')) },
+        { name: 'nested/modules/scratchpad.js', data: ENTRY },
+        { name: 'README.txt', data: 'extra' },
+      ],
+      'nested-root-folder',
+    );
+    await expectFailure(
+      [
+        { name: 'nested/modulepack.json', data: JSON.stringify(manifestFor('acme.tools')) },
+        { name: 'nested/modules/scratchpad.js', data: ENTRY },
+        { name: 'nested/extra.js', data: 'x' },
+      ],
+      'unreferenced-file',
     );
     await expectFailure(
       zipEntriesFor('acme.tools', { manifestText: '{ bad json' }),

@@ -29,7 +29,8 @@ const ja = {
   'menu.joinRight': '右のエリアを閉じて広げる',
   'menu.joinUp': '上のエリアを閉じて広げる',
   'menu.joinDown': '下のエリアを閉じて広げる',
-  hint: '角をドラッグ=分割 / 隣へドラッグ=結合 / Ctrl+角ドラッグ=入れ替え / 境界ドラッグ=リサイズ(Altでスナップ無効) / Ctrl+Space=最大化 / Ctrl+Alt+Space=フルスクリーン / Shift+F1〜F4=モジュール切替 / 境界・ヘッダー右クリック・Shift+F10=メニュー',
+  'hint':
+    '角をドラッグ=分割 / 隣へドラッグ=結合 / Ctrl+角ドラッグ=入れ替え / 境界ドラッグ=リサイズ(Altでスナップ無効) / Ctrl+Space=最大化 / Ctrl+Alt+Space=フルスクリーン / Shift+F1〜F4=モジュール切替 / 境界・ヘッダー右クリック・Shift+F10=メニュー',
   'status.hover': 'カーソル下のエリア',
   'editor.missing': 'モジュールが見つかりません(モジュールパック未導入?)',
   'editor.packPlaceholder': 'このモジュールのコード実行は未対応です(今後対応予定)',
@@ -90,7 +91,8 @@ const ja = {
   'settings.storage.source.location': 'location.json',
   'settings.storage.source.portable': 'ポータブル (exe の隣)',
   'settings.storage.source.default': '既定 (userData)',
-  'settings.storage.readOnly.env': '環境変数 LAYOUTAPP_DATA が設定されているため、この保存先はここから変更できません。',
+  'settings.storage.readOnly.env':
+    '環境変数 LAYOUTAPP_DATA が設定されているため、この保存先はここから変更できません。',
   'settings.storage.readOnly.argv':
     'コマンドラインの --data-dir が指定されているため、この保存先はここから変更できません。',
   'settings.storage.browse': '参照…',
@@ -134,7 +136,8 @@ const ja = {
   'settings.general.language': '表示言語',
   'settings.general.languageDesc': '画面の表示言語を切り替えます。',
   'settings.general.closeToTray': '閉じるときトレイに隠す',
-  'settings.general.closeToTrayDesc': 'メインウィンドウを閉じても終了せず、タスクトレイに残します。',
+  'settings.general.closeToTrayDesc':
+    'メインウィンドウを閉じても終了せず、タスクトレイに残します。',
   'settings.appearance.theme': 'テーマ',
   'settings.appearance.themeDesc': 'アプリ全体の配色です。すぐに適用されます。',
   'settings.appearance.themeDark': 'Dark',
@@ -171,23 +174,27 @@ const ja = {
   'settings.resources.releaseWhenHidden.15min': '15 分',
   'settings.resources.releaseWhenHidden.30min': '30 分',
   'settings.resources.hardwareAcceleration': 'ハードウェアアクセラレーション',
-  'settings.resources.hardwareAccelerationDesc': 'GPU を使った描画を有効にします。変更は再起動後に有効になります。',
+  'settings.resources.hardwareAccelerationDesc':
+    'GPU を使った描画を有効にします。変更は再起動後に有効になります。',
   'settings.resources.lowerPriorityWhenHidden': '非表示時に優先度を下げる',
-  'settings.resources.lowerPriorityWhenHiddenDesc': '非表示の間だけ CPU 優先度を下げ、表示すると戻します。',
+  'settings.resources.lowerPriorityWhenHiddenDesc':
+    '非表示の間だけ CPU 優先度を下げ、表示すると戻します。',
   'settings.resources.backgroundEditors': '非表示時のモジュール',
   'settings.resources.backgroundEditorsDesc':
     '「停止」はタイマーを止めます。「実行」はタイマーを動かし続けます (ウィンドウが解放されると動きません)。',
   'settings.resources.backgroundEditors.pause': '停止',
   'settings.resources.backgroundEditors.run': '実行',
   'settings.resources.trimMemoryWhenHidden': '非表示時にキャッシュを破棄',
-  'settings.resources.trimMemoryWhenHiddenDesc': '非表示の間に HTTP キャッシュとコードキャッシュを破棄します。',
+  'settings.resources.trimMemoryWhenHiddenDesc':
+    '非表示の間に HTTP キャッシュとコードキャッシュを破棄します。',
   'settings.resources.lowMemoryMode': '実験的な低メモリモード',
   'settings.resources.lowMemoryModeDesc':
     'Chromium と V8 の低メモリ向けスイッチを有効にします（実験的、再起動後に有効）。',
   'settings.resources.restartRequired': '再起動が必要',
   'settings.resources.restartNow': '今すぐ再起動',
   'settings.resources.monitor.title': 'リソース使用量',
-  'settings.resources.monitor.note': '2 秒ごとに更新します (ダイアログを閉じると停止します)。',
+  'settings.resources.monitor.note':
+    '2 秒ごとに更新します (ダイアログを閉じると停止します)。',
   'settings.resources.monitor.process': 'プロセス',
   'settings.resources.monitor.memory': 'メモリ',
   'settings.resources.monitor.cpu': 'CPU',
@@ -252,7 +259,8 @@ const ja = {
   'editor.packInvalidPrefix': 'モジュールパック「',
   'editor.packInvalidSuffix': '」は不正なため読み込めません',
   'settings.modulepacks': 'モジュールパック',
-  'settings.modulepacks.note': 'パックのコードは実行されません。有効/無効の切り替えは再起動後に反映されます。',
+  'settings.modulepacks.note':
+    'パックのコードは実行されません。有効/無効の切り替えは再起動後に反映されます。',
   'settings.modulepacks.reload': '再読込',
   'settings.modulepacks.openFolder': 'フォルダを開く',
   'settings.modulepacks.importArchive': 'アーカイブからインポート…',
@@ -334,7 +342,8 @@ const ja = {
   'settings.modulepacks.modules': 'モジュール',
   'settings.modulepacks.noModules': '(モジュールなし)',
   'settings.modulepacks.toggleAria': 'このモジュールパックを有効にする',
-  'settings.modulepacks.invalidCannotToggle': '不正なパックは切り替えできません。修正してから再読込してください。',
+  'settings.modulepacks.invalidCannotToggle':
+    '不正なパックは切り替えできません。修正してから再読込してください。',
   'settings.modulepacks.status.enabled': '有効',
   'settings.modulepacks.status.disabled': '無効',
   'settings.modulepacks.status.invalid': '不正',
@@ -345,7 +354,8 @@ const ja = {
   'settings.modulepacks.diagnostics': '診断',
   'settings.modulepacks.restartRequired': '変更を反映するには再起動が必要です。',
   'settings.modulepacks.restartNow': '今すぐ再起動',
-  'settings.modulepacks.reloadNote': '一覧と状態を再読み込みしました(モジュールは再登録されません)。',
+  'settings.modulepacks.reloadNote':
+    '一覧と状態を再読み込みしました(モジュールは再登録されません)。',
   'settings.modulepacks.reason.invalid-pack-id': 'パック ID が不正です',
   'settings.modulepacks.reason.builtin': '組み込みパックは切り替えできません',
   'settings.modulepacks.reason.unknown-pack': 'パックが見つかりません',
@@ -384,7 +394,8 @@ const en: Record<Key, string> = {
   'menu.joinRight': 'Close right area and expand',
   'menu.joinUp': 'Close upper area and expand',
   'menu.joinDown': 'Close lower area and expand',
-  hint: 'Drag corner=split / drag into neighbor=join / Ctrl+drag corner=swap / drag edge=resize (Alt: no snap) / Ctrl+Space=maximize / Ctrl+Alt+Space=fullscreen / Shift+F1-F4=module / right-click edge or header, or Shift+F10=menu',
+  'hint':
+    'Drag corner=split / drag into neighbor=join / Ctrl+drag corner=swap / drag edge=resize (Alt: no snap) / Ctrl+Space=maximize / Ctrl+Alt+Space=fullscreen / Shift+F1-F4=module / right-click edge or header, or Shift+F10=menu',
   'status.hover': 'Area under cursor',
   'editor.missing': 'Module not found (module pack not installed?)',
   'editor.packPlaceholder': 'Code execution for this module is not supported yet (planned for a future release)',
@@ -445,7 +456,8 @@ const en: Record<Key, string> = {
   'settings.storage.source.location': 'location.json',
   'settings.storage.source.portable': 'Portable (next to the exe)',
   'settings.storage.source.default': 'Default (userData)',
-  'settings.storage.readOnly.env': 'LAYOUTAPP_DATA is set, so this location cannot be changed here.',
+  'settings.storage.readOnly.env':
+    'LAYOUTAPP_DATA is set, so this location cannot be changed here.',
   'settings.storage.readOnly.argv':
     'The --data-dir command-line option is set, so this location cannot be changed here.',
   'settings.storage.browse': 'Browse…',
@@ -489,7 +501,8 @@ const en: Record<Key, string> = {
   'settings.general.language': 'Language',
   'settings.general.languageDesc': 'Changes the language of the interface.',
   'settings.general.closeToTray': 'Close to tray',
-  'settings.general.closeToTrayDesc': 'Keep the app running in the taskbar tray when the main window is closed.',
+  'settings.general.closeToTrayDesc':
+    'Keep the app running in the taskbar tray when the main window is closed.',
   'settings.appearance.theme': 'Theme',
   'settings.appearance.themeDesc': 'Palette for the whole app. Applied immediately.',
   'settings.appearance.themeDark': 'Dark',
@@ -526,16 +539,19 @@ const en: Record<Key, string> = {
   'settings.resources.releaseWhenHidden.15min': '15 minutes',
   'settings.resources.releaseWhenHidden.30min': '30 minutes',
   'settings.resources.hardwareAcceleration': 'Hardware acceleration',
-  'settings.resources.hardwareAccelerationDesc': 'Draw with the GPU. Changes take effect after a restart.',
+  'settings.resources.hardwareAccelerationDesc':
+    'Draw with the GPU. Changes take effect after a restart.',
   'settings.resources.lowerPriorityWhenHidden': 'Lower priority when hidden',
-  'settings.resources.lowerPriorityWhenHiddenDesc': 'Lower the CPU priority while hidden, and restore it when shown.',
+  'settings.resources.lowerPriorityWhenHiddenDesc':
+    'Lower the CPU priority while hidden, and restore it when shown.',
   'settings.resources.backgroundEditors': 'Modules while hidden',
   'settings.resources.backgroundEditorsDesc':
     'Stop pauses timers. Run keeps timers alive while the window is hidden (not while it is released).',
   'settings.resources.backgroundEditors.pause': 'Stop',
   'settings.resources.backgroundEditors.run': 'Run',
   'settings.resources.trimMemoryWhenHidden': 'Trim caches when hidden',
-  'settings.resources.trimMemoryWhenHiddenDesc': 'Clear the HTTP and code caches while the app is hidden.',
+  'settings.resources.trimMemoryWhenHiddenDesc':
+    'Clear the HTTP and code caches while the app is hidden.',
   'settings.resources.lowMemoryMode': 'Experimental low-memory mode',
   'settings.resources.lowMemoryModeDesc':
     'Enable Chromium and V8 low-memory switches. Experimental; takes effect after a restart.',
@@ -607,7 +623,8 @@ const en: Record<Key, string> = {
   'editor.packInvalidPrefix': 'Module pack "',
   'editor.packInvalidSuffix': '" is invalid and was not loaded',
   'settings.modulepacks': 'Module packs',
-  'settings.modulepacks.note': 'Pack code is never executed. Enable/disable takes effect after restart.',
+  'settings.modulepacks.note':
+    'Pack code is never executed. Enable/disable takes effect after restart.',
   'settings.modulepacks.reload': 'Reload',
   'settings.modulepacks.openFolder': 'Open folder',
   'settings.modulepacks.importArchive': 'Import archive…',
@@ -688,7 +705,8 @@ const en: Record<Key, string> = {
   'settings.modulepacks.modules': 'Modules',
   'settings.modulepacks.noModules': '(no modules)',
   'settings.modulepacks.toggleAria': 'Enable this module pack',
-  'settings.modulepacks.invalidCannotToggle': 'Invalid packs cannot be toggled. Fix the pack, then reload.',
+  'settings.modulepacks.invalidCannotToggle':
+    'Invalid packs cannot be toggled. Fix the pack, then reload.',
   'settings.modulepacks.status.enabled': 'Enabled',
   'settings.modulepacks.status.disabled': 'Disabled',
   'settings.modulepacks.status.invalid': 'Invalid',
@@ -699,7 +717,8 @@ const en: Record<Key, string> = {
   'settings.modulepacks.diagnostics': 'Diagnostics',
   'settings.modulepacks.restartRequired': 'Restart required to apply changes.',
   'settings.modulepacks.restartNow': 'Restart now',
-  'settings.modulepacks.reloadNote': 'Reloaded the list and state (modules are not re-registered).',
+  'settings.modulepacks.reloadNote':
+    'Reloaded the list and state (modules are not re-registered).',
   'settings.modulepacks.reason.invalid-pack-id': 'Invalid pack id',
   'settings.modulepacks.reason.builtin': 'Built-in packs cannot be toggled',
   'settings.modulepacks.reason.unknown-pack': 'Module pack not found',

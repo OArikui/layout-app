@@ -429,19 +429,17 @@ async function extractArchive(
     } catch (error) {
       throw new ModulePackImportError(safeDetail(error).reason, safeDetail(error).detail);
     }
-    if (zip.entryCount > MAX_MODULE_PACK_ENTRIES) {
+    if (zip.entryCount > MAX_MODULE_PACK_ENTRIES + 1) {
       throw new ModulePackImportError('too-many-entries');
     }
 
-    const planned = new Map<string, PlannedArchiveFile>();
-    let manifestEntry: Entry | null = null;
+    const rawEntries: PlannedArchiveFile[] = [];
     let entries = 0;
-    let totalDeclared = 0;
 
     try {
       for await (const entry of zip.eachEntry()) {
         entries += 1;
-        if (entries > MAX_MODULE_PACK_ENTRIES) {
+        if (entries > MAX_MODULE_PACK_ENTRIES + 1) {
           throw new ModulePackImportError('too-many-entries');
         }
         if (entry.isEncrypted() || (entry.generalPurposeBitFlag & 0x40) !== 0) {
@@ -471,9 +469,6 @@ async function extractArchive(
         if (type !== 0 && type !== 0o100000 && type !== 0o040000) {
           throw new ModulePackImportError('special-entry', name);
         }
-        if (depthOf(name, isDir) > MAX_MODULE_PACK_DEPTH) {
-          throw new ModulePackImportError('path-too-deep', name);
-        }
         if (entry.compressionMethod !== 0 && entry.compressionMethod !== 8) {
           throw new ModulePackImportError('unsupported-compression', name);
         }
@@ -486,44 +481,10 @@ async function extractArchive(
         if (entry.uncompressedSize < 0 || entry.compressedSize < 0) {
           throw new ModulePackImportError('invalid-archive', name);
         }
-        if (isDir) {
-          if (entry.uncompressedSize !== 0 || entry.compressedSize !== 0) {
-            throw new ModulePackImportError('invalid-archive', name);
-          }
-        } else {
-          if (entry.compressedSize === 0) {
-            if (entry.uncompressedSize !== 0) {
-              throw new ModulePackImportError('compression-ratio', name);
-            }
-          } else if (
-            entry.uncompressedSize >
-            entry.compressedSize * MAX_MODULE_PACK_COMPRESSION_RATIO
-          ) {
-            throw new ModulePackImportError('compression-ratio', name);
-          }
-          if (entry.uncompressedSize > MAX_MODULE_PACK_FILE_BYTES) {
-            throw new ModulePackImportError('file-too-large', name);
-          }
-          if (name === MODULE_PACK_MANIFEST_FILE) {
-            if (entry.uncompressedSize > MAX_MODULE_PACK_MANIFEST_BYTES) {
-              throw new ModulePackImportError('manifest-too-large', name);
-            }
-          }
-          totalDeclared += entry.uncompressedSize;
-          if (totalDeclared > MAX_MODULE_PACK_TOTAL_BYTES) {
-            throw new ModulePackImportError('total-too-large');
-          }
+        if (isDir && (entry.uncompressedSize !== 0 || entry.compressedSize !== 0)) {
+          throw new ModulePackImportError('invalid-archive', name);
         }
-        const key = name.toLowerCase();
-        const duplicate = planned.get(key);
-        if (duplicate) {
-          throw new ModulePackImportError(
-            duplicate.name === name ? 'duplicate-entry' : 'case-collision',
-            name,
-          );
-        }
-        if (!isDir && name === MODULE_PACK_MANIFEST_FILE) manifestEntry = entry;
-        planned.set(key, { entry, name, isDir });
+        rawEntries.push({ entry, name, isDir });
       }
     } catch (error) {
       if (error instanceof ModulePackImportError) throw error;
@@ -531,15 +492,117 @@ async function extractArchive(
       throw new ModulePackImportError(mapped.reason, mapped.detail);
     }
 
+    // Validate the raw names (including any wrapper folder) before deciding
+    // whether to unwrap a single top-level folder.
+    const rawByKey = new Map<string, PlannedArchiveFile>();
+    for (const file of rawEntries) {
+      const key = file.name.toLowerCase();
+      const duplicate = rawByKey.get(key);
+      if (duplicate) {
+        throw new ModulePackImportError(
+          duplicate.name === file.name ? 'duplicate-entry' : 'case-collision',
+          file.name,
+        );
+      }
+      rawByKey.set(key, file);
+    }
+    const rawConflict = pathConflict(rawByKey);
+    if (rawConflict !== null) throw new ModulePackImportError('path-conflict', rawConflict);
+
+    // Archives made by zipping the pack folder itself have one top-level
+    // folder with modulepack.json directly inside. Strip only that folder;
+    // every other nesting still fails as nested-root-folder.
+    let prefix = '';
+    const hasRootManifest = rawEntries.some(
+      (file) => !file.isDir && file.name === MODULE_PACK_MANIFEST_FILE,
+    );
+    if (!hasRootManifest) {
+      const roots = new Set(rawEntries.map((file) => file.name.split('/')[0] ?? ''));
+      const root = roots.size === 1 ? ([...roots][0] ?? null) : null;
+      if (root !== null && root.length > 0) {
+        const rootEntry = rawByKey.get(root.toLowerCase());
+        const rootIsDir = rootEntry === undefined || (rootEntry.isDir && rootEntry.name === root);
+        const directManifest = rawByKey.get(
+          `${root.toLowerCase()}/${MODULE_PACK_MANIFEST_FILE}`,
+        );
+        if (
+          rootIsDir &&
+          directManifest !== undefined &&
+          !directManifest.isDir &&
+          directManifest.name === `${root}/${MODULE_PACK_MANIFEST_FILE}`
+        ) {
+          prefix = `${root}/`;
+        }
+      }
+      if (prefix.length === 0) {
+        const nested = rawEntries.some(
+          (file) => !file.isDir && file.name.endsWith(`/${MODULE_PACK_MANIFEST_FILE}`),
+        );
+        throw new ModulePackImportError(nested ? 'nested-root-folder' : 'missing-manifest');
+      }
+    }
+
+    const rootName = prefix.length > 0 ? prefix.slice(0, -1) : null;
+    const normalizedEntries: PlannedArchiveFile[] =
+      rootName === null
+        ? rawEntries
+        : rawEntries
+            .filter((file) => !(file.isDir && file.name === rootName))
+            .map((file) => ({ ...file, name: file.name.slice(prefix.length) }));
+    if (normalizedEntries.length > MAX_MODULE_PACK_ENTRIES) {
+      throw new ModulePackImportError('too-many-entries');
+    }
+
+    const planned = new Map<string, PlannedArchiveFile>();
+    let manifestEntry: Entry | null = null;
+    let totalDeclared = 0;
+    for (const file of normalizedEntries) {
+      const { entry, name, isDir } = file;
+      if (name.length === 0 || !isSafePackPath(name)) {
+        throw new ModulePackImportError('unsafe-path', name);
+      }
+      if (depthOf(name, isDir) > MAX_MODULE_PACK_DEPTH) {
+        throw new ModulePackImportError('path-too-deep', name);
+      }
+      if (!isDir) {
+        if (entry.compressedSize === 0) {
+          if (entry.uncompressedSize !== 0) {
+            throw new ModulePackImportError('compression-ratio', name);
+          }
+        } else if (
+          entry.uncompressedSize >
+          entry.compressedSize * MAX_MODULE_PACK_COMPRESSION_RATIO
+        ) {
+          throw new ModulePackImportError('compression-ratio', name);
+        }
+        if (entry.uncompressedSize > MAX_MODULE_PACK_FILE_BYTES) {
+          throw new ModulePackImportError('file-too-large', name);
+        }
+        if (name === MODULE_PACK_MANIFEST_FILE) {
+          if (entry.uncompressedSize > MAX_MODULE_PACK_MANIFEST_BYTES) {
+            throw new ModulePackImportError('manifest-too-large', name);
+          }
+        }
+        totalDeclared += entry.uncompressedSize;
+        if (totalDeclared > MAX_MODULE_PACK_TOTAL_BYTES) {
+          throw new ModulePackImportError('total-too-large');
+        }
+      }
+      const key = name.toLowerCase();
+      const duplicate = planned.get(key);
+      if (duplicate) {
+        throw new ModulePackImportError(
+          duplicate.name === name ? 'duplicate-entry' : 'case-collision',
+          name,
+        );
+      }
+      if (!isDir && name === MODULE_PACK_MANIFEST_FILE) manifestEntry = entry;
+      planned.set(key, file);
+    }
+
     const conflict = pathConflict(planned);
     if (conflict !== null) throw new ModulePackImportError('path-conflict', conflict);
-
-    if (manifestEntry === null) {
-      const nested = [...planned.values()].some(
-        (file) => !file.isDir && file.name.endsWith(`/${MODULE_PACK_MANIFEST_FILE}`),
-      );
-      throw new ModulePackImportError(nested ? 'nested-root-folder' : 'missing-manifest');
-    }
+    if (manifestEntry === null) throw new ModulePackImportError('missing-manifest');
 
     const manifestBytes = await readZipStream(
       zip,
