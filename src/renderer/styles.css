@@ -205,3 +205,10 @@ body.chrome-hidden .area.maximized { border-radius: 0; border: none; }
 .modulepack-error { color: var(--c-danger); }
 .modulepack-warning, .modulepacks-scan-warning { color: var(--c-warning); }
 .modulepack-error-code { color: var(--c-danger); }
+.modulepack-import-dialog { width: min(560px, 92vw); }
+.modulepack-import-details { display: flex; flex-direction: column; gap: var(--sp-2); max-height: 40vh; overflow: auto; }
+.modulepack-import-detail { display: flex; align-items: baseline; gap: var(--sp-3); }
+.modulepack-import-detail-label { flex: 0 0 9em; color: var(--c-text-dim); font-size: 11px; }
+.modulepack-import-detail-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.modulepack-import-warning { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-warning); border-radius: var(--radius); color: var(--c-warning); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.modulepack-import-warning--danger { border-color: var(--c-danger); color: var(--c-danger); }

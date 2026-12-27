@@ -3,24 +3,29 @@
 // never loaded and changes take effect after restart.
 import type { HostAPI } from '../../shared/host';
 import type {
+  ModulePackImportCancelResult,
+  ModulePackImportConfirmResult,
+  ModulePackImportFailure,
+  ModulePackImportPrepareResult,
   ModulePackLoadResult,
   ModulePackScanResult,
   ModulePackSetEnabledErrorReason,
   ModulePackSetEnabledResult,
+  ModulePackUninstallResult,
 } from '../../shared/modulepack-loader';
 import { getLang, t } from '../i18n';
+import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
 import { setModulePackCatalog } from '../modulepack-status';
 import { createButton } from '../ui/button';
 import type { ButtonWidget } from '../ui/button';
+import { showConfirm } from '../ui/confirm';
 import { createToggle } from '../ui/toggle';
 import type { ToggleWidget } from '../ui/toggle';
+import { showModulePackImportConfirm } from './modulepack-import-confirm';
+import type { SettingsStore } from './store';
 
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
@@ -46,16 +51,46 @@ function reasonText(reason: ModulePackSetEnabledErrorReason): string {
   return t(`settings.modulepacks.reason.${reason}`);
 }
 
-export function createModulePacksSection(host: HostAPI): ModulePacksSection {
+function interpolate(template: string, vars: Record<string, string>): string {
+  let text = template;
+  for (const [name, value] of Object.entries(vars)) {
+    text = text.split(`{${name}}`).join(value);
+  }
+  return text;
+}
+
+function failureText(failure: ModulePackImportFailure): string {
+  const base = t(`settings.modulepacks.error.${failure.reason}` as Key);
+  return failure.detail === undefined ? base : `${base} (${failure.detail})`;
+}
+
+export function createModulePacksSection(
+  host: HostAPI,
+  settings: Pick<SettingsStore, 'removeModulePackEntries'>,
+): ModulePacksSection {
   const el = h('div', 'settings-modulepacks');
   el.dataset.modulepacksSection = 'true';
 
   const header = h('div', 'settings-pane-head');
   header.append(h('div', 'settings-section-title', t('settings.modulepacks')));
+  const importArchiveButton = createButton({
+    label: t('settings.modulepacks.importArchive'),
+    className: 'modulepacks-import-archive',
+    onClick: () => void startImport('archive'),
+  });
+  importArchiveButton.el.dataset.modulepackImport = 'archive';
+  const importFolderButton = createButton({
+    label: t('settings.modulepacks.importFolder'),
+    className: 'modulepacks-import-folder',
+    onClick: () => void startImport('folder'),
+  });
+  importFolderButton.el.dataset.modulepackImport = 'folder';
   const reloadButton = createButton({
     label: t('settings.modulepacks.reload'),
     className: 'modulepacks-reload',
-    onClick: () => void reloadPacks(false),
+    onClick: () => {
+      if (!isBusy()) void reloadPacks(false);
+    },
   });
   const openFolder = createButton({
     label: t('settings.modulepacks.openFolder'),
@@ -69,7 +104,7 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
         });
     },
   });
-  header.append(reloadButton.el, openFolder.el);
+  header.append(importArchiveButton.el, importFolderButton.el, reloadButton.el, openFolder.el);
 
   const note = h('div', 'settings-note', t('settings.modulepacks.note'));
   const notice = h('div', 'dlg-notice modulepacks-restart');
@@ -91,9 +126,14 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
   const localEnabled = new Map<string, boolean>();
   const listWidgets: Array<{ destroy(): void }> = [];
   const toggles = new Map<string, ToggleWidget>();
+  const toggleableIds = new Set<string>();
+  const uninstallButtons = new Map<string, ButtonWidget>();
   const badges = new Map<string, HTMLElement>();
   const rows = new Map<string, HTMLElement>();
   let restartButton: ButtonWidget | null = null;
+  let importInProgress = false;
+  let uninstallInProgress = false;
+  let pendingRestart = false;
 
   openFolder.el.disabled = host.kind === 'browser';
 
@@ -106,8 +146,28 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
     for (const widget of listWidgets) widget.destroy();
     listWidgets.length = 0;
     toggles.clear();
+    toggleableIds.clear();
+    uninstallButtons.clear();
     badges.clear();
     rows.clear();
+  }
+
+  function isBusy(): boolean {
+    return loading || importInProgress || uninstallInProgress;
+  }
+
+  // While an import/uninstall (or a reload) runs, every control that could
+  // race it is disabled: toggles, reload, import and uninstall buttons.
+  // Invalid packs' toggles stay disabled even when not busy.
+  function syncBusyControls(): void {
+    const disabled = isBusy();
+    importArchiveButton.setDisabled(disabled);
+    importFolderButton.setDisabled(disabled);
+    reloadButton.setDisabled(disabled);
+    for (const button of uninstallButtons.values()) button.setDisabled(disabled);
+    for (const [id, toggle] of toggles) {
+      toggle.el.disabled = disabled || !toggleableIds.has(id);
+    }
   }
 
   function clearList(): void {
@@ -127,7 +187,7 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
     notice.textContent = '';
     restartButton?.destroy();
     restartButton = null;
-    if (!hasPending()) return;
+    if (!pendingRestart && !hasPending()) return;
     notice.append(h('span', 'dlg-notice-text', t('settings.modulepacks.restartRequired')));
     const restart = createButton({
       label: t('settings.modulepacks.restartNow'),
@@ -143,16 +203,14 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
     if (row) row.dataset.modulepackEnabled = String(enabled);
     const badge = badges.get(packId);
     if (!badge) return;
-    badge.textContent = enabled
-      ? t('settings.modulepacks.status.enabled')
-      : t('settings.modulepacks.status.disabled');
+    badge.textContent = enabled ? t('settings.modulepacks.status.enabled') : t('settings.modulepacks.status.disabled');
     badge.className = `settings-badge modulepack-badge ${
       enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
     }`;
   }
 
   async function togglePack(pack: ModulePackLoadResult, next: boolean): Promise<void> {
-    if (disposed) return;
+    if (disposed || importInProgress || uninstallInProgress) return;
     const id = packKey(pack);
     const previous = localEnabled.get(id) ?? pack.enabled;
     const toggle = toggles.get(id);
@@ -169,32 +227,149 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
     }
     if (disposed) return;
     if (result.ok) {
-      if (toggle) toggle.el.disabled = false;
+      syncBusyControls();
       updateRestartNotice();
       return;
     }
     localEnabled.set(id, previous);
-    if (toggle) {
-      toggle.setChecked(previous);
-      toggle.el.disabled = false;
-    }
+    if (toggle) toggle.setChecked(previous);
+    syncBusyControls();
     updateRowState(id, previous);
     showMessage(reasonText(result.reason), true);
     updateRestartNotice();
   }
 
+  async function startImport(kind: 'archive' | 'folder'): Promise<void> {
+    if (disposed || importInProgress || uninstallInProgress || loading) return;
+    importInProgress = true;
+    syncBusyControls();
+    showMessage('', false);
+    try {
+      let prepared: ModulePackImportPrepareResult;
+      try {
+        prepared = await host.prepareModulePackImport(kind);
+      } catch (error) {
+        console.warn('module pack import prepare failed', error);
+        prepared = { ok: false as const, reason: 'fs-error' as const };
+      }
+      if (disposed) {
+        if (prepared.ok) void host.cancelModulePackImport(prepared.summary.token).catch(() => undefined);
+        return;
+      }
+      if (!prepared.ok) {
+        if (prepared.reason !== 'cancelled') showMessage(failureText(prepared), true);
+        return;
+      }
+      const summary = prepared.summary;
+      const confirmed = await showModulePackImportConfirm(summary);
+      if (disposed) {
+        void host.cancelModulePackImport(summary.token).catch(() => undefined);
+        return;
+      }
+      if (!confirmed) {
+        let cancelResult: ModulePackImportCancelResult;
+        try {
+          cancelResult = await host.cancelModulePackImport(summary.token);
+        } catch (error) {
+          console.warn('module pack import cancel failed', error);
+          cancelResult = { ok: false as const, reason: 'fs-error' as const };
+        }
+        if (!disposed && !cancelResult.ok) showMessage(failureText(cancelResult), true);
+        return;
+      }
+      let confirmResult: ModulePackImportConfirmResult;
+      try {
+        confirmResult = await host.confirmModulePackImport(summary.token);
+      } catch (error) {
+        console.warn('module pack import confirm failed', error);
+        confirmResult = { ok: false as const, reason: 'fs-error' as const };
+      }
+      if (disposed) return;
+      if (!confirmResult.ok) {
+        showMessage(failureText(confirmResult), true);
+        return;
+      }
+      pendingRestart = true;
+      showMessage(
+        interpolate(t('settings.modulepacks.importSuccess'), {
+          name: summary.name[getLang()],
+          version: summary.version,
+        }),
+        false,
+      );
+      await reloadPacks(false, true);
+    } finally {
+      importInProgress = false;
+      if (!disposed) syncBusyControls();
+    }
+  }
+
+  function uninstallPack(pack: ModulePackLoadResult): void {
+    if (disposed || importInProgress || uninstallInProgress) return;
+    const id = packKey(pack);
+    const name = pack.manifest ? pack.manifest.name[getLang()] : pack.dirName;
+    void (async () => {
+      const confirmed = await showConfirm({
+        title: t('settings.modulepacks.uninstallTitle'),
+        message: interpolate(t('settings.modulepacks.uninstallConfirm'), { name }),
+        confirmLabel: t('settings.modulepacks.uninstallConfirmLabel'),
+        cancelLabel: t('settings.cancel'),
+        danger: true,
+      });
+      if (!confirmed || disposed) return;
+      uninstallInProgress = true;
+      syncBusyControls();
+      showMessage('', false);
+      try {
+        let result: ModulePackUninstallResult;
+        try {
+          result = await host.uninstallModulePack(id);
+        } catch (error) {
+          console.warn('module pack uninstall failed', error);
+          result = { ok: false as const, reason: 'fs-error' as const };
+        }
+        if (!result.ok) {
+          if (!disposed) showMessage(failureText(result), true);
+          return;
+        }
+        // Delete the settings namespace even if the pane was closed while the
+        // IPC ran: the pack folder is already gone, so skipping this would
+        // leave orphaned editors.<packId>/... entries behind.
+        let settingsRemoved = true;
+        try {
+          await settings.removeModulePackEntries(id);
+        } catch (error) {
+          console.warn('module pack settings cleanup failed', error);
+          settingsRemoved = false;
+        }
+        if (disposed) return;
+        pendingRestart = true;
+        showMessage(
+          settingsRemoved
+            ? interpolate(t('settings.modulepacks.uninstallSuccess'), { name })
+            : t('settings.modulepacks.error.fs-error'),
+          !settingsRemoved,
+        );
+        await reloadPacks(false, true);
+      } finally {
+        uninstallInProgress = false;
+        if (!disposed) syncBusyControls();
+      }
+    })();
+  }
+
   function statusBadge(pack: ModulePackLoadResult, enabled: boolean): HTMLElement {
     if (pack.status === 'invalid') {
-      return h('span', 'settings-badge modulepack-badge modulepack-badge--invalid', t('settings.modulepacks.status.invalid'));
+      return h(
+        'span',
+        'settings-badge modulepack-badge modulepack-badge--invalid',
+        t('settings.modulepacks.status.invalid'),
+      );
     }
     return h(
       'span',
-      `settings-badge modulepack-badge ${
-        enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
-      }`,
-      enabled
-        ? t('settings.modulepacks.status.enabled')
-        : t('settings.modulepacks.status.disabled'),
+      `settings-badge modulepack-badge ${enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'}`,
+      enabled ? t('settings.modulepacks.status.enabled') : t('settings.modulepacks.status.disabled'),
     );
   }
 
@@ -221,9 +396,7 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
     meta.append(metaRow(t('settings.modulepacks.modules'), t('settings.modulepacks.builtinModules')));
     info.append(meta);
     const controls = h('div', 'modulepack-controls');
-    controls.append(
-      h('span', 'settings-badge modulepack-badge', t('settings.modulepacks.builtinBadge')),
-    );
+    controls.append(h('span', 'settings-badge modulepack-badge', t('settings.modulepacks.builtinBadge')));
     row.append(info, controls);
     item.append(row);
     list.append(item);
@@ -281,6 +454,7 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
       });
       toggle.el.dataset.modulepackToggle = id;
       toggles.set(id, toggle);
+      toggleableIds.add(id);
       listWidgets.push(toggle);
       controls.append(toggle.el);
     } else {
@@ -295,9 +469,19 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
       toggles.set(id, toggle);
       listWidgets.push(toggle);
       controls.append(toggle.el);
-      controls.append(
-        h('div', 'modulepack-invalid-hint', t('settings.modulepacks.invalidCannotToggle')),
-      );
+      controls.append(h('div', 'modulepack-invalid-hint', t('settings.modulepacks.invalidCannotToggle')));
+    }
+
+    if (manifest?.id !== 'builtin') {
+      const uninstallButton = createButton({
+        label: t('settings.modulepacks.uninstall'),
+        className: 'modulepack-uninstall',
+        onClick: () => uninstallPack(pack),
+      });
+      uninstallButton.el.dataset.modulepackUninstall = id;
+      uninstallButtons.set(id, uninstallButton);
+      listWidgets.push(uninstallButton);
+      controls.append(uninstallButton.el);
     }
 
     const warningCount = pack.warnings.length;
@@ -367,9 +551,7 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
       for (const pack of next.packs) appendPack(pack);
     }
     if (next.warnings.length > 0) {
-      warningsBox.append(
-        h('div', 'modulepack-details-title', t('settings.modulepacks.diagnostics')),
-      );
+      warningsBox.append(h('div', 'modulepack-details-title', t('settings.modulepacks.diagnostics')));
       const warningList = h('ul', 'modulepacks-scan-warning-list');
       for (const warning of next.warnings) {
         warningList.append(h('li', 'modulepacks-scan-warning', warning));
@@ -377,29 +559,27 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
       warningsBox.append(warningList);
     }
     updateRestartNotice();
+    syncBusyControls();
   }
 
-  async function reloadPacks(initial: boolean): Promise<void> {
+  async function reloadPacks(initial: boolean, preserveMessage = false): Promise<void> {
     if (loading || disposed) return;
     loading = true;
-    reloadButton.setDisabled(true);
+    syncBusyControls();
     if (initial) {
       list.append(h('div', 'dlg-empty modulepacks-loading', t('settings.modulepacks.loading')));
     }
     try {
       const next = await host.listModulePacks();
       if (disposed) return;
-      if (
-        typeof next !== 'object' ||
-        next === null ||
-        !Array.isArray(next.packs) ||
-        !Array.isArray(next.warnings)
-      ) {
+      if (typeof next !== 'object' || next === null || !Array.isArray(next.packs) || !Array.isArray(next.warnings)) {
         throw new Error('invalid module pack response');
       }
       setModulePackCatalog(next.packs);
       renderScan(next);
-      if (!initial) showMessage(t('settings.modulepacks.reloadNote'), false);
+      if (!initial && !preserveMessage) {
+        showMessage(t('settings.modulepacks.reloadNote'), false);
+      }
     } catch (error) {
       if (disposed) return;
       if (initial && scan === null) clearList();
@@ -409,7 +589,7 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
       );
     } finally {
       loading = false;
-      if (!disposed) reloadButton.setDisabled(false);
+      if (!disposed) syncBusyControls();
     }
   }
 
@@ -422,6 +602,8 @@ export function createModulePacksSection(host: HostAPI): ModulePacksSection {
       restartButton?.destroy();
       restartButton = null;
       clearList();
+      importArchiveButton.destroy();
+      importFolderButton.destroy();
       reloadButton.destroy();
       openFolder.destroy();
       el.remove();

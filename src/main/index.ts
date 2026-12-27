@@ -17,7 +17,8 @@ import {
 } from '../shared/tray';
 import { createRoutedDataStore } from './data';
 import { registerIpcHandlers } from './ipc';
-import { createModulePackController } from './modulepack-state';
+import { createModulePackInstaller } from './modulepack-import';
+import { createModulePackController, createModulePackQueue } from './modulepack-state';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -134,15 +135,33 @@ if (!primaryInstance) {
       categoryDirs[category] = runtime.categories[category].path;
     }
     const dataStore = createRoutedDataStore(runtime.base, categoryDirs);
+    // One queue for state and installer: import/uninstall must not race a
+    // toggle or list scan over the same folders and state file.
+    const modulePackQueue = createModulePackQueue();
     const modulePacks = createModulePackController({
       store: dataStore,
       packsDir: categoryDirs.modulepacks,
+      queue: modulePackQueue,
+    });
+    const modulePackInstaller = createModulePackInstaller({
+      packsDir: categoryDirs.modulepacks,
+      runExclusive: modulePackQueue,
+      removeDisabled: (packId) => modulePacks.removeDisabledWithinExclusive(packId),
     });
     try {
       await dataStore.ensure();
     } catch (error) {
       // The window still opens; saving will report the real error to the renderer.
       console.error('could not create the data directory', error);
+    }
+    try {
+      // Recover from a crash mid-import/uninstall before anything scans packs.
+      const cleaned = await modulePackInstaller.cleanupLeftovers();
+      if (cleaned.stagingRemoved + cleaned.backupsRestored + cleaned.backupsRemoved > 0) {
+        console.warn('modulepacks: cleaned import leftovers', cleaned);
+      }
+    } catch (error) {
+      console.warn('modulepacks: could not clean import leftovers', error);
     }
 
     const hardExit = createQuitFallback({
@@ -272,6 +291,11 @@ if (!primaryInstance) {
         return scan;
       },
       setModulePackEnabled: (packId, enabled) => modulePacks.setEnabled(packId, enabled),
+      prepareModulePackImport: (sourcePath) => modulePackInstaller.prepare(sourcePath),
+      confirmModulePackImport: (token) => modulePackInstaller.confirm(token),
+      cancelModulePackImport: (token) => modulePackInstaller.cancel(token),
+      uninstallModulePack: (packId) => modulePackInstaller.uninstall(packId),
+      e2e: e2eMode,
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),
       ackQuitFrom: windowManager.ackQuitFrom,
       ackFlushFrom: windowManager.ackFlushFrom,

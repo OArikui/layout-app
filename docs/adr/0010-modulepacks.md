@@ -349,6 +349,69 @@ only.
   settings management UI, code loading/execution, module-local keymap registration,
   sandboxing and permission enforcement (M3).
 
+### M2c 実装メモ (2026-12-24)
+
+M2c adds import (folder or `.lmpack` zip) and uninstall without importing, evaluating or
+executing pack code. Downloads, drag-and-drop, file associations, repositories, signatures
+and permission enforcement remain out of scope; `yauzl@3.4.0` (MIT) and its `pend` dependency
+(MIT) are listed in `THIRD_PARTY_NOTICES.md`.
+
+- **Installer (`src/main/modulepack-import.ts`):** main owns all file selection and
+  filesystem work. A folder or archive is validated into a staging folder
+  `<modulepacks>/.staging-<random>/<packId>/` (hidden from the scanner), then the renderer
+  receives only metadata + a single-use opaque token (10 minute TTL, main memory, at most
+  4 pending; further prepares fail with `too-many-pending` rather than evicting a token a
+  confirmation dialog may still hold). Confirm revalidates the staged pack with the loader
+  rules and compares the existing pack's manifest version against the version read at
+  prepare time (both read the manifest directly, so an invalid existing pack such as one
+  with a missing entry can still be replaced and still triggers the downgrade warning);
+  a folder appearing, vanishing or changing version since prepare rejects with
+  `target-changed`. Cancel/expiry deletes staging. The import IPC channels are `host:modulepacks-import-prepare`,
+  `host:modulepacks-import-confirm`, `host:modulepacks-import-cancel` and
+  `host:modulepacks-uninstall`; sender checks and argument validation remain in
+  `src/main/ipc.ts`, and folder/archive paths never cross IPC.
+- **Archive/input validation:** `.lmpack` is a zip read with `yauzl`; only stored/deflated
+  regular files are accepted. Limits: 64 MiB archive, 32 MiB per file, 128 MiB total
+  uncompressed, 1024 entries, depth 16, compression ratio 100, manifest 256 KiB. Rejects
+  encrypted/symlink/special entries, absolute or traversal paths, backslashes/drive paths,
+  duplicate or case-colliding names, file/folder conflicts, missing nested manifests,
+  unreferenced files, invalid UTF-8/manifest, and integrity/CRC/size mismatches. Entry
+  names are UTF-8: ASCII names are accepted with or without the zip UTF-8 flag, but a
+  non-ASCII name must carry the flag (general purpose bit 11) or it is rejected as
+  `invalid-encoding` instead of being decoded as CP437. Pack-relative paths also reject
+  Windows reserved device names (`CON`, `AUX`, `COM1`, ...) and segments over 255 UTF-8
+  bytes. Folder import applies the same validation and file limits. Staging revalidation
+  catches changes before commit (`staging-changed`); a changed/removed same-id target
+  rejects with `target-changed`.
+- **Commit/rollback:** same-id replacement moves the existing folder to a hidden backup
+  (`.backup-r-<packId>-<random>`), renames staging into place, and rolls back the backup if
+  the rename fails. The existing enabled/disabled state is preserved for replacement; a
+  fresh install renames staging into place first and only then removes any stale disabled
+  entry, rolling the folder back if that state write fails, so a failed install never
+  silently enables a pack. Uninstall only removes a validated non-builtin folder inside the
+  modulepacks category (invalid packs included), rejects symlink/junction/outside paths,
+  renames the folder to `.backup-u-<packId>-<random>`, removes the pack's disabled state
+  (restoring the folder if that write fails), and then deletes the backup; a backup
+  deletion failure still counts as uninstalled, leaving a hidden leftover for startup
+  cleanup. The installer and the state controller share one queue (wired in
+  `src/main/index.ts`), so import/uninstall serialize against toggles and list scans; the
+  settings pane also disables toggles/reload/import/uninstall while one runs.
+- **Startup cleanup:** before the first scan, `.staging-*` leftovers are deleted. A
+  replacement backup (`.backup-r-*`, or a legacy `.backup-<random>` identified by the
+  manifest inside it) is restored when its pack folder is missing and deleted when the
+  folder is present. An uninstall backup (`.backup-u-*`) is always deleted, never
+  restored: the uninstall had already committed when it was created.
+- **Renderer:** Settings > モジュールパック has import archive/folder and uninstall actions.
+  Import opens the existing project confirm widget (no native dialog) with name/version/
+  author/ID/module count, replacement and downgrade warnings; uninstall asks for
+  confirmation. Errors are localized by reason; a successful change shows the restart
+  notice and reload action. On uninstall, `SettingsStore.removeModulePackEntries(packId)`
+  atomically removes all `editors.<packId>/...` namespaces (case-insensitive prefix) and
+  saves. BrowserHost returns `unsupported`; restart is required before imported code can
+  appear. No renderer path/content access or pack code execution is added.
+- **Test hook:** `LAYOUTAPP_E2E_MODULEPACK_IMPORT` is honored only when main was launched in
+  E2E mode (`e2e=1`); normal production launches ignore it.
+
 ## Example manifest (two modules)
 
 ```json

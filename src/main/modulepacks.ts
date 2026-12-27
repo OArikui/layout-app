@@ -181,7 +181,7 @@ async function inspectPackFile(
   return { abs, problem: null };
 }
 
-async function readManifest(
+export async function readModulePackManifestFromDir(
   packDir: string,
 ): Promise<
   | { readonly ok: true; readonly manifest: ModulePackManifest }
@@ -332,7 +332,7 @@ async function inspectPack(
   const walkErrors = await walkPackContents(packDir);
   if (walkErrors.length > 0) return invalid(walkErrors);
 
-  const manifestResult = await readManifest(packDir);
+  const manifestResult = await readModulePackManifestFromDir(packDir);
   if (!manifestResult.ok) return invalid(manifestResult.errors);
   const manifest = manifestResult.manifest;
 
@@ -495,6 +495,8 @@ export async function scanModulePacks(
 
   const candidates: Candidate[] = [];
   for (const name of names) {
+    // Hidden directories are app-owned staging/backup folders, never packs.
+    if (name.startsWith('.')) continue;
     const abs = join(rootDir, name);
     try {
       const stats = await lstat(abs);

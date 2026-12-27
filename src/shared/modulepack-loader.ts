@@ -3,11 +3,7 @@
  * A manifest is declared metadata only: no pack code path, contents or entry
  * source is ever returned to the renderer.
  */
-import type {
-  ModulePackErrorCode,
-  ModulePackManifest,
-  ModulePackValidationError,
-} from './modulepack';
+import type { ModulePackErrorCode, ModulePackManifest, ModulePackValidationError } from './modulepack';
 
 /** Hard cap for `modulepack.json` bytes, checked before the file is read/parsed. */
 export const MAX_MODULE_PACK_MANIFEST_BYTES = 256 * 1024;
@@ -16,6 +12,17 @@ export const MAX_MODULE_PACKS = 64;
 /** Content walk limits (M2a only validates entries/integrity; no archive extraction). */
 export const MAX_MODULE_PACK_ENTRIES = 1024;
 export const MAX_MODULE_PACK_DEPTH = 16;
+/** Archive/import limits checked before and during extraction. */
+export const MAX_MODULE_PACK_ARCHIVE_BYTES = 64 * 1024 * 1024;
+export const MAX_MODULE_PACK_FILE_BYTES = 32 * 1024 * 1024;
+export const MAX_MODULE_PACK_TOTAL_BYTES = 128 * 1024 * 1024;
+export const MAX_MODULE_PACK_COMPRESSION_RATIO = 100;
+/** Staging and pending-import token rules (M2c). */
+export const MODULEPACK_IMPORT_STAGING_PREFIX = '.staging-';
+export const MODULEPACK_IMPORT_BACKUP_PREFIX = '.backup-';
+export const MODULEPACK_IMPORT_TOKEN_TTL_MS = 10 * 60 * 1000;
+/** At most this many staged imports may await confirmation at once. */
+export const MODULEPACK_IMPORT_MAX_PENDING = 4;
 /** At most this many disabled pack ids are kept in `modulepack.state`. */
 export const MAX_DISABLED_MODULE_PACKS = 64;
 /** Routed data names for the module-pack enable/disable state (M2b). */
@@ -67,15 +74,84 @@ export interface ModulePackScanResult {
 }
 
 export type ModulePackSetEnabledErrorReason =
+  'invalid-pack-id' | 'builtin' | 'unknown-pack' | 'too-many' | 'write-failed' | 'unsupported';
+
+export type ModulePackSetEnabledResult = { ok: true } | { ok: false; reason: ModulePackSetEnabledErrorReason };
+
+export type ModulePackImportErrorReason =
+  | 'cancelled'
+  | 'unsupported'
+  | 'invalid-source'
+  | 'not-found'
+  | 'invalid-target'
+  | 'archive-too-large'
+  | 'too-many-entries'
+  | 'file-too-large'
+  | 'total-too-large'
+  | 'compression-ratio'
+  | 'manifest-too-large'
+  | 'unsafe-path'
+  | 'path-too-deep'
+  | 'path-conflict'
+  | 'special-entry'
+  | 'symlink'
+  | 'duplicate-entry'
+  | 'case-collision'
+  | 'encrypted'
+  | 'unsupported-compression'
+  | 'missing-manifest'
+  | 'nested-root-folder'
+  | 'manifest-invalid'
+  | 'missing-entry'
+  | 'missing-integrity-file'
+  | 'unreferenced-file'
+  | 'integrity-mismatch'
+  | 'crc-mismatch'
+  | 'size-mismatch'
+  | 'invalid-archive'
+  | 'invalid-encoding'
+  | 'invalid-token'
+  | 'expired-token'
+  | 'unknown-token'
+  | 'too-many-pending'
+  | 'staging-changed'
+  | 'target-changed'
+  | 'commit-failed'
+  | 'state-write-failed'
   | 'invalid-pack-id'
   | 'builtin'
   | 'unknown-pack'
-  | 'too-many'
-  | 'write-failed'
-  | 'unsupported';
+  | 'outside-category'
+  | 'invalid-pack'
+  | 'fs-error';
 
-export type ModulePackSetEnabledResult =
-  | { ok: true }
-  | { ok: false; reason: ModulePackSetEnabledErrorReason };
+export interface ModulePackImportFailure {
+  ok: false;
+  reason: ModulePackImportErrorReason;
+  /** Safe diagnostic text (never file contents or a selected filesystem path). */
+  detail?: string;
+}
+
+export interface ModulePackImportSummary {
+  /** Single-use confirmation token kept only in main memory. */
+  token: string;
+  packId: string;
+  name: { ja: string; en: string };
+  version: string;
+  author: string | null;
+  moduleCount: number;
+  replacesExisting: boolean;
+  existingVersion: string | null;
+  downgrade: boolean;
+}
+
+export type ModulePackImportPrepareResult = { ok: true; summary: ModulePackImportSummary } | ModulePackImportFailure;
+
+export type ModulePackImportConfirmResult =
+  { ok: true; packId: string; replacesExisting: boolean } | ModulePackImportFailure;
+
+export type ModulePackImportCancelResult = { ok: true } | ModulePackImportFailure;
+
+export type ModulePackUninstallResult = { ok: true; packId: string } | ModulePackImportFailure;
 
 export type { ModulePackValidationError };

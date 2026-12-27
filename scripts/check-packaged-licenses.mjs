@@ -55,6 +55,10 @@ for (const needle of [
   'Copyright 2018 The Noto Project Authors',
   'Copyright 2020 The JetBrains Mono Project Authors',
   'SIL OPEN FONT LICENSE Version 1.1',
+  'yauzl',
+  'pend',
+  'Copyright (c) 2014 Josh Wolfe',
+  'Copyright (c) 2014 Andrew Kelley',
 ]) {
   if (!notices.includes(needle)) fail(`THIRD_PARTY_NOTICES.md missing "${needle}"`);
 }

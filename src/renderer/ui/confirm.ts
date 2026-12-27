@@ -26,6 +26,7 @@ export function showConfirm(options: ConfirmOptions): Promise<boolean> {
   backdrop.className = 'dlg-backdrop';
   const box = document.createElement('div');
   box.className = 'dlg';
+  box.dataset.uiConfirm = 'true';
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-modal', 'true');
   box.setAttribute('aria-labelledby', titleId);

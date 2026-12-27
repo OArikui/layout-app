@@ -35,6 +35,10 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     dataPath: async () => '(fake)',
     listModulePacks: async () => ({ packs: [], warnings: [] }),
     setModulePackEnabled: async () => ({ ok: true }),
+    prepareModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
+    confirmModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
+    cancelModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
+    uninstallModulePack: async () => ({ ok: false, reason: 'unsupported' }),
     storageInfo: async () => fakeStorageInfo(),
     previewStorage: async () => ({
       ok: true,

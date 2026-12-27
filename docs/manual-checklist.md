@@ -65,7 +65,7 @@ unchecked items visible in the release PR until the owner has verified them.
       They must be crisp (no half-pixel blur), hit targets must stay the expected CSS size, and
       dialogs must stay inside the screen.
 
-## Module packs (M2a loader / M2b enable-disable)
+## Module packs (M2a loader / M2b enable-disable / M2c import-uninstall)
 
 Use a temporary data folder (`LAYOUTAPP_DATA`) and create
 `<data>/modulepacks/acme.tools/modulepack.json` plus the declared entry file (for example
@@ -110,6 +110,20 @@ module layout and an invalid pack folder if checking diagnostics.
 - [ ] **Empty packs state and open folder.** Remove all valid pack folders and open Settings > モジュールパック:
       the empty-state message appears, built-in remains listed, and open-folder opens the active
       `modulepacks` data folder.
+- [ ] **Import archive or folder.** In Settings > モジュールパック choose a valid `.lmpack` zip and a valid
+      pack folder. Confirm the custom dialog shows name, version, author, pack id and module count, and
+      Cancel leaves no files behind. Confirming installs into `<data>/modulepacks/<packId>/`, shows the
+      restart notice, and after reload/restart the module is available. No pack code runs (placeholder).
+- [ ] **Replacement and downgrade warning.** Import a newer version of the same id, then an older one:
+      both confirmations warn about replacement, the older one warns about downgrade, and settings under
+      `editors.<packId>/...` and enabled/disabled state survive replacement. A failed import/confirm shows
+      a localized reason and leaves the existing pack usable.
+- [ ] **Uninstall and cleanup.** Uninstall a non-built-in pack from Settings > モジュールパック, confirm the
+      dialog, and verify its folder and `editors.<packId>/...` settings namespaces are gone; a saved layout
+      using it shows the missing-module placeholder after restart/reload. Built-in cannot be uninstalled.
+- [ ] **Unsafe input rejection.** Try an invalid archive/folder (path traversal, symlink/junction, encrypted
+      or oversized entry, missing manifest/entry, integrity mismatch): it is rejected with a localized error
+      and no partial pack appears in `modulepacks`.
 ## Installer and uninstaller (packaged build)
 
 - [ ] **Localized installer text.** On an English and a Japanese Windows UI language, the Data

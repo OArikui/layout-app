@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import Ajv2020 from 'ajv/dist/2020';
 import {
+  compareSemver,
   isValidKeyCombo,
   isValidModuleId,
   isValidPackId,
@@ -137,6 +138,31 @@ describe('module pack id/path helpers', () => {
     expect(isSafePackPath('modules//empty.js')).toBe(false);
     expect(isSafePackPath('modules/name./a.js')).toBe(false);
     expect(isSafePackPath('')).toBe(false);
+    // Windows reserved device names, with or without an extension, any case.
+    const reserved = ['CON', 'con.txt', 'AUX', 'NUL', 'PRN', 'COM1', 'com9.js', 'LPT1'];
+    for (const name of [...reserved, 'modules/CON/a.js']) {
+      expect(isSafePackPath(name), name).toBe(false);
+    }
+    expect(isSafePackPath('modules/console.js')).toBe(true);
+    expect(isSafePackPath('modules/com10.js')).toBe(true);
+    // A segment may not exceed 255 UTF-8 bytes even within the path length cap.
+    expect(isSafePackPath(`modules/${'a'.repeat(255)}`)).toBe(false); // path cap hits first
+    expect(isSafePackPath('あ'.repeat(85))).toBe(true); // 255 bytes exactly
+    expect(isSafePackPath('あ'.repeat(86))).toBe(false); // 258 bytes
+  });
+
+  it('compares semver prerelease identifiers containing hyphens', () => {
+    // 'beta-2' is one alphanumeric identifier, compared lexically (semver §11):
+    // truncating at the second '-' would wrongly report these as equal.
+    expect(compareSemver('1.0.0-beta-2', '1.0.0-beta-10')).toBe(1);
+    expect(compareSemver('1.0.0-beta-10', '1.0.0-beta-2')).toBe(-1);
+    expect(compareSemver('1.0.0-beta-2', '1.0.0-beta')).toBe(1);
+    expect(compareSemver('1.0.0-beta-2', '1.0.0-beta-2')).toBe(0);
+    expect(compareSemver('1.0.0-alpha', '1.0.0-alpha.1')).toBe(-1);
+    expect(compareSemver('1.0.0-alpha.1', '1.0.0-alpha.beta')).toBe(-1);
+    expect(compareSemver('1.0.0-beta', '1.0.0')).toBe(-1);
+    expect(compareSemver('2.0.0', '1.9.9')).toBe(1);
+    expect(compareSemver('1.0.0+build-1', '1.0.0')).toBe(0);
   });
 });
 

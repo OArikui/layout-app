@@ -261,6 +261,21 @@ export class SettingsStore {
     this.scheduleSave();
   }
 
+  /**
+   * Removes stored editor settings namespaced to an uninstalled pack and
+   * flushes the whole settings file atomically. The renderer owns settings.json.
+   */
+  async removeModulePackEntries(packId: string): Promise<void> {
+    const prefix = `${packId.toLowerCase()}/`;
+    let changed = false;
+    for (const id of Object.keys(this.file.editors)) {
+      if (!id.toLowerCase().startsWith(prefix)) continue;
+      delete this.file.editors[id];
+      changed = true;
+    }
+    if (changed) await this.saveNow();
+  }
+
   async saveNow(): Promise<void> {
     window.clearTimeout(this.saveTimer);
     if (this.saveInFlight) {
