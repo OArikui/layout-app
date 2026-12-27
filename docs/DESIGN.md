@@ -1,6 +1,6 @@
 # レイアウトアプリ 設計書(Electron 版)
 
-最終更新: 2026-12-24（M2b モジュールパック設定・有効/無効化）。前版: 2026-12-20（M1 / T15・T16、v0.2.0）。技術判断は `docs/adr/` を参照。
+最終更新: 2026-12-24（M2c モジュールパックのインストール/アンインストール）。前版: 2026-12-24（M2b 設定・有効/無効化）、2026-12-20（M1 / T15・T16、v0.2.0）。技術判断は `docs/adr/` を参照。
 
 ---
 
@@ -10,7 +10,7 @@
 |---|---|
 | 初期用途 | タスク管理と AI への委任。将来的にオールマイティなソフトにする(自由度は高く保つ) |
 | 画面 | Blender のように、画面を自由に分割・結合でき、各エリアに任意のモジュール(窓)を割り当てられる |
-| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1・M2a・M2b 実装済み: 登録メタデータ・マニフェスト検証・グループ表示・保存カテゴリ・読み取り専用ローダーとプレースホルダー・有効/無効化 UI。実行/インストールは M2c/M3、ランタイム未実装。詳細は [ADR-0010](adr/0010-modulepacks.md)） |
+| 拡張 | 形式に沿ったモジュールパックを追加すると新しいモジュール(窓)が使え、設定画面からそのモジュールの設定も変更できる（M1〜M2c 実装済み: 登録メタデータ・マニフェスト検証・グループ表示・保存カテゴリ・読み取り専用ローダーとプレースホルダー・有効/無効化 UI・フォルダ/zip のインストールとアンインストール。コード実行は M3 で未実装。詳細は [ADR-0010](adr/0010-modulepacks.md)） |
 | 言語 | 日本語 / English。フォント等のカスタマイズ（T12）。将来 Markdown / LaTeX |
 | プラグイン | 当面は自分用。信頼しないプラグインは別サンドボックスが必要 |
 | OS | **Windows 10 / 11（x64）が主・唯一の配布対象。Linux は現在サポートしない**（T14 が着地しない限り）。コードは壊さない方針。 |
@@ -180,7 +180,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 | `keymap/keymap.json` | ユーザーのキー上書き |
 | `settings/settings.json` | アプリ共通設定(外観・モジュール設定)。v1 は `{ version, app, editors }`。`settings.bak` は壊れた JSON の退避 |
 | `logs/log.*.json` | 予約カテゴリ。v0.2.0 でも未使用（app はここに書かない）。 |
-| `modulepacks/<packId>/` | モジュールパックのインストール先（M1 はカテゴリと `modulepack.` 名の割り当て、M2a は読み取り専用走査のみ。書き込みは M2c 以降）。 |
+| `modulepacks/<packId>/` | モジュールパックのインストール先（M2a は読み取り専用走査、M2c から書き込み対応。取り込み中の `.staging-*` と置換時の `.backup-*` は隠しフォルダ）。 |
 | `modulepacks/modulepack.state.json` | 無効化したモジュールパック ID（M2b。`{ version: 1, disabled: [...] }`、原子的書き込み、壊れた場合は `.bak.json` に退避して全有効で起動）。 |
 
 - 書き込みは一時ファイル → rename。保存名は検証し、カテゴリのフォルダの外へ出さない。
@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1・M2a・M2b 実装済み。コード実行は M3 で未実装）
+## 8. モジュール / モジュールパック設計（M1〜M2c 実装済み。コード実行は M3 で未実装）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -226,8 +226,8 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   先頭の UTF-8 BOM（U+FEFF）だけを除去してから JSON 解析する。スキーマと検証器の判定一致は ajv を使った
   共有コーパスの単体テストで確認し、スキーマで表現できない規則は除外リストに理由付きで明記する。
   エラーは `path` / `code` / メッセージを持つ。
-- 配布・保存: 開発時はフォルダ、配布物は単一 zip の `.lmpack`（M1 は仕様のみ）。展開時の zip-slip 防止・
-  リンク禁止・サイズ/件数上限・検証後の原子的配置は M2/M3。保存先カテゴリ `modulepacks` を追加
+- 配布・保存: 開発時はフォルダ、配布物は単一 zip の `.lmpack`。M2c でフォルダ/zip の検証・展開・
+  リンク禁止・サイズ/件数上限・検証後の配置を実装済み（詳細は M2c 節）。保存先カテゴリ `modulepacks` を追加
   （`<base>/modulepacks`、Storage 画面に表示、`modulepack.` 名はこのカテゴリへ）。
 - **M1 の対象外**: パック走査、`import()`、インストール/アンインストール UI、コード実行、権限の許可・強制。
   `permissions` は宣言の検証のみ。
@@ -280,15 +280,51 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   空状態・フォルダを開く操作あり。文言は ja/en、色はテーマトークンのみ。起動計測属性
   `html[data-modulepacks-ms]` は E2E 起動時（`e2e=1`）のみ設定する。
 
+**M2c 実装済み: モジュールパックのインストール/アンインストール（コード実行なし）**:
+
+- main の `src/main/modulepack-import.ts` がフォルダまたは単一 zip `.lmpack` を検証し、
+  `<modulepacks>/.staging-<random>/<packId>/` にステージングする。renderer へはパスや
+  ファイル内容を渡さず、メタデータと使い捨てトークン（main メモリ、10 分、同時最大 4 件）
+  だけを返す。確認時にステージングを再検証し、既存パックは prepare 時と同じ方法
+  （manifest 直接読み）で version を比べて変化を検出する（entry 欠落等の不正な既存
+  パックも置換でき、ダウングレード警告も出る）。同一 ID は隠しバックアップ
+  （`.backup-r-<packId>-*`）へ退避してからフォルダを置き換え、失敗時はロールバック。
+  新規導入時は配置後に残った無効状態を消し（失敗したら配置を戻す）、置換時は
+  有効/無効状態を保持する。起動時に `.staging-*` を削除し、置換バックアップは
+  対象フォルダが無ければ復元・あれば削除、アンインストール用バックアップ
+  （`.backup-u-<packId>-*`）は常に削除する。
+- `.lmpack` は `yauzl@3.4.0` で読み、通常ファイルの無圧縮/deflate のみ許可。アーカイブ
+  64 MiB、ファイル 32 MiB、合計 128 MiB、1024 エントリ、深さ 16、圧縮率 100、マニフェスト
+  256 KiB を上限とする。暗号化・symlink/特殊エントリ・絶対/トラバーサル/バックスラッシュ・
+  重複/大小文字衝突・ファイル/フォルダ衝突・入れ子マニフェスト欠落・未参照ファイル・
+  不正 UTF-8/マニフェスト・整合性/CRC/サイズ不一致を拒否する。フォルダ取り込みも同じ検証と
+  サイズ上限を使う。
+- IPC は prepare / confirm / cancel / uninstall を追加し、既存の sender 検証と引数検証を
+  維持する。アンインストールは `builtin`・不正 ID・symlink/junction・カテゴリ外パスを拒否し、
+  フォルダを隠しバックアップへ移してから無効状態を消し（失敗したら戻す）、最後に
+  バックアップを削除する。installer と状態コントローラは同一キューを共有し、
+  インポート/アンインストールとトグル・一覧取得が競合しない。設定画面でも実行中は
+  トグル・再読み込み・取り込み・アンインストールを無効化する。zip エントリ名は
+  UTF-8 前提で、非 ASCII 名は UTF-8 フラグ必須。Windows 予約名と 255 バイト超
+  セグメントも拒否する。
+- 設定画面に取り込み（アーカイブ/フォルダ）とアンインストールを追加。取り込みは既存の
+  確認ウィジェットで名前・バージョン・作者・ID・モジュール数を示し、置換/ダウングレード警告を
+  表示する。失敗理由はローカライズし、成功後は再起動案内と再読み込みを出す。アンインストール
+  成功時は `SettingsStore` が `editors.<packId>/...` を大小文字無視で原子的に削除して保存する。
+  `BrowserHost` は `unsupported` を返す。パックのコードは依然として import/評価/実行しない。
+- `yauzl`（MIT）と `pend`（MIT）を `THIRD_PARTY_NOTICES.md` に追加。E2E 用の取り込み
+  上書き環境変数 `LAYOUTAPP_E2E_MODULEPACK_IMPORT` は main が E2E モード（`e2e=1`）のときだけ
+  有効にする。
+
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
 自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
 代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装（M2c / M3 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
-アーカイブ展開・インストール/アンインストール UI、モジュール `keymap[]` の登録、
-モジュール用サンドボックス、権限の許可・強制。M2a で追加したのは読み取り専用ローダーと宣言のみの
-プレースホルダー、M2b は設定画面の一覧と有効/無効化まで。**ランタイムとしては将来の方針のまま。**
+**未実装（M3 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
+モジュール `keymap[]` の登録、モジュール用サンドボックス、権限の許可・強制。M2a で読み取り専用
+ローダーと宣言のみのプレースホルダー、M2b で設定画面の一覧と有効/無効化、M2c でフォルダ/zip の
+インストールとアンインストールを追加したが、**コードは依然として実行しない。ランタイムとしては将来の方針のまま。**
 
 将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:
@@ -336,7 +372,7 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 
 設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン `app.settings`)に集約する。左のカテゴリ一覧(一般・外観・
 リソース・キーマップ・保存先・モジュールパック・設定を持つ各モジュール種別)と、右のスキーマ描画ペインで構成する。現状は
-組み込み + 登録された `EditorDef.settings`（M2a の宣言パックも含む）と M2b のモジュールパック管理ペイン
+組み込み + 登録された `EditorDef.settings`（M2a の宣言パックも含む）と M2b/M2c のモジュールパック管理ペイン
 （有効/無効化、状態・エラー表示）。パックのコード実行は §8 のとおり M3 で未実装。
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
@@ -395,7 +431,7 @@ layout-app/
 |---|---|
 | **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
 | **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + module settings + appearance/fonts + module grouping + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
-| v0.3.0 | キーマップ編集 UI、Markdown/LaTeX モジュール、テーマ拡充、モジュールパック実行基盤（M2/M3; フォント設定は v0.2.0 済み） |
+| v0.3.0 | キーマップ編集 UI、Markdown/LaTeX モジュール、テーマ拡充、モジュールパック実行基盤（M3; フォント設定は v0.2.0 済み） |
 | 以降 | タスク管理モジュール、AI 委任、**Linux 版の配布（T14）** |
 
 ## 12. 未決事項

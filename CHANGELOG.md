@@ -110,6 +110,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   disabled placeholder/⚠ with state and settings preserved -> re-enable -> restart restore, invalid
   pack diagnostics, empty state and open folder). Updated ADR-0010 (M2b notes), DESIGN §6/§8/§8.2,
   README, manual checklist, E2E coverage and open questions.
+- M2c: module pack import (folder or `.lmpack` zip) and uninstall, still without importing, evaluating
+  or executing pack code. Added main-process `src/main/modulepack-import.ts` using `yauzl@3.4.0`
+  (MIT; transitive `pend`) for stored/deflated regular-file zips with archive/file/total/entry/depth/
+  compression limits, strict path/manifest/integrity/CRC validation and hidden `.staging-*`/`.backup-*`
+  folders; renderer receives metadata + a single-use 10-minute token, never paths or file contents.
+  Confirm revalidates staging and compares the existing manifest version, replaces same ids
+  (including invalid existing packs) via backup/rename with rollback, preserves disabled state
+  and clears stale state for fresh installs after placement; uninstall rejects
+  built-in/unsafe/symlink paths, moves the folder to a hidden backup before removing disabled
+  state, and deletes only inside the modulepacks category. Startup cleanup deletes staging
+  leftovers and restores or deletes replacement backups; pending imports are capped at 4 and
+  installer/state operations share one queue. Added prepare/
+  confirm/cancel/uninstall IPC + preload/HostAPI/BrowserHost (`unsupported`) with sender and argument
+  validation. Settings > Module packs adds import/uninstall buttons, a custom confirmation modal with
+  replacement/downgrade warnings, localized errors, restart notice/reload, and atomic removal of
+  `editors.<packId>/...` settings after uninstall. Added unit tests for archive/folder validation,
+  replacement, uninstall, state cleanup, IPC and renderer flows plus E2E
+  `tests/e2e/modulepack-import.spec.ts`. Updated ADR-0010 (M2c notes), DESIGN §8, README, manual
+  checklist, E2E coverage, open questions and third-party notices/license check.
 
 ## [0.2.0] - Unreleased
 

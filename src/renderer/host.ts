@@ -8,8 +8,12 @@
 import { assertValidDataName } from '../shared/data-name';
 import type { HostAPI } from '../shared/host';
 import type {
+  ModulePackImportCancelResult,
+  ModulePackImportConfirmResult,
+  ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetEnabledResult,
+  ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
@@ -113,6 +117,24 @@ export class BrowserHost implements HostAPI {
     _packId: string,
     _enabled: boolean,
   ): Promise<ModulePackSetEnabledResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async prepareModulePackImport(
+    _kind: 'archive' | 'folder',
+  ): Promise<ModulePackImportPrepareResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async confirmModulePackImport(_token: string): Promise<ModulePackImportConfirmResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async cancelModulePackImport(_token: string): Promise<ModulePackImportCancelResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async uninstallModulePack(_packId: string): Promise<ModulePackUninstallResult> {
     return { ok: false, reason: 'unsupported' };
   }
 

@@ -92,16 +92,45 @@ export function serializeModulePackState(state: ModulePackState): string {
   return `${JSON.stringify({ version: MODULEPACK_STATE_VERSION, disabled: state.disabled }, null, 2)}\n`;
 }
 
+/**
+ * Serializes module-pack operations. The state controller and the installer
+ * share one queue (wired in main/index.ts) so import/uninstall can never race
+ * a toggle or a list scan over the same folders and state file.
+ */
+export type ModulePackQueue = <T>(task: () => Promise<T>) => Promise<T>;
+
+export function createModulePackQueue(): ModulePackQueue {
+  let queue: Promise<unknown> = Promise.resolve();
+  return function serialized<T>(task: () => Promise<T>): Promise<T> {
+    const next = queue.then(task, task);
+    queue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+}
+
 export interface ModulePackController {
   /** Scans packs with the saved enable/disable state and returns diagnostics. */
   list(): Promise<ModulePackScanResult>;
   /** Persists a toggle for an existing valid pack; effects apply after restart. */
   setEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
+  /** Removes a pack id from the disabled list (uninstall / fresh import). */
+  removeDisabled(packId: string): Promise<ModulePackSetEnabledResult>;
+  /**
+   * Same as removeDisabled without taking the queue. Only for callers that
+   * already hold the shared queue (the installer); calling it outside the
+   * queue would reintroduce the race the queue exists to prevent.
+   */
+  removeDisabledWithinExclusive(packId: string): Promise<ModulePackSetEnabledResult>;
 }
 
 export interface ModulePackControllerOptions {
   readonly store: Pick<DataStore, 'load' | 'save'>;
   readonly packsDir: string;
+  /** Shared queue; defaults to a private one. */
+  readonly queue?: ModulePackQueue;
 }
 
 async function readState(
@@ -128,16 +157,7 @@ async function readState(
 
 export function createModulePackController(options: ModulePackControllerOptions): ModulePackController {
   const { store, packsDir } = options;
-  let queue: Promise<unknown> = Promise.resolve();
-
-  function serialized<T>(task: () => Promise<T>): Promise<T> {
-    const next = queue.then(task, task);
-    queue = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  }
+  const serialized = options.queue ?? createModulePackQueue();
 
   async function listUnlocked(): Promise<ModulePackScanResult> {
     const { state, warning } = await readState(store);
@@ -146,6 +166,23 @@ export function createModulePackController(options: ModulePackControllerOptions)
       packs: scan.packs,
       warnings: warning === null ? scan.warnings : [warning, ...scan.warnings],
     };
+  }
+
+  async function removeDisabledUnlocked(packId: string): Promise<ModulePackSetEnabledResult> {
+    if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+    const key = packId.toLowerCase();
+    const { state } = await readState(store);
+    const disabled = state.disabled.filter((id) => id.toLowerCase() !== key);
+    if (disabled.length === state.disabled.length) return { ok: true };
+    try {
+      await store.save(
+        MODULEPACK_STATE_DATA_NAME,
+        serializeModulePackState({ version: MODULEPACK_STATE_VERSION, disabled }),
+      );
+    } catch {
+      return { ok: false, reason: 'write-failed' };
+    }
+    return { ok: true };
   }
 
   return {
@@ -182,5 +219,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
         }
         return { ok: true };
       }),
+    removeDisabled: (packId) => serialized(() => removeDisabledUnlocked(packId)),
+    removeDisabledWithinExclusive: (packId) => removeDisabledUnlocked(packId),
   };
 }

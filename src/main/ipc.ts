@@ -8,8 +8,12 @@ import type { IpcMainEvent, IpcMainInvokeEvent, OpenDialogOptions, WebContents }
 import { assertValidDataName } from '../shared/data-name';
 import { IPC_CHANNELS } from '../shared/ipc';
 import type {
+  ModulePackImportCancelResult,
+  ModulePackImportConfirmResult,
+  ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetEnabledResult,
+  ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
@@ -88,10 +92,13 @@ export interface IpcDependencies {
   readonly openWindow: (label: string, title: string) => void;
   readonly applyResources: (policy: ResourcesRuntimePolicy) => void;
   readonly listModulePacks: () => Promise<ModulePackScanResult>;
-  readonly setModulePackEnabled: (
-    packId: string,
-    enabled: boolean,
-  ) => Promise<ModulePackSetEnabledResult>;
+  readonly setModulePackEnabled: (packId: string, enabled: boolean) => Promise<ModulePackSetEnabledResult>;
+  readonly prepareModulePackImport?: (sourcePath: string) => Promise<ModulePackImportPrepareResult>;
+  readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
+  readonly cancelModulePackImport?: (token: string) => Promise<ModulePackImportCancelResult>;
+  readonly uninstallModulePack?: (packId: string) => Promise<ModulePackUninstallResult>;
+  /** Only true when the app was launched by the E2E harness. */
+  readonly e2e?: boolean;
   readonly getAppMetrics: () => AppMetrics;
   readonly ackQuitFrom: (sender: WebContents) => void;
   readonly ackFlushFrom: (sender: WebContents, success: boolean) => void;
@@ -105,10 +112,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   registered = true;
 
   /** All handlers go through the same sender check before touching arguments. */
-  function handle(
-    channel: string,
-    fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
-  ): void {
+  function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       requireTrustedSender(event, deps.senderPolicy);
       return fn(event, ...args);
@@ -142,9 +146,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   handle(IPC_CHANNELS.storageInfo, () => deps.storage.getInfo());
 
-  handle(IPC_CHANNELS.previewStorage, (_event, request) =>
-    deps.storage.preview(requireStorageRequest(request)),
-  );
+  handle(IPC_CHANNELS.previewStorage, (_event, request) => deps.storage.preview(requireStorageRequest(request)));
 
   handle(IPC_CHANNELS.setStorage, (_event, request, options) =>
     deps.storage.setStorage(requireStorageRequest(request), requireStorageOptions(options)),
@@ -156,9 +158,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       properties: ['openDirectory', 'createDirectory'],
     };
     if (typeof defaultPath === 'string' && defaultPath.length > 0) options.defaultPath = defaultPath;
-    const result = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options);
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
 
@@ -193,6 +193,69 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const id = requireString(packId, 'packId');
     const on = requireBoolean(enabled, 'enabled');
     return deps.setModulePackEnabled(id, on);
+  });
+
+  function requireImportKind(value: unknown): 'archive' | 'folder' {
+    if (value !== 'archive' && value !== 'folder') {
+      throw new TypeError('import kind must be archive or folder');
+    }
+    return value;
+  }
+
+  function requireToken(value: unknown): string {
+    const token = requireString(value, 'token');
+    if (token.length === 0) throw new TypeError('token must be non-empty');
+    if (token.length > 256) throw new TypeError('token is too long');
+    return token;
+  }
+
+  handle(IPC_CHANNELS.prepareModulePackImport, async (event, kind, ...extra) => {
+    if (extra.length > 0) throw new TypeError('prepareModulePackImport takes one argument');
+    const importKind = requireImportKind(kind);
+    const prepare = deps.prepareModulePackImport;
+    if (!prepare) return { ok: false, reason: 'unsupported' };
+    const envPath = deps.e2e === true ? process.env['LAYOUTAPP_E2E_MODULEPACK_IMPORT'] : undefined;
+    let sourcePath: string | null = null;
+    if (typeof envPath === 'string' && envPath.trim().length > 0) {
+      sourcePath = envPath;
+    } else {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const options: OpenDialogOptions =
+        importKind === 'archive'
+          ? {
+              properties: ['openFile'],
+              filters: [{ name: 'Module pack', extensions: ['lmpack'] }],
+            }
+          : { properties: ['openDirectory'] };
+      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      if (!result.canceled) sourcePath = result.filePaths[0] ?? null;
+    }
+    if (sourcePath === null) return { ok: false, reason: 'cancelled' };
+    return prepare(sourcePath);
+  });
+
+  handle(IPC_CHANNELS.confirmModulePackImport, (_event, token, ...extra) => {
+    if (extra.length > 0) throw new TypeError('confirmModulePackImport takes one argument');
+    const value = requireToken(token);
+    const confirm = deps.confirmModulePackImport;
+    if (!confirm) return { ok: false, reason: 'unsupported' };
+    return confirm(value);
+  });
+
+  handle(IPC_CHANNELS.cancelModulePackImport, (_event, token, ...extra) => {
+    if (extra.length > 0) throw new TypeError('cancelModulePackImport takes one argument');
+    const value = requireToken(token);
+    const cancel = deps.cancelModulePackImport;
+    if (!cancel) return { ok: false, reason: 'unsupported' };
+    return cancel(value);
+  });
+
+  handle(IPC_CHANNELS.uninstallModulePack, (_event, packId, ...extra) => {
+    if (extra.length > 0) throw new TypeError('uninstallModulePack takes one argument');
+    const id = requireString(packId, 'packId');
+    const uninstall = deps.uninstallModulePack;
+    if (!uninstall) return { ok: false, reason: 'unsupported' };
+    return uninstall(id);
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

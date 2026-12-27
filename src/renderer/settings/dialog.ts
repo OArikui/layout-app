@@ -739,7 +739,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
       return;
     }
     if (category.kind === 'modulepacks') {
-      modulepacksSection = createModulePacksSection(host);
+      modulepacksSection = createModulePacksSection(host, deps.settings);
       pane.append(modulepacksSection.el);
       return;
     }

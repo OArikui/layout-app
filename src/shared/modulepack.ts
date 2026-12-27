@@ -219,8 +219,22 @@ export function isValidKeyCombo(value: unknown): value is string {
 
 /**
  * Safe pack-relative path: forward slashes only, no absolute/rooted paths, no
- * empty/`.`/`..` segments, no drive or NTFS stream colons, no trailing dot/space.
+ * empty/`.`/`..` segments, no drive or NTFS stream colons, no trailing dot/space,
+ * no Windows reserved device names, and no segment over 255 UTF-8 bytes (the
+ * per-component limit on Windows/NTFS and most POSIX filesystems).
  */
+const WINDOWS_RESERVED_SEGMENTS: ReadonlySet<string> = new Set([
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  'CONIN$',
+  'CONOUT$',
+  ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`),
+  ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`),
+]);
+const utf8Encoder = new TextEncoder();
+
 export function isSafePackPath(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_PACK_PATH_LENGTH) return false;
   if (value.startsWith('/') || value.includes('\\') || value.includes(':') || value.includes('\0')) return false;
@@ -228,6 +242,9 @@ export function isSafePackPath(value: unknown): value is string {
   for (const segment of value.split('/')) {
     if (segment.length === 0 || segment === '.' || segment === '..') return false;
     if (segment.endsWith('.') || segment.endsWith(' ')) return false;
+    const base = (segment.split('.')[0] ?? '').toUpperCase();
+    if (WINDOWS_RESERVED_SEGMENTS.has(base)) return false;
+    if (utf8Encoder.encode(segment).length > 255) return false;
   }
   return true;
 }
@@ -725,6 +742,46 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
 
   if (ctx.errors.length > 0) return { ok: false, manifest: null, errors: ctx.errors };
   return { ok: true, manifest: raw as unknown as ModulePackManifest, errors: [] };
+}
+
+/** Compares validated semantic versions (build metadata ignored). */
+export function compareSemver(a: string, b: string): number {
+  const parse = (value: string): { core: [number, number, number]; pre: string[] } => {
+    const withoutBuild = value.split('+')[0] ?? value;
+    // Split at the first '-' only: prerelease identifiers may contain '-'
+    // themselves (e.g. 1.0.0-beta-2), and split('-', 2) would truncate them.
+    const dash = withoutBuild.indexOf('-');
+    const coreRaw = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
+    const preRaw = dash === -1 ? undefined : withoutBuild.slice(dash + 1);
+    const parts = (coreRaw ?? '0.0.0').split('.').map((part) => Number(part));
+    return {
+      core: [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0],
+      pre: preRaw ? preRaw.split('.') : [],
+    };
+  };
+  const left = parse(a);
+  const right = parse(b);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (left.core[i] ?? 0) - (right.core[i] ?? 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  if (left.pre.length === 0 && right.pre.length === 0) return 0;
+  if (left.pre.length === 0) return 1;
+  if (right.pre.length === 0) return -1;
+  const count = Math.max(left.pre.length, right.pre.length);
+  for (let i = 0; i < count; i += 1) {
+    const l = left.pre[i];
+    const r = right.pre[i];
+    if (l === undefined) return -1;
+    if (r === undefined) return 1;
+    if (l === r) continue;
+    const lNum = /^\d+$/.test(l);
+    const rNum = /^\d+$/.test(r);
+    if (lNum && rNum) return Number(l) < Number(r) ? -1 : 1;
+    if (lNum !== rNum) return lNum ? -1 : 1;
+    return l < r ? -1 : 1;
+  }
+  return 0;
 }
 
 /** Normalizes a key combo to `ctrl+alt+shift+meta+<key>` order (shared with loader/keymap). */

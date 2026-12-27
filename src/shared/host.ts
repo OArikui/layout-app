@@ -7,8 +7,12 @@
  */
 
 import type {
+  ModulePackImportCancelResult,
+  ModulePackImportConfirmResult,
+  ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetEnabledResult,
+  ModulePackUninstallResult,
 } from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
@@ -49,13 +53,27 @@ export interface HostAPI {
    * takes effect after restart.
    */
   setModulePackEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
+  /**
+   * Opens the native file or folder picker in main and validates/copies the
+   * selection into hidden staging. The selected path never reaches the renderer.
+   */
+  prepareModulePackImport(kind: 'archive' | 'folder'): Promise<ModulePackImportPrepareResult>;
+  /** Commits a prepared import atomically using only the single-use token. */
+  confirmModulePackImport(token: string): Promise<ModulePackImportConfirmResult>;
+  /** Cancels a prepared import; main removes its staging folder. */
+  cancelModulePackImport(token: string): Promise<ModulePackImportCancelResult>;
+  /** Removes an installed pack folder and its disabled-state entry (not builtin). */
+  uninstallModulePack(packId: string): Promise<ModulePackUninstallResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;
   /** Validates a change and reports conflicts/restart without writing anything. */
   previewStorage(request: StorageChangeRequest): Promise<StoragePreview>;
   /** Writes location.json; moving files is optional and never overwrites by default. */
-  setStorage(request: StorageChangeRequest, options?: StorageApplyOptions): Promise<StorageChangeResult>;
+  setStorage(
+    request: StorageChangeRequest,
+    options?: StorageApplyOptions,
+  ): Promise<StorageChangeResult>;
   /** Native folder picker; null when cancelled or unsupported (browser). */
   pickFolder(defaultPath?: string): Promise<string | null>;
   /** Opens a storage folder in the OS file manager. */

@@ -2,8 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { HostAPI } from '../shared/host';
 import { IPC_CHANNELS } from '../shared/ipc';
 import type {
+  ModulePackImportCancelResult,
+  ModulePackImportConfirmResult,
+  ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetEnabledResult,
+  ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
@@ -87,6 +91,26 @@ const host: HostAPI = {
       packId,
       enabled,
     ) as Promise<ModulePackSetEnabledResult>,
+  prepareModulePackImport: (kind) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.prepareModulePackImport,
+      kind,
+    ) as Promise<ModulePackImportPrepareResult>,
+  confirmModulePackImport: (token) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.confirmModulePackImport,
+      token,
+    ) as Promise<ModulePackImportConfirmResult>,
+  cancelModulePackImport: (token) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.cancelModulePackImport,
+      token,
+    ) as Promise<ModulePackImportCancelResult>,
+  uninstallModulePack: (packId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.uninstallModulePack,
+      packId,
+    ) as Promise<ModulePackUninstallResult>,
 
   storageInfo: () => ipcRenderer.invoke(IPC_CHANNELS.storageInfo) as Promise<StorageInfo>,
   previewStorage: (request) =>

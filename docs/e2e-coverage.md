@@ -56,7 +56,7 @@ work where tests exist. These are covered, not newly implemented by T09.
 | Light theme / per-editor palette UI / import-export | Not implemented; no test claimed. |
 | Markdown/LaTeX editor; task editor; AI delegation; toolbar/sidebar areas | Not implemented; no test claimed. |
 
-## Module packs (M2a loader and placeholders, M2b enable/disable)
+## Module packs (M2a loader and placeholders, M2b enable/disable, M2c import/uninstall)
 
 | Requirement | `file::test` | Kind | Notes |
 |---|---|---|---|
@@ -68,7 +68,10 @@ work where tests exist. These are covered, not newly implemented by T09.
 | M2b disabled semantics (skip registration, enabled-only collisions, invalid disabled stays invalid, no shortcut stripping) | `tests/unit/main/modulepack-loader.test.ts`; `tests/unit/modulepack-boot.test.ts`; `tests/unit/modulepack-missing.test.ts` | unit/jsdom | Disabled packs listed with `enabled:false`; catalog/missing messages (disabled/invalid/generic) and saved qualified ids preserved; boot clears catalog on failure and counts disabled separately. |
 | M2b Settings > Module packs UI (list, builtin first, status/warnings, toggle/revert, restart notice, reload, empty, open folder, ja/en, theme tokens) | `tests/unit/settings-modulepacks.test.ts`; `tests/unit/no-hardcoded-colors.test.ts` | jsdom | Toggle success updates state file, failure rolls back with localized reason; built-in/invalid not toggleable; reload re-renders without re-registering. |
 | M2b real disk E2E: disable -> restart -> disabled placeholder/⚠/state untouched -> re-enable -> restart restore; invalid pack diagnostics; empty/open folder | `tests/e2e/modulepack-settings.spec.ts` | E2E | Uses fixture `acme.tools` + invalid `broken.pack` in temp data dir; checks `modulepack.state.json`, `settings.json` preservation and saved ids. |
-| M2a/M2b manual checks (English notice, settings category/value persistence, symlink rejection, invalid-pack isolation, enable/disable UI, state corruption, empty/open-folder on a real desktop) | [`docs/manual-checklist.md`](manual-checklist.md) | manual | Use temporary `LAYOUTAPP_DATA`; code execution/install/permissions remain out of scope (M3). |
+| M2c archive/folder import validation, staging/token lifecycle, commit/replacement rollback, target/staging change rejection, state cleanup, uninstall containment | `tests/unit/main/modulepack-import.test.ts`; `tests/unit/main/ipc-modulepack-import.test.ts` | unit (node) | Zip stored/deflated regular-file rules, path/traversal/case/conflict/encryption/CRC/integrity/size/limits, folder symlink/special/unreferenced rejection, staging cleanup on cancel/expiry, metadata + single-use token only, same-id backup/rollback/downgrade including invalid existing packs, disabled-state preservation/removal with failure rollback, startup staging/backup cleanup, pending cap, shared-queue serialization against toggles, UTF-8 flag/reserved-name/segment limits, declared size-limit boundaries, uninstall rejects builtin/unsafe/symlink/outside and accepts broken manifests; E2E override only in e2e mode (unit-tested with e2e off); IPC sender/argument validation. |
+| M2c Settings > Module packs import/uninstall UI and settings cleanup | `tests/unit/settings-modulepacks.test.ts`; `tests/unit/no-hardcoded-colors.test.ts` | jsdom | Confirmation details/warnings, token sent only after confirm, cancel without confirm, localized import errors, atomic `editors.<packId>/...` namespace removal on uninstall, restart notice, ja/en strings, theme-token styles. |
+| M2c real disk E2E: archive import cancel/reconfirm -> restart/load -> uninstall -> missing placeholder/saved id | `tests/e2e/modulepack-import.spec.ts` | E2E | Temp data dir and real main IPC; the archive path comes from the e2e-only `LAYOUTAPP_E2E_MODULEPACK_IMPORT` override (no native dialog, archive only, no folder import). Verifies installed/uninstalled disk state, seeded `editors.acme.tools/...` settings namespace removal on uninstall (unrelated entries kept), and the missing placeholder with the saved id; pack code never executed. |
+| M2a/M2b/M2c manual checks (English notice, settings category/value persistence, symlink rejection, invalid-pack isolation, enable/disable UI, state corruption, empty/open-folder, import/replacement/downgrade/uninstall/unsafe-input checks on a real desktop) | [`docs/manual-checklist.md`](manual-checklist.md) | manual | Use temporary `LAYOUTAPP_DATA`; code execution and permission enforcement remain out of scope (M3). |
 
 ## Explicitly manual-only
 
@@ -76,9 +79,10 @@ work where tests exist. These are covered, not newly implemented by T09.
   remaining human checks (IME in rename/search/dialogs, drag smoothness, tab drag Escape, Alt+Arrow
   during rename, tab-strip scrolling, dropdown Home/End/typeahead, extra-window restore, storage
   move conflicts, Settings focus return, `Ctrl+Alt+T` in dialogs, high-DPI sharpness, installer
-  localization/Browse keyboard access, uninstall keeps data). Also includes the **M2a/M2b module pack**
-  placeholder/removal/invalid-pack isolation and Settings enable/disable/state-corruption checks added for
-  the loader and module pack pane. Keep them unchecked in the release PR until the owner verifies them.
+  localization/Browse keyboard access, uninstall keeps data). Also includes the **M2a/M2b/M2c module pack**
+  placeholder/removal/invalid-pack isolation, Settings enable/disable/state-corruption checks, and
+  import/replacement/downgrade/uninstall/unsafe-input checks added for the loader and module pack pane.
+  Keep them unchecked in the release PR until the owner verifies them.
 - **High-DPI pixel-for-pixel blur** (§3.6): automated DPR=2 checks verify CSS-pixel geometry, a 1px
   CSS probe, vector fonts and preservation of app rectangles. A human screenshot comparison on a
   physical/fractional-scale display is still required for actual raster blur; no pixel-for-pixel

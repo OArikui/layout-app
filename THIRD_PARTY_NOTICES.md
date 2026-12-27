@@ -4,8 +4,8 @@ The application **layout-app** itself is free software under the **GNU General P
 version 3 or later** (GPL-3.0-or-later). Copyright (C) 2026 OArikui. The full license text is in
 `LICENSE` at the repository root and is shipped inside the packaged app.
 
-Bundled third-party components — **Electron**, **Chromium**, **Inter**, **Noto Sans JP** and
-**JetBrains Mono** — keep their own licenses. The GPL does not replace them.
+Bundled third-party components — **Electron**, **Chromium**, **Inter**, **Noto Sans JP**,
+**JetBrains Mono**, **yauzl** and **pend** — keep their own licenses. The GPL does not replace them.
 
 This application bundles the following third-party components. Each is distributed under its own
 license, reproduced in full below. No Blender code, icons or assets are used (ADR-0002).
@@ -20,6 +20,13 @@ removed):
 - **JetBrains Mono** — monospace font. Copyright 2020 The JetBrains Mono Project Authors
   (https://github.com/JetBrains/JetBrainsMono). License source:
   `src/renderer/assets/fonts/JetBrainsMono-LICENSE.txt`.
+
+Runtime dependencies (MIT):
+
+- **yauzl** 3.4.0 — ZIP reading for module-pack import. Copyright (c) 2014 Josh Wolfe.
+  License source in `node_modules/yauzl/LICENSE`.
+- **pend** 1.2.0 (used by yauzl) — Copyright (c) 2014 Andrew Kelley.
+  License source in `node_modules/pend/LICENSE`.
 
 The application's own license is GPL-3.0-or-later (see `LICENSE`); the third-party licenses below
 are separate and remain in force for their respective components.
@@ -318,3 +325,57 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+---
+
+## yauzl
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Josh Wolfe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## pend
+
+The MIT License (Expat)
+
+Copyright (c) 2014 Andrew Kelley
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

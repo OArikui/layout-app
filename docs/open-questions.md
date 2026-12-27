@@ -375,3 +375,20 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   always set. Code execution, module-local keymap registration, sandboxes and permissions
   remain M3 and unresolved; M2c (install/uninstall/zip extraction) is still out of scope.
 
+- 2026-12-24 (opencode, M2c): implemented import/uninstall assumptions in ADR-0010/DESIGN §8.
+  `.lmpack` is read in main with `yauzl`; zip members must be stored/deflated regular files,
+  and folder import goes through the same manifest/integrity/size validation. Limits are
+  64 MiB archive, 32 MiB per file, 128 MiB total, 1024 entries, depth 16, ratio 100 and the
+  existing 256 KiB manifest cap. Staging lives under hidden `.staging-<id>` folders and is
+  never scanned; prepare returns metadata plus an in-memory single-use token (10 min TTL),
+  with no paths/file contents over IPC. Confirm revalidates staging and target; same-id
+  replacement uses a hidden backup/rename with rollback, preserves disabled state, and a
+  fresh install removes stale disabled state. Uninstall removes disabled state and the
+  validated folder inside the modulepacks category, rejecting builtin/unsafe paths/symlinks.
+  `SettingsStore.removeModulePackEntries` atomically deletes `editors.<packId>/...` entries
+  after uninstall. The E2E import override is ignored unless main runs in `e2e=1` mode.
+  Downloads, drag-and-drop, file associations, repositories, signatures, permission
+  prompts/enforcement and code execution remain unresolved/out of scope (M3 or later).
+  New runtime dependency `yauzl@3.4.0` (and transitive `pend`) are MIT and listed in
+  `THIRD_PARTY_NOTICES.md`; packaged-license check includes them.
+

@@ -2,26 +2,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeHost } from './fake-host';
 import type { HostAPI } from '../../src/shared/host';
-import type {
-  ModulePackLoadResult,
-  ModulePackScanResult,
-} from '../../src/shared/modulepack-loader';
-import {
-  clearModulePacksForTests,
-  getEditor,
-  registerBuiltinEditors,
-} from '../../src/renderer/editors';
+import type { ModulePackLoadResult, ModulePackScanResult } from '../../src/shared/modulepack-loader';
+import { clearModulePacksForTests, getEditor, registerBuiltinEditors } from '../../src/renderer/editors';
 import { setLang } from '../../src/renderer/i18n';
 import { Store } from '../../src/renderer/layout/store';
 import { Keymap } from '../../src/renderer/keymap';
 import { clearModulePackCatalog } from '../../src/renderer/modulepack-status';
 import { buildAppSections, storedAppSections } from '../../src/renderer/settings/app-sections';
 import { closeSettingsDialog, showSettingsDialog } from '../../src/renderer/settings';
+import type { SettingSection } from '../../src/renderer/settings/schema';
 import { SettingsStore } from '../../src/renderer/settings/store';
+import { createModulePacksSection } from '../../src/renderer/settings/modulepacks-section';
 
 function validPack(
   id: string,
-  options: { enabled?: boolean; name?: { ja: string; en: string }; shortcutWarnings?: string[] } = {},
+  options: {
+    enabled?: boolean;
+    name?: { ja: string; en: string };
+    shortcutWarnings?: string[];
+  } = {},
 ): ModulePackLoadResult {
   return {
     dirName: id,
@@ -70,7 +69,10 @@ function fixtureScan(): ModulePackScanResult {
   return {
     packs: [
       validPack('acme.tools', { shortcutWarnings: ['shortcut shift+f5 was disabled'] }),
-      validPack('example.notes', { enabled: false, name: { ja: 'サンプルノート', en: 'Sample Notes' } }),
+      validPack('example.notes', {
+        enabled: false,
+        name: { ja: 'サンプルノート', en: 'Sample Notes' },
+      }),
       INVALID,
     ],
     warnings: ['modulepack.state.json was restored'],
@@ -81,13 +83,16 @@ async function flush(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-async function openSettings(host: HostAPI): Promise<void> {
+async function openSettings(
+  host: HostAPI,
+  editorSections: Readonly<Record<string, ReadonlyArray<SettingSection>>> = {},
+): Promise<void> {
   registerBuiltinEditors();
   const keymap = new Keymap();
   await keymap.load(host);
   const layoutStore = await Store.create(host, 'layout.modulepack-settings');
   const appSections = buildAppSections([]);
-  const settings = await SettingsStore.create(host, storedAppSections(appSections));
+  const settings = await SettingsStore.create(host, storedAppSections(appSections), editorSections);
   await showSettingsDialog(host, { settings, layoutStore, keymap });
   const category = document.querySelector<HTMLElement>('[data-category-id="modulepacks"]');
   if (category?.getAttribute('aria-selected') !== 'true') category?.click();
@@ -161,9 +166,7 @@ describe('module packs settings section', () => {
     expect(invalid.textContent).toContain('修正してから再読込してください');
 
     const details = invalid.querySelector<HTMLElement>('[data-modulepack-details="broken.pack"]');
-    const detailsToggle = invalid.querySelector<HTMLButtonElement>(
-      '[data-modulepack-details-toggle="broken.pack"]',
-    );
+    const detailsToggle = invalid.querySelector<HTMLButtonElement>('[data-modulepack-details-toggle="broken.pack"]');
     expect(details?.hidden).toBe(true);
     expect(detailsToggle?.getAttribute('aria-expanded')).toBe('false');
     detailsToggle?.click();
@@ -174,9 +177,9 @@ describe('module packs settings section', () => {
     expect(details?.textContent).toContain('must match manifest id');
     expect(details?.textContent).toContain('shortcut ignored');
 
-    expect(
-      document.querySelector('[data-modulepacks-warnings]')?.textContent,
-    ).toContain('modulepack.state.json was restored');
+    expect(document.querySelector('[data-modulepacks-warnings]')?.textContent).toContain(
+      'modulepack.state.json was restored',
+    );
   });
 
   it('shows an empty state after the built-in row when no packs are installed', async () => {
@@ -185,9 +188,7 @@ describe('module packs settings section', () => {
     });
     await openSettings(host);
     expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin']);
-    expect(document.querySelector('[data-modulepacks-empty]')?.textContent).toBe(
-      'モジュールパックが見つかりません。',
-    );
+    expect(document.querySelector('[data-modulepacks-empty]')?.textContent).toBe('モジュールパックが見つかりません。');
   });
 
   it('persists toggles, shows the restart notice only while changed, and restores on failure', async () => {
@@ -220,19 +221,20 @@ describe('module packs settings section', () => {
 
     // Keyboard (Space on role=switch) toggles without native click duplication.
     const exampleToggle = toggle('example.notes');
-    exampleToggle.dispatchEvent(
-      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
-    );
+    exampleToggle.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
     await flush();
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('example.notes', true);
     expect(notice?.textContent).toContain('再起動');
   });
 
   it('rolls back a failed toggle and hides the restart notice when back at the initial state', async () => {
-    const setModulePackEnabled = vi.fn(async () => ({
-      ok: false,
-      reason: 'write-failed',
-    }) as const);
+    const setModulePackEnabled = vi.fn(
+      async () =>
+        ({
+          ok: false,
+          reason: 'write-failed',
+        }) as const,
+    );
     const host = createFakeHost({
       listModulePacks: async () => fixtureScan(),
       setModulePackEnabled,
@@ -271,9 +273,7 @@ describe('module packs settings section', () => {
     expect(listModulePacks).toHaveBeenCalledTimes(2);
     expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin', 'acme.tools']);
     expect(toggle('acme.tools').getAttribute('aria-checked')).toBe('false');
-    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
-      'モジュールは再登録されません',
-    );
+    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain('モジュールは再登録されません');
     expect(getEditor('acme.tools/scratchpad')).toBeUndefined();
 
     document.querySelector<HTMLButtonElement>('.modulepacks-open-folder')?.click();
@@ -285,13 +285,263 @@ describe('module packs settings section', () => {
     setLang('en');
     const host = createFakeHost({ listModulePacks: async () => fixtureScan() });
     await openSettings(host);
-    expect(document.querySelector('[data-category-id="modulepacks"]')?.textContent).toBe(
-      'Module packs',
-    );
+    expect(document.querySelector('[data-category-id="modulepacks"]')?.textContent).toBe('Module packs');
     expect(row('builtin').textContent).toContain('Built-in');
     expect(row('acme.tools').textContent).toContain('Enabled');
     expect(row('example.notes').textContent).toContain('Disabled');
     expect(row('broken.pack').textContent).toContain('Invalid');
     expect(toggle('acme.tools').getAttribute('aria-label')).toContain('Enable this module pack');
+  });
+
+  it('shows import details and warnings, sends the token only after confirmation and requires restart', async () => {
+    const summary = {
+      token: 'secret-token-1',
+      packId: 'new.pack',
+      name: { ja: '新しいパック', en: 'New Pack' },
+      version: '1.0.0',
+      author: null,
+      moduleCount: 2,
+      replacesExisting: true,
+      existingVersion: '2.0.0',
+      downgrade: true,
+    };
+    const prepareModulePackImport = vi.fn(async () => ({ ok: true, summary }) as const);
+    const confirmModulePackImport = vi.fn(
+      async () => ({ ok: true, packId: 'new.pack', replacesExisting: true }) as const,
+    );
+    const cancelModulePackImport = vi.fn(async () => ({ ok: true }) as const);
+    const host = createFakeHost({
+      kind: 'electron',
+      prepareModulePackImport,
+      confirmModulePackImport,
+      cancelModulePackImport,
+      listModulePacks: async () => ({
+        packs: [validPack('new.pack')],
+        warnings: [],
+      }),
+    });
+    await openSettings(host);
+
+    const importButton = document.querySelector<HTMLButtonElement>('[data-modulepack-import="archive"]');
+    expect(importButton?.disabled).toBe(false);
+    importButton?.click();
+    await flush();
+    await flush();
+    expect(prepareModulePackImport).toHaveBeenCalledWith('archive');
+    expect(confirmModulePackImport).not.toHaveBeenCalled();
+    expect(cancelModulePackImport).not.toHaveBeenCalled();
+
+    const modal = document.querySelector<HTMLElement>('[data-modulepack-import-confirm="true"]');
+    expect(modal).not.toBeNull();
+    expect(modal?.textContent).toContain('新しいパック');
+    expect(modal?.textContent).toContain('1.0.0');
+    expect(modal?.textContent).toContain('(作者の記載なし)');
+    expect(modal?.textContent).toContain('既存のバージョン');
+    expect(modal?.textContent).toContain('2.0.0');
+    expect(modal?.textContent).toContain('同じ ID の既存パックを置き換えます');
+    expect(modal?.textContent).toContain('ダウングレード');
+    expect(modal?.textContent).not.toContain('secret-token-1');
+
+    modal?.querySelector<HTMLButtonElement>('[data-import-confirm-submit="true"]')?.click();
+    await flush();
+    await flush();
+    expect(confirmModulePackImport).toHaveBeenCalledWith('secret-token-1');
+    expect(cancelModulePackImport).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-modulepack-import-confirm="true"]')).toBeNull();
+    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
+      '「新しいパック」v1.0.0 をインポートしました',
+    );
+    expect(document.querySelector('[data-modulepacks-restart]')?.textContent).toContain('再起動');
+    expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin', 'new.pack']);
+  });
+
+  it('cancels a pending import without confirming and displays localized import errors', async () => {
+    const summary = {
+      token: 'secret-token-2',
+      packId: 'new.pack',
+      name: { ja: '新規パック', en: 'New Pack' },
+      version: '1.0.0',
+      author: 'Acme',
+      moduleCount: 1,
+      replacesExisting: false,
+      existingVersion: null,
+      downgrade: false,
+    };
+    const prepareModulePackImport = vi.fn(async () => ({ ok: true, summary }) as const);
+    const confirmModulePackImport = vi.fn(
+      async () => ({ ok: true, packId: 'new.pack', replacesExisting: false }) as const,
+    );
+    const cancelModulePackImport = vi.fn(async () => ({ ok: true }) as const);
+    const host = createFakeHost({
+      kind: 'electron',
+      prepareModulePackImport,
+      confirmModulePackImport,
+      cancelModulePackImport,
+    });
+    await openSettings(host);
+    document.querySelector<HTMLButtonElement>('[data-modulepack-import="folder"]')?.click();
+    await flush();
+    await flush();
+    expect(prepareModulePackImport).toHaveBeenCalledWith('folder');
+    const modal = document.querySelector<HTMLElement>('[data-modulepack-import-confirm="true"]');
+    expect(modal?.textContent).toContain('新規パック');
+    expect(modal?.textContent).not.toContain('同じ ID の既存パックを置き換えます');
+    expect(modal?.textContent).not.toContain('ダウングレード');
+    modal?.querySelector<HTMLButtonElement>('[data-import-confirm-cancel="true"]')?.click();
+    await flush();
+    await flush();
+    expect(cancelModulePackImport).toHaveBeenCalledWith('secret-token-2');
+    expect(confirmModulePackImport).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-modulepack-import-confirm="true"]')).toBeNull();
+    expect(document.querySelector('[data-modulepacks-restart]')?.textContent ?? '').toBe('');
+
+    const errorPrepare = vi.fn(
+      async () =>
+        ({
+          ok: false,
+          reason: 'archive-too-large',
+          detail: 'too big',
+        }) as const,
+    );
+    const errorHost = createFakeHost({
+      kind: 'electron',
+      prepareModulePackImport: errorPrepare,
+    });
+    closeSettingsDialog();
+    await openSettings(errorHost);
+    document.querySelector<HTMLButtonElement>('[data-modulepack-import="archive"]')?.click();
+    await flush();
+    await flush();
+    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
+      'アーカイブのサイズが上限（64 MiB）を超えています (too big)',
+    );
+    expect(document.querySelector('[data-modulepack-import-confirm="true"]')).toBeNull();
+  });
+
+  it('confirms uninstall, deletes only that pack settings namespace atomically and shows restart', async () => {
+    let packs = [validPack('acme.tools'), validPack('example.notes')];
+    const load = vi.fn(async (name: string) =>
+      name === 'settings'
+        ? JSON.stringify({
+            version: 1,
+            app: {},
+            editors: {
+              'acme.tools/scratchpad': { wrap: true },
+              'ACME.TOOLS/other': { x: 1 },
+              'example.notes/scratchpad': { wrap: false },
+            },
+          })
+        : null,
+    );
+    const save = vi.fn(async (_name: string, _text: string) => undefined);
+    const uninstallModulePack = vi.fn(async (packId: string) => {
+      packs = packs.filter((pack) => pack.manifest?.id !== packId);
+      return { ok: true, packId } as const;
+    });
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({ packs, warnings: [] }),
+      uninstallModulePack,
+      load,
+      save,
+    });
+    const section = (key: string): SettingSection => ({
+      id: 'pack',
+      title: { ja: 'パック', en: 'Pack' },
+      fields: [{ key, type: 'boolean', label: { ja: '設定', en: 'Setting' }, default: false }],
+    });
+    await openSettings(host, {
+      'acme.tools/scratchpad': [section('wrap')],
+      'ACME.TOOLS/other': [section('x')],
+      'example.notes/scratchpad': [section('wrap')],
+    });
+    expect(row('builtin').querySelector('[data-modulepack-uninstall]')).toBeNull();
+    const uninstallButton = row('acme.tools').querySelector<HTMLButtonElement>('[data-modulepack-uninstall]');
+    expect(uninstallButton).not.toBeNull();
+    uninstallButton?.click();
+    await flush();
+    const dialogs = document.querySelectorAll<HTMLElement>('.dlg-backdrop .dlg');
+    const dialog = dialogs[dialogs.length - 1] ?? null;
+    expect(dialog?.textContent).toContain('「Acme ツール」をアンインストールします');
+    expect(dialog?.textContent).toContain('設定も削除されます');
+    expect(dialog?.textContent).toContain('欠落プレースホルダ');
+    expect(uninstallModulePack).not.toHaveBeenCalled();
+    const confirmButton = [...(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+      (button) => button.textContent === 'アンインストール',
+    );
+    confirmButton?.click();
+    await flush();
+    await flush();
+    expect(uninstallModulePack).toHaveBeenCalledWith('acme.tools');
+    const saved = save.mock.calls.filter(([name]) => name === 'settings');
+    expect(saved.length).toBeGreaterThan(0);
+    const savedFile = JSON.parse(saved[saved.length - 1]?.[1] ?? '{}') as {
+      editors: Record<string, unknown>;
+    };
+    expect(Object.keys(savedFile.editors)).toEqual(['example.notes/scratchpad']);
+    expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin', 'example.notes']);
+    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
+      '「Acme ツール」をアンインストールしました',
+    );
+    expect(document.querySelector('[data-modulepacks-restart]')?.textContent).toContain('再起動');
+  });
+
+  it('deletes settings entries after dispose and disables controls while uninstalling', async () => {
+    const uninstallGate: { resolve: ((value: { ok: true; packId: string }) => void) | null } = {
+      resolve: null,
+    };
+    const uninstallModulePack = vi.fn(
+      (packId: string) =>
+        new Promise<{ ok: true; packId: string }>((resolve) => {
+          uninstallGate.resolve = resolve;
+          void packId;
+        }),
+    );
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [validPack('acme.tools'), validPack('example.notes')],
+        warnings: [],
+      }),
+      uninstallModulePack,
+    });
+    const removeModulePackEntries = vi.fn(async (_packId: string) => undefined);
+    const section = createModulePacksSection(host, { removeModulePackEntries });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+
+    const uninstallButton = row('acme.tools').querySelector<HTMLButtonElement>(
+      '[data-modulepack-uninstall]',
+    );
+    uninstallButton?.click();
+    await flush();
+    const dialogs = document.querySelectorAll<HTMLElement>('.dlg-backdrop .dlg');
+    const dialog = dialogs[dialogs.length - 1] ?? null;
+    const confirmButton = [...(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+      (button) => button.textContent === 'アンインストール',
+    );
+    confirmButton?.click();
+    await flush();
+    expect(uninstallModulePack).toHaveBeenCalledWith('acme.tools');
+    // While the uninstall IPC is in flight, racing controls are disabled.
+    expect(toggle('example.notes').disabled).toBe(true);
+    expect(
+      row('example.notes').querySelector<HTMLButtonElement>('[data-modulepack-uninstall]')
+        ?.disabled,
+    ).toBe(true);
+    expect(
+      document.querySelector<HTMLButtonElement>('.modulepacks-reload')?.disabled,
+    ).toBe(true);
+    expect(
+      document.querySelector<HTMLButtonElement>('[data-modulepack-import="archive"]')?.disabled,
+    ).toBe(true);
+
+    // Closing the pane mid-uninstall must not skip the settings cleanup.
+    section.dispose();
+    uninstallGate.resolve?.({ ok: true, packId: 'acme.tools' });
+    await flush();
+    await flush();
+    expect(removeModulePackEntries).toHaveBeenCalledWith('acme.tools');
   });
 });
