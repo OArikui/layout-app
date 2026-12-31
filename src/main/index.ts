@@ -160,8 +160,15 @@ if (!primaryInstance) {
     // only fires from IPC-driven changes after windows exist (M3c-1).
     let modulePackRegistry: ModulePackRegistry | null = null;
     const unloadModulePack = (event: ModulePackUnloadEvent): void => {
-      modulePackRegistry?.revoke(event.packId);
-      appWindows?.broadcastModulePackUnload(event);
+      // The hook fires after the state change has committed (inside the
+      // installer's try, for replace/uninstall); an exception here must not
+      // turn a committed change into a reported failure (M3c-1 review).
+      try {
+        modulePackRegistry?.revoke(event.packId);
+        appWindows?.broadcastModulePackUnload(event);
+      } catch (error) {
+        console.error('modulepacks: unload hook failed', event, error);
+      }
     };
     const modulePacks = createModulePackController({
       store: dataStore,

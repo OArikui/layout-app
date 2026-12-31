@@ -444,4 +444,9 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   **not** implemented (module registration is boot-time) and remains open
   if a concrete need appears. Open: per-module dedicated storage (M3c-2),
   file/network APIs, per-module permission granularity, bridge message
-  size bound.
+  size bound. Known gap (recorded at M3c-1 review): during a replace, between
+  swapping the files and firing `onUnload` the registry still holds the old
+  listing, so a dynamic import from the old iframe in that brief window is
+  served the new version's files; from M3c-2 on, old code could likewise run
+  with the newly recorded grant in that window. No side-effecting capability
+  exists yet, so there is no practical harm today.
