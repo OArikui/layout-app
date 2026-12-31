@@ -25,7 +25,11 @@ import type { ToggleWidget } from '../ui/toggle';
 import { showModulePackImportConfirm } from './modulepack-import-confirm';
 import type { SettingsStore } from './store';
 
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
@@ -203,7 +207,9 @@ export function createModulePacksSection(
     if (row) row.dataset.modulepackEnabled = String(enabled);
     const badge = badges.get(packId);
     if (!badge) return;
-    badge.textContent = enabled ? t('settings.modulepacks.status.enabled') : t('settings.modulepacks.status.disabled');
+    badge.textContent = enabled
+      ? t('settings.modulepacks.status.enabled')
+      : t('settings.modulepacks.status.disabled');
     badge.className = `settings-badge modulepack-badge ${
       enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
     }`;
@@ -360,16 +366,16 @@ export function createModulePacksSection(
 
   function statusBadge(pack: ModulePackLoadResult, enabled: boolean): HTMLElement {
     if (pack.status === 'invalid') {
-      return h(
-        'span',
-        'settings-badge modulepack-badge modulepack-badge--invalid',
-        t('settings.modulepacks.status.invalid'),
-      );
+      return h('span', 'settings-badge modulepack-badge modulepack-badge--invalid', t('settings.modulepacks.status.invalid'));
     }
     return h(
       'span',
-      `settings-badge modulepack-badge ${enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'}`,
-      enabled ? t('settings.modulepacks.status.enabled') : t('settings.modulepacks.status.disabled'),
+      `settings-badge modulepack-badge ${
+        enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
+      }`,
+      enabled
+        ? t('settings.modulepacks.status.enabled')
+        : t('settings.modulepacks.status.disabled'),
     );
   }
 
@@ -396,7 +402,9 @@ export function createModulePacksSection(
     meta.append(metaRow(t('settings.modulepacks.modules'), t('settings.modulepacks.builtinModules')));
     info.append(meta);
     const controls = h('div', 'modulepack-controls');
-    controls.append(h('span', 'settings-badge modulepack-badge', t('settings.modulepacks.builtinBadge')));
+    controls.append(
+      h('span', 'settings-badge modulepack-badge', t('settings.modulepacks.builtinBadge')),
+    );
     row.append(info, controls);
     item.append(row);
     list.append(item);
@@ -469,7 +477,9 @@ export function createModulePacksSection(
       toggles.set(id, toggle);
       listWidgets.push(toggle);
       controls.append(toggle.el);
-      controls.append(h('div', 'modulepack-invalid-hint', t('settings.modulepacks.invalidCannotToggle')));
+      controls.append(
+        h('div', 'modulepack-invalid-hint', t('settings.modulepacks.invalidCannotToggle')),
+      );
     }
 
     if (manifest?.id !== 'builtin') {
@@ -551,7 +561,9 @@ export function createModulePacksSection(
       for (const pack of next.packs) appendPack(pack);
     }
     if (next.warnings.length > 0) {
-      warningsBox.append(h('div', 'modulepack-details-title', t('settings.modulepacks.diagnostics')));
+      warningsBox.append(
+        h('div', 'modulepack-details-title', t('settings.modulepacks.diagnostics')),
+      );
       const warningList = h('ul', 'modulepacks-scan-warning-list');
       for (const warning of next.warnings) {
         warningList.append(h('li', 'modulepacks-scan-warning', warning));
@@ -572,7 +584,12 @@ export function createModulePacksSection(
     try {
       const next = await host.listModulePacks();
       if (disposed) return;
-      if (typeof next !== 'object' || next === null || !Array.isArray(next.packs) || !Array.isArray(next.warnings)) {
+      if (
+        typeof next !== 'object' ||
+        next === null ||
+        !Array.isArray(next.packs) ||
+        !Array.isArray(next.warnings)
+      ) {
         throw new Error('invalid module pack response');
       }
       setModulePackCatalog(next.packs);

@@ -92,7 +92,10 @@ export interface IpcDependencies {
   readonly openWindow: (label: string, title: string) => void;
   readonly applyResources: (policy: ResourcesRuntimePolicy) => void;
   readonly listModulePacks: () => Promise<ModulePackScanResult>;
-  readonly setModulePackEnabled: (packId: string, enabled: boolean) => Promise<ModulePackSetEnabledResult>;
+  readonly setModulePackEnabled: (
+    packId: string,
+    enabled: boolean,
+  ) => Promise<ModulePackSetEnabledResult>;
   readonly prepareModulePackImport?: (sourcePath: string) => Promise<ModulePackImportPrepareResult>;
   readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
   readonly cancelModulePackImport?: (token: string) => Promise<ModulePackImportCancelResult>;
@@ -112,7 +115,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   registered = true;
 
   /** All handlers go through the same sender check before touching arguments. */
-  function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void {
+  function handle(
+    channel: string,
+    fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+  ): void {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       requireTrustedSender(event, deps.senderPolicy);
       return fn(event, ...args);
@@ -146,7 +152,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   handle(IPC_CHANNELS.storageInfo, () => deps.storage.getInfo());
 
-  handle(IPC_CHANNELS.previewStorage, (_event, request) => deps.storage.preview(requireStorageRequest(request)));
+  handle(IPC_CHANNELS.previewStorage, (_event, request) =>
+    deps.storage.preview(requireStorageRequest(request)),
+  );
 
   handle(IPC_CHANNELS.setStorage, (_event, request, options) =>
     deps.storage.setStorage(requireStorageRequest(request), requireStorageOptions(options)),
@@ -158,7 +166,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       properties: ['openDirectory', 'createDirectory'],
     };
     if (typeof defaultPath === 'string' && defaultPath.length > 0) options.defaultPath = defaultPath;
-    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
 
@@ -227,7 +237,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
               filters: [{ name: 'Module pack', extensions: ['lmpack'] }],
             }
           : { properties: ['openDirectory'] };
-      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      const result = window
+        ? await dialog.showOpenDialog(window, options)
+        : await dialog.showOpenDialog(options);
       if (!result.canceled) sourcePath = result.filePaths[0] ?? null;
     }
     if (sourcePath === null) return { ok: false, reason: 'cancelled' };

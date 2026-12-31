@@ -127,7 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replacement/downgrade warnings, localized errors, restart notice/reload, and atomic removal of
   `editors.<packId>/...` settings after uninstall. Added unit tests for archive/folder validation,
   replacement, uninstall, state cleanup, IPC and renderer flows plus E2E
-  `tests/e2e/modulepack-import.spec.ts`. Updated ADR-0010 (M2c notes), DESIGN §8, README, manual
+  `tests/e2e/modulepack-import.spec.ts`. Single-top-level-folder archives with `modulepack.json` directly inside are auto-unwrapped before validation, while deeper or multi-root nesting stays rejected; added a real high-compression zip-bomb unit test. Updated ADR-0010 (M2c notes), DESIGN §8, README, manual
   checklist, E2E coverage, open questions and third-party notices/license check.
 
 ## [0.2.0] - Unreleased

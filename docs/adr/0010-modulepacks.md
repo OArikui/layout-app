@@ -374,8 +374,11 @@ and permission enforcement remain out of scope; `yauzl@3.4.0` (MIT) and its `pen
   regular files are accepted. Limits: 64 MiB archive, 32 MiB per file, 128 MiB total
   uncompressed, 1024 entries, depth 16, compression ratio 100, manifest 256 KiB. Rejects
   encrypted/symlink/special entries, absolute or traversal paths, backslashes/drive paths,
-  duplicate or case-colliding names, file/folder conflicts, missing nested manifests,
-  unreferenced files, invalid UTF-8/manifest, and integrity/CRC/size mismatches. Entry
+  duplicate or case-colliding names, file/folder conflicts, missing manifests and nested
+  folders that cannot be auto-unwrapped, unreferenced files, invalid UTF-8/manifest, and
+  integrity/CRC/size mismatches. A single top-level folder with `modulepack.json` directly
+  inside is stripped (with or without its directory entry) before the same limits and
+  path/name/duplicate checks; deeper or multi-root nesting stays `nested-root-folder`. Entry
   names are UTF-8: ASCII names are accepted with or without the zip UTF-8 flag, but a
   non-ASCII name must carry the flag (general purpose bit 11) or it is rejected as
   `invalid-encoding` instead of being decoded as CP437. Pack-relative paths also reject

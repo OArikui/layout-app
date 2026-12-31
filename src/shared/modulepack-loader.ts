@@ -3,7 +3,11 @@
  * A manifest is declared metadata only: no pack code path, contents or entry
  * source is ever returned to the renderer.
  */
-import type { ModulePackErrorCode, ModulePackManifest, ModulePackValidationError } from './modulepack';
+import type {
+  ModulePackErrorCode,
+  ModulePackManifest,
+  ModulePackValidationError,
+} from './modulepack';
 
 /** Hard cap for `modulepack.json` bytes, checked before the file is read/parsed. */
 export const MAX_MODULE_PACK_MANIFEST_BYTES = 256 * 1024;
@@ -74,9 +78,16 @@ export interface ModulePackScanResult {
 }
 
 export type ModulePackSetEnabledErrorReason =
-  'invalid-pack-id' | 'builtin' | 'unknown-pack' | 'too-many' | 'write-failed' | 'unsupported';
+  | 'invalid-pack-id'
+  | 'builtin'
+  | 'unknown-pack'
+  | 'too-many'
+  | 'write-failed'
+  | 'unsupported';
 
-export type ModulePackSetEnabledResult = { ok: true } | { ok: false; reason: ModulePackSetEnabledErrorReason };
+export type ModulePackSetEnabledResult =
+  | { ok: true }
+  | { ok: false; reason: ModulePackSetEnabledErrorReason };
 
 export type ModulePackImportErrorReason =
   | 'cancelled'

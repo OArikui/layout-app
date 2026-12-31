@@ -2,8 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeHost } from './fake-host';
 import type { HostAPI } from '../../src/shared/host';
-import type { ModulePackLoadResult, ModulePackScanResult } from '../../src/shared/modulepack-loader';
-import { clearModulePacksForTests, getEditor, registerBuiltinEditors } from '../../src/renderer/editors';
+import type {
+  ModulePackLoadResult,
+  ModulePackScanResult,
+} from '../../src/shared/modulepack-loader';
+import {
+  clearModulePacksForTests,
+  getEditor,
+  registerBuiltinEditors,
+} from '../../src/renderer/editors';
 import { setLang } from '../../src/renderer/i18n';
 import { Store } from '../../src/renderer/layout/store';
 import { Keymap } from '../../src/renderer/keymap';
@@ -16,11 +23,7 @@ import { createModulePacksSection } from '../../src/renderer/settings/modulepack
 
 function validPack(
   id: string,
-  options: {
-    enabled?: boolean;
-    name?: { ja: string; en: string };
-    shortcutWarnings?: string[];
-  } = {},
+  options: { enabled?: boolean; name?: { ja: string; en: string }; shortcutWarnings?: string[] } = {},
 ): ModulePackLoadResult {
   return {
     dirName: id,
@@ -69,10 +72,7 @@ function fixtureScan(): ModulePackScanResult {
   return {
     packs: [
       validPack('acme.tools', { shortcutWarnings: ['shortcut shift+f5 was disabled'] }),
-      validPack('example.notes', {
-        enabled: false,
-        name: { ja: 'サンプルノート', en: 'Sample Notes' },
-      }),
+      validPack('example.notes', { enabled: false, name: { ja: 'サンプルノート', en: 'Sample Notes' } }),
       INVALID,
     ],
     warnings: ['modulepack.state.json was restored'],
@@ -166,7 +166,9 @@ describe('module packs settings section', () => {
     expect(invalid.textContent).toContain('修正してから再読込してください');
 
     const details = invalid.querySelector<HTMLElement>('[data-modulepack-details="broken.pack"]');
-    const detailsToggle = invalid.querySelector<HTMLButtonElement>('[data-modulepack-details-toggle="broken.pack"]');
+    const detailsToggle = invalid.querySelector<HTMLButtonElement>(
+      '[data-modulepack-details-toggle="broken.pack"]',
+    );
     expect(details?.hidden).toBe(true);
     expect(detailsToggle?.getAttribute('aria-expanded')).toBe('false');
     detailsToggle?.click();
@@ -177,9 +179,9 @@ describe('module packs settings section', () => {
     expect(details?.textContent).toContain('must match manifest id');
     expect(details?.textContent).toContain('shortcut ignored');
 
-    expect(document.querySelector('[data-modulepacks-warnings]')?.textContent).toContain(
-      'modulepack.state.json was restored',
-    );
+    expect(
+      document.querySelector('[data-modulepacks-warnings]')?.textContent,
+    ).toContain('modulepack.state.json was restored');
   });
 
   it('shows an empty state after the built-in row when no packs are installed', async () => {
@@ -188,7 +190,9 @@ describe('module packs settings section', () => {
     });
     await openSettings(host);
     expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin']);
-    expect(document.querySelector('[data-modulepacks-empty]')?.textContent).toBe('モジュールパックが見つかりません。');
+    expect(document.querySelector('[data-modulepacks-empty]')?.textContent).toBe(
+      'モジュールパックが見つかりません。',
+    );
   });
 
   it('persists toggles, shows the restart notice only while changed, and restores on failure', async () => {
@@ -221,20 +225,19 @@ describe('module packs settings section', () => {
 
     // Keyboard (Space on role=switch) toggles without native click duplication.
     const exampleToggle = toggle('example.notes');
-    exampleToggle.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    exampleToggle.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    );
     await flush();
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('example.notes', true);
     expect(notice?.textContent).toContain('再起動');
   });
 
   it('rolls back a failed toggle and hides the restart notice when back at the initial state', async () => {
-    const setModulePackEnabled = vi.fn(
-      async () =>
-        ({
-          ok: false,
-          reason: 'write-failed',
-        }) as const,
-    );
+    const setModulePackEnabled = vi.fn(async () => ({
+      ok: false,
+      reason: 'write-failed',
+    }) as const);
     const host = createFakeHost({
       listModulePacks: async () => fixtureScan(),
       setModulePackEnabled,
@@ -273,7 +276,9 @@ describe('module packs settings section', () => {
     expect(listModulePacks).toHaveBeenCalledTimes(2);
     expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin', 'acme.tools']);
     expect(toggle('acme.tools').getAttribute('aria-checked')).toBe('false');
-    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain('モジュールは再登録されません');
+    expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
+      'モジュールは再登録されません',
+    );
     expect(getEditor('acme.tools/scratchpad')).toBeUndefined();
 
     document.querySelector<HTMLButtonElement>('.modulepacks-open-folder')?.click();
@@ -285,7 +290,9 @@ describe('module packs settings section', () => {
     setLang('en');
     const host = createFakeHost({ listModulePacks: async () => fixtureScan() });
     await openSettings(host);
-    expect(document.querySelector('[data-category-id="modulepacks"]')?.textContent).toBe('Module packs');
+    expect(document.querySelector('[data-category-id="modulepacks"]')?.textContent).toBe(
+      'Module packs',
+    );
     expect(row('builtin').textContent).toContain('Built-in');
     expect(row('acme.tools').textContent).toContain('Enabled');
     expect(row('example.notes').textContent).toContain('Disabled');
