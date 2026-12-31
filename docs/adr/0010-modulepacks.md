@@ -490,9 +490,22 @@ running modules in a sandboxed iframe is M3b-2. `keymap[]` registration also sta
   `modulepack.state`). All grant writes go through the shared module-pack queue.
   - The pure predicate in `src/shared/modulepack-consent.ts`: a pack may run only when it is
     valid, enabled, and a grant exists covering the declared permissions
-    (declared ⊆ granted; a grant is required even when no permissions are declared).
+    (declared ⊆ granted; a grant is required even when no permissions are declared) **for the
+    exact manifest version** (`grant.version === manifest.version`). Swapping in a different
+    build of the same pack id therefore needs fresh consent; import confirmation re-records
+    the grant at the new version, so the import flow is unchanged. (Binding to a manifest
+    hash was rejected: it would make pack development iteration heavy and still could not
+    detect entry changes.)
     `listModulePacks()` results carry metadata `consent: 'granted' | 'required'`; consent
-    reflects the recorded grant, so a disabled pack can still show granted and be revoked.
+    reflects the recorded grant, so a disabled pack can still show granted (displayed as
+    “許可済み(無効)” / “Granted (disabled)”) and be revoked. Raw scan results carry a
+    provisional `'required'`; only the controller fills in the real value.
+  - Stale-grant cleanup: each `list()` scan (inside the shared queue) deletes grants whose
+    pack folder no longer exists — hand-deleted folders and crashes mid-uninstall included —
+    so a later hand-placed pack cannot inherit consent. Cleanup is skipped when the grants
+    file is corrupt/unreadable or the scan was truncated (pack-cap or unreadable-folder
+    warning), and invalid packs count as present by folder name, so an unscanned or broken
+    pack never loses its grant.
   - IPC `setModulePackConsent(packId, granted)` accepts exactly two arguments. The renderer
     cannot pass a permission list; main derives permissions and version from its own scan of
     the manifest. `builtin`, invalid and unknown packs are rejected; sender/argument validation
@@ -500,7 +513,9 @@ running modules in a sandboxed iframe is M3b-2. `keymap[]` registration also sta
   - Import confirmation is consent: a successful confirm records a grant for the declared
     permissions (replacement updates it to the new manifest), and uninstall removes the grant
     inside the same exclusive section. Rollback restores the exact previous grant snapshot
-    (including absence), so a failed import/uninstall never invents or drops consent.
+    (including absence), so a failed import/uninstall never invents or drops consent; a
+    failed snapshot restore is logged with `console.warn` (stale-grant cleanup on the next
+    scan removes any leftover).
     Hand-placed folder packs stay unconsented until allowed in Settings.
   - Settings > Module packs shows consent state per pack with “Allow execution…” (confirmation
     dialog listing the permissions and stating the pack's code will run) and “Revoke

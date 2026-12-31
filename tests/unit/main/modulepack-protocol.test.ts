@@ -161,6 +161,31 @@ describe('lmpack protocol', () => {
     expect((await get('unknown.pack')).status).toBe(404);
   });
 
+  it('re-checks grant version and permissions when grants are supplied', async () => {
+    await writePack('acme.tools');
+    const grant = (version: string, permissions: Array<'commands' | 'settings'> = []) => ({
+      permissions,
+      version,
+      grantedAt: '2027-01-01T00:00:00.000Z',
+    });
+    const get = (registry: ReturnType<typeof createModulePackRegistry>) =>
+      handleModulePackRequest(registry, {
+        url: 'lmpack://acme.tools/assets/icon.png',
+        method: 'GET',
+      });
+    // consent metadata says granted, but the grant is for another version.
+    const stale = createModulePackRegistry([loadResult('acme.tools')], root, {
+      'acme.tools': grant('0.9.0'),
+    });
+    expect((await get(stale)).status).toBe(404);
+    const current = createModulePackRegistry([loadResult('acme.tools')], root, {
+      'acme.tools': grant('1.0.0'),
+    });
+    expect((await get(current)).status).toBe(200);
+    const missing = createModulePackRegistry([loadResult('acme.tools')], root, {});
+    expect((await get(missing)).status).toBe(404);
+  });
+
   it('rejects invalid methods and malformed/traversal/encoded URLs', async () => {
     await writePack('acme.tools');
     const registry = makeRegistry(loadResult('acme.tools'));

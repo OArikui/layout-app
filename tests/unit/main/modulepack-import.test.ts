@@ -173,6 +173,7 @@ interface Harness {
   removeDisabled: ReturnType<typeof vi.fn>;
   recordGrant: ReturnType<typeof vi.fn>;
   clearGrant: ReturnType<typeof vi.fn>;
+  snapshotGrant: ReturnType<typeof vi.fn>;
   restoreGrant: ReturnType<typeof vi.fn>;
 }
 
@@ -229,7 +230,7 @@ function makeHarness(
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, restoreGrant };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {
@@ -241,13 +242,18 @@ async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'):
 async function writeFolderPack(
   packsDir: string,
   id: string,
-  options: { version?: string; entry?: string } = {},
+  options: { version?: string; entry?: string; permissions?: string[] } = {},
 ): Promise<string> {
   const dir = join(packsDir, id);
   await mkdir(join(dir, 'modules'), { recursive: true });
   await writeFile(
     join(dir, 'modulepack.json'),
-    JSON.stringify(manifestFor(id, { version: options.version ?? '1.0.0' })),
+    JSON.stringify(
+      manifestFor(id, {
+        version: options.version ?? '1.0.0',
+        ...(options.permissions !== undefined ? { permissions: options.permissions } : {}),
+      }),
+    ),
     'utf8',
   );
   await writeFile(join(dir, 'modules', 'scratchpad.js'), options.entry ?? ENTRY, 'utf8');
@@ -1248,5 +1254,209 @@ describe('module pack review fixes', () => {
       packId: 'broken.pack',
     });
     expect(await readdir(harness.packsDir)).toEqual([]);
+  });
+});
+
+describe('module pack execution consent (M3b-1)', () => {
+  const previousGrant: ModulePackGrant = {
+    permissions: ['commands'],
+    version: '1.0.0',
+    grantedAt: '2027-01-01T00:00:00.000Z',
+  };
+
+  it('records a grant with declared permissions and version on fresh import', async () => {
+    const harness = makeHarness({ packsDir: join(root, 'packs-consent-fresh') });
+    const archive = await writeArchive(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', {
+          version: '1.2.3',
+          permissions: ['commands', 'settings'],
+        }),
+      }),
+      'consent-fresh.lmpack',
+    );
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: false,
+    });
+    expect(harness.recordGrant).toHaveBeenCalledTimes(1);
+    expect(harness.recordGrant).toHaveBeenCalledWith(
+      'acme.tools',
+      ['commands', 'settings'],
+      '1.2.3',
+    );
+    expect(harness.clearGrant).not.toHaveBeenCalled();
+    expect(harness.restoreGrant).not.toHaveBeenCalled();
+  });
+
+  it('updates the grant to the new declared permissions on replacement', async () => {
+    const harness = makeHarness({ packsDir: join(root, 'packs-consent-replace') });
+    await writeFolderPack(harness.packsDir, 'acme.tools', {
+      version: '1.0.0',
+      permissions: ['commands'],
+    });
+    const archive = await writeArchive(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', {
+          version: '2.0.0',
+          permissions: ['commands', 'settings'],
+        }),
+      }),
+      'consent-replace.lmpack',
+    );
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.summary).toMatchObject({
+      replacesExisting: true,
+      existingPermissions: ['commands'],
+      permissions: ['commands', 'settings'],
+    });
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: true,
+    });
+    expect(harness.recordGrant).toHaveBeenCalledWith(
+      'acme.tools',
+      ['commands', 'settings'],
+      '2.0.0',
+    );
+    expect((await scanModulePacks(harness.packsDir)).packs[0]?.manifest?.version).toBe('2.0.0');
+  });
+
+  it('rolls a fresh import back to staging when recording the grant fails', async () => {
+    const harness = makeHarness({
+      packsDir: join(root, 'packs-consent-record-fail'),
+      recordGrant: async () => ({ ok: false, reason: 'write-failed' }),
+    });
+    const archive = await writeArchive(zipEntriesFor('acme.tools'), 'consent-fail.lmpack');
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0');
+    expect(harness.removeDisabled).not.toHaveBeenCalled();
+    // Folder went back to staging and staging was cleaned: nothing remains.
+    expect(await readdir(harness.packsDir)).toEqual([]);
+  });
+
+  it('restores the old folder when recording the grant fails on replacement', async () => {
+    const harness = makeHarness({
+      packsDir: join(root, 'packs-consent-replace-fail'),
+      recordGrant: async () => ({ ok: false, reason: 'write-failed' }),
+    });
+    const oldDir = await writeFolderPack(harness.packsDir, 'acme.tools', {
+      version: '1.0.0',
+      entry: 'old entry\n',
+      permissions: ['commands'],
+    });
+    const archive = await writeArchive(
+      zipEntriesFor('acme.tools', { version: '2.0.0' }),
+      'consent-replace-fail.lmpack',
+    );
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(await readdir(harness.packsDir)).toEqual(['acme.tools']);
+    expect(await readFile(join(oldDir, 'modules', 'scratchpad.js'), 'utf8')).toBe('old entry\n');
+    expect((await scanModulePacks(harness.packsDir)).packs[0]?.manifest?.version).toBe('1.0.0');
+  });
+
+  it('restores the exact grant snapshot when clearing disabled state fails on fresh import', async () => {
+    for (const snapshot of [previousGrant, null] as const) {
+      const packsDir = join(
+        root,
+        snapshot === null ? 'packs-consent-snapshot-null' : 'packs-consent-snapshot-grant',
+      );
+      const harness = makeHarness({
+        packsDir,
+        removeDisabled: async () => ({ ok: false, reason: 'write-failed' }),
+        snapshotGrant: async () => snapshot,
+      });
+      const archive = await writeArchive(
+        zipEntriesFor('acme.tools'),
+        `consent-snapshot-${snapshot === null ? 'null' : 'grant'}.lmpack`,
+      );
+      const prepared = await harness.installer.prepare(archive);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+        ok: false,
+        reason: 'state-write-failed',
+      });
+      expect(harness.snapshotGrant).toHaveBeenCalledWith('acme.tools');
+      expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0');
+      // Rollback restores the snapshot verbatim (absence included), never a
+      // grant invented from the new manifest.
+      expect(harness.restoreGrant).toHaveBeenCalledTimes(1);
+      expect(harness.restoreGrant).toHaveBeenCalledWith('acme.tools', snapshot);
+      expect(await readdir(packsDir)).toEqual([]);
+    }
+  });
+
+  it('clears the grant on uninstall', async () => {
+    const harness = makeHarness({ packsDir: join(root, 'packs-consent-uninstall') });
+    await writeFolderPack(harness.packsDir, 'acme.tools');
+    await expect(harness.installer.uninstall('acme.tools')).resolves.toEqual({
+      ok: true,
+      packId: 'acme.tools',
+    });
+    expect(harness.clearGrant).toHaveBeenCalledTimes(1);
+    expect(harness.clearGrant).toHaveBeenCalledWith('acme.tools');
+    expect(harness.restoreGrant).not.toHaveBeenCalled();
+    expect(await readdir(harness.packsDir)).toEqual([]);
+  });
+
+  it('restores the folder when clearing the grant fails on uninstall', async () => {
+    const harness = makeHarness({
+      packsDir: join(root, 'packs-consent-uninstall-clear-fail'),
+      clearGrant: async () => ({ ok: false, reason: 'write-failed' }),
+      snapshotGrant: async () => previousGrant,
+    });
+    const dir = await writeFolderPack(harness.packsDir, 'acme.tools');
+    await expect(harness.installer.uninstall('acme.tools')).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(harness.clearGrant).toHaveBeenCalledWith('acme.tools');
+    expect(harness.removeDisabled).not.toHaveBeenCalled();
+    expect(await readdir(harness.packsDir)).toEqual(['acme.tools']);
+    expect(await readFile(join(dir, 'modules', 'scratchpad.js'), 'utf8')).toBe(ENTRY);
+  });
+
+  it('restores folder and grant snapshot when clearing disabled state fails on uninstall', async () => {
+    for (const snapshot of [previousGrant, null] as const) {
+      const packsDir = join(
+        root,
+        snapshot === null
+          ? 'packs-consent-uninstall-state-null'
+          : 'packs-consent-uninstall-state-grant',
+      );
+      const harness = makeHarness({
+        packsDir,
+        removeDisabled: async () => ({ ok: false, reason: 'write-failed' }),
+        snapshotGrant: async () => snapshot,
+      });
+      const dir = await writeFolderPack(packsDir, 'acme.tools');
+      await expect(harness.installer.uninstall('acme.tools')).resolves.toMatchObject({
+        ok: false,
+        reason: 'state-write-failed',
+      });
+      expect(harness.clearGrant).toHaveBeenCalledWith('acme.tools');
+      expect(harness.restoreGrant).toHaveBeenCalledTimes(1);
+      expect(harness.restoreGrant).toHaveBeenCalledWith('acme.tools', snapshot);
+      expect(await readdir(packsDir)).toEqual(['acme.tools']);
+      expect(await readFile(join(dir, 'modules', 'scratchpad.js'), 'utf8')).toBe(ENTRY);
+    }
   });
 });

@@ -1162,6 +1162,9 @@ function buildParityCorpus(): {
     manifestCase('extensionless asset is not allowed', (raw) => {
       raw.assets = ['assets/no-extension'];
     }),
+    manifestCase('hidden-file-only asset name is not allowed', (raw) => {
+      raw.assets = ['assets/.png'];
+    }),
   ];
 
   return { validCases, invalidCases, limitationCases };

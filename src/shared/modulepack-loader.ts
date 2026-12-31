@@ -73,6 +73,10 @@ export interface ModulePackLoadResult {
   dirName: string;
   /** User enable/disable state from `modulepack.state` (independent of `status`). */
   enabled: boolean;
+  /**
+   * Recorded-grant metadata. Provisional (`'required'`) in raw scan results;
+   * only the state controller fills in the real value from the grants file.
+   */
   consent: ModulePackConsent;
   status: 'ok' | 'invalid';
   /** Present only when `status` is `ok`; colliding shortcuts are already removed. */

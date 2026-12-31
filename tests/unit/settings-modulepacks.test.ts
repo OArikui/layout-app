@@ -621,8 +621,9 @@ describe('module packs settings section', () => {
     await flush();
 
     expect(row('acme.tools').textContent).toContain('許可が必要');
-    // A disabled but consented pack still shows granted and offers revoke.
-    expect(row('example.notes').textContent).toContain('許可済み');
+    // A disabled but consented pack shows granted (disabled), not plain
+    // granted, and still offers revoke.
+    expect(row('example.notes').textContent).toContain('許可済み(無効)');
     expect(
       row('example.notes').querySelector('[data-modulepack-consent-revoke="example.notes"]'),
     ).not.toBeNull();
@@ -648,7 +649,10 @@ describe('module packs settings section', () => {
     const host = createFakeHost({
       kind: 'electron',
       listModulePacks: async () => ({
-        packs: [validPack('acme.tools', { permissions: ['settings'] })],
+        packs: [
+          validPack('acme.tools', { permissions: ['settings'] }),
+          validPack('example.notes', { enabled: false, consent: 'granted' }),
+        ],
         warnings: [],
       }),
     });
@@ -659,6 +663,7 @@ describe('module packs settings section', () => {
     await flush();
     await flush();
     expect(row('acme.tools').textContent).toContain('Consent required');
+    expect(row('example.notes').textContent).toContain('Granted (disabled)');
     row('acme.tools')
       .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
       ?.click();

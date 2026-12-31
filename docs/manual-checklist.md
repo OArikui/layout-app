@@ -130,9 +130,12 @@ module layout and an invalid pack folder if checking diagnostics.
       許可が必要 / Consent required. Choose 実行を許可… / Allow execution…, confirm the dialog lists the
       declared permissions and states the pack's code will run (ja/en), and check
       `<data>/modulepacks/modulepack.grants.json` records the grant; the row then shows 許可済み / Granted
-      and offers 実行を取り消す / Revoke execution, including while the pack is disabled. Importing a pack
-      records consent without the extra dialog, replacement with added permissions highlights them, and
-      uninstall removes the grant. Corrupt `modulepack.grants.json` (or one malformed entry): every pack
+      and offers 実行を取り消す / Revoke execution, including while the pack is disabled (shown as
+      許可済み(無効) / Granted (disabled)). Importing a pack records consent without the extra dialog,
+      replacement with added permissions highlights them, and uninstall removes the grant.
+      Hand-swap the folder for a different version of the same pack id: consent is required again
+      (grants are version-bound). Delete the folder by hand, reload, and check the grant is gone from
+      `modulepack.grants.json`. Corrupt `modulepack.grants.json` (or one malformed entry): every pack
       shows consent required with one warning and the raw file is kept as `modulepack.grants.bak.json`.
       No pack code runs yet (placeholder only).
 - [ ] **Asset extension allow-list.** Declare an asset with an uppercase or disallowed extension

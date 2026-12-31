@@ -40,13 +40,14 @@ async function writePack(
   id: string,
   shortcut = 'shift+f5',
   permissions?: PackPermission[],
+  version = '1.0.0',
 ): Promise<void> {
   const dir = join(root, id);
   await mkdir(join(dir, 'modules'), { recursive: true });
   const manifest = {
     id,
     name: { ja: `${id} 日本語`, en: `${id} English` },
-    version: '1.0.0',
+    version,
     apiVersion: 1,
     ...(permissions !== undefined ? { permissions } : {}),
     modules: [
@@ -410,5 +411,109 @@ describe('createModulePackController', () => {
       ),
     ).toBe(false);
     expect(broken).toMatchObject({ status: 'invalid', enabled: false });
+  });
+
+  async function writeGrants(grants: Record<string, unknown>): Promise<void> {
+    await writeFile(
+      join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`),
+      JSON.stringify({ version: 1, grants }),
+      'utf8',
+    );
+  }
+
+  async function readGrants(): Promise<Record<string, unknown>> {
+    const parsed = JSON.parse(
+      await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8'),
+    ) as { grants: Record<string, unknown> };
+    return parsed.grants;
+  }
+
+  const grantFor = (version: string, permissions: PackPermission[] = []) => ({
+    permissions,
+    version,
+    grantedAt: '2027-01-01T00:00:00.000Z',
+  });
+
+  it('removes grants whose pack folder no longer exists on list', async () => {
+    await writePack('acme.tools');
+    await writeGrants({
+      'acme.tools': grantFor('1.0.0'),
+      'gone.pack': grantFor('1.0.0'),
+    });
+    const controller = createModulePackController({ store, packsDir: root });
+    const listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
+
+    // Hand-deleting the folder and hand-placing a different build with the
+    // same id must not resurrect consent.
+    await rm(join(root, 'acme.tools'), { recursive: true, force: true });
+    await controller.list();
+    expect(await readGrants()).toEqual({});
+    await writePack('acme.tools', 'shift+f5', [], '2.0.0');
+    const relisted = await controller.list();
+    expect(relisted.packs[0]?.consent).toBe('required');
+  });
+
+  it('keeps grants for invalid pack folders that still exist', async () => {
+    await mkdir(join(root, 'broken.pack'), { recursive: true });
+    await writeGrants({ 'broken.pack': grantFor('1.0.0') });
+    const controller = createModulePackController({ store, packsDir: root });
+    const listed = await controller.list();
+    expect(listed.packs[0]).toMatchObject({ dirName: 'broken.pack', status: 'invalid' });
+    expect(Object.keys(await readGrants())).toEqual(['broken.pack']);
+  });
+
+  it('does not clean up stale grants when the grants file is corrupt', async () => {
+    await writePack('acme.tools');
+    const raw = JSON.stringify({
+      version: 1,
+      grants: {
+        'gone.pack': grantFor('1.0.0'),
+        'evil.pack': { permissions: ['root-shell'], version: '1.0.0', grantedAt: 'x' },
+      },
+    });
+    await writeFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), raw, 'utf8');
+    const controller = createModulePackController({ store, packsDir: root });
+    const listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('required');
+    // Primary file untouched: cleanup must not rewrite an untrusted file.
+    expect(await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8')).toBe(raw);
+  });
+
+  it('does not clean up stale grants when the scan is truncated by the pack cap', async () => {
+    for (let index = 0; index < 65; index += 1) {
+      const name = `p${String(index).padStart(2, '0')}.pack`;
+      await writePack(name, `shift+f${(index % 9) + 1}`);
+    }
+    // p64.pack exists on disk but is beyond the scan cap; gone.pack does not.
+    await writeGrants({
+      'p64.pack': grantFor('1.0.0'),
+      'gone.pack': grantFor('1.0.0'),
+    });
+    const controller = createModulePackController({ store, packsDir: root });
+    const listed = await controller.list();
+    expect(listed.warnings.some((warning) => warning.includes('limit 64'))).toBe(true);
+    expect(Object.keys(await readGrants()).sort()).toEqual(['gone.pack', 'p64.pack']);
+  });
+
+  it('binds consent to the exact pack version', async () => {
+    await writePack('acme.tools', 'shift+f5', ['commands'], '2.0.0');
+    await writeGrants({ 'acme.tools': grantFor('1.0.0', ['commands']) });
+    const controller = createModulePackController({ store, packsDir: root });
+    let listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('required');
+    expect(
+      isModulePackExecutable(listed.packs[0] as never, grantFor('1.0.0', ['commands'])),
+    ).toBe(false);
+    // The stale-version grant is kept (folder exists) until re-consent
+    // overwrites it with the current version.
+    expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
+
+    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    const saved = (await readGrants())['acme.tools'] as { version: string };
+    expect(saved.version).toBe('2.0.0');
   });
 });

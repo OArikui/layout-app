@@ -899,6 +899,27 @@ export function createModulePackInstaller(
   const pending = new Map<string, PendingImport>();
   const serialized = options.runExclusive ?? createModulePackQueue();
 
+  /**
+   * Rollback grant restore. A failure here can leave a grant for a folder
+   * that was rolled back; stale-grant cleanup on the next list removes it,
+   * but never fail silently.
+   */
+  async function restoreGrantWithWarning(
+    packId: string,
+    grant: ModulePackGrant | null,
+  ): Promise<void> {
+    try {
+      const result = await options.restoreGrant(packId, grant);
+      if (!result.ok) {
+        console.warn(
+          `could not restore execution consent snapshot for ${packId} (${result.reason})`,
+        );
+      }
+    } catch (error) {
+      console.warn(`could not restore execution consent snapshot for ${packId}`, error);
+    }
+  }
+
   function backupPath(kind: 'r' | 'u', folderName: string): string {
     // The kind letter lets startup cleanup tell a replacement backup (restore
     // if the pack folder is gone) from an uninstall backup (always delete).
@@ -1114,7 +1135,7 @@ export function createModulePackInstaller(
         }
         const stateResult = await options.removeDisabled(item.packId);
         if (!stateResult.ok) {
-          await options.restoreGrant(item.packId, previousGrant);
+          await restoreGrantWithWarning(item.packId, previousGrant);
           try {
             await rename(target, item.stagingPackDir);
             moved = false;
@@ -1272,7 +1293,7 @@ export function createModulePackInstaller(
         console.warn('could not restore module pack after state write failure', error);
         return failure('fs-error');
       }
-      await options.restoreGrant(packId, previousGrant).catch(() => undefined);
+      await restoreGrantWithWarning(packId, previousGrant);
       return failure('state-write-failed');
     }
     try {

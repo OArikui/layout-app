@@ -152,7 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (strict parsing: any malformed entry means all packs unconsented plus a raw `.bak` backup);
   import confirmation records a grant, uninstall removes it, rollback restores the exact
   previous snapshot, and Settings > Module packs shows consent state with allow/revoke
-  (ja/en, restart to apply). IPC `setModulePackConsent(packId, granted)` never accepts a
+  (ja/en, restart to apply). Grants are bound to the exact pack version, and grants for
+  folders that no longer exist are cleaned up on scan (skipped when the grants file is
+  corrupt or the scan is truncated). IPC `setModulePackConsent(packId, granted)` never accepts a
   permission list from the renderer. The privileged `lmpack://` scheme serves only declared
   files of valid + enabled + consented packs from a startup snapshot (exact case-sensitive
   lookup, traversal/encoding/method rejection, per-request `lstat`, fixed MIME, `nosniff`,

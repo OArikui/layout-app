@@ -15,6 +15,8 @@ import {
 import type { ModulePackManifest } from '../shared/modulepack';
 import { MAX_MODULE_PACK_FILE_BYTES } from '../shared/modulepack-loader';
 import type { ModulePackLoadResult } from '../shared/modulepack-loader';
+import { isModulePackExecutable } from '../shared/modulepack-consent';
+import type { ModulePackGrant } from '../shared/modulepack-consent';
 
 export const MODULEPACK_PROTOCOL_SCHEME = 'lmpack';
 
@@ -50,16 +52,26 @@ function addFile(
   return entry;
 }
 
-/** Snapshots only valid, enabled, explicitly consented packs for this launch. */
+/**
+ * Snapshots only valid, enabled, explicitly consented packs for this launch.
+ * When the grants map is supplied, eligibility is re-checked against the
+ * recorded grant (permissions and exact manifest version) instead of
+ * trusting the `consent` metadata alone.
+ */
 export function createModulePackRegistry(
   packs: readonly ModulePackLoadResult[],
   packsDir: string,
+  grants?: Readonly<Record<string, ModulePackGrant>>,
 ): ModulePackRegistry {
   const registry = new Map<string, ModulePackRegistryPack>();
   for (const pack of packs) {
-    if (pack.status !== 'ok' || !pack.enabled || pack.consent !== 'granted') continue;
     const manifest: ModulePackManifest | undefined = pack.manifest;
     if (manifest === undefined) continue;
+    const eligible =
+      grants !== undefined
+        ? isModulePackExecutable(pack, grants[manifest.id])
+        : pack.status === 'ok' && pack.enabled && pack.consent === 'granted';
+    if (!eligible) continue;
     if (registry.has(manifest.id)) continue;
     const files = new Map<string, ModulePackRegistryFile>();
     for (const asset of manifest.assets ?? []) {

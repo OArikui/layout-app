@@ -295,7 +295,12 @@ async function readState(
 
 async function readGrants(
   store: Pick<DataStore, 'load' | 'save'>,
-): Promise<{ readonly state: ModulePackGrantsState; readonly warning: string | null }> {
+): Promise<{
+  readonly state: ModulePackGrantsState;
+  readonly warning: string | null;
+  /** True when the file could not be trusted; stale-grant cleanup is skipped. */
+  readonly corrupt: boolean;
+}> {
   let text: string | null;
   try {
     text = await store.load(MODULEPACK_GRANTS_DATA_NAME);
@@ -303,15 +308,16 @@ async function readGrants(
     return {
       state: EMPTY_GRANTS,
       warning: `could not read ${MODULEPACK_GRANTS_DATA_NAME}.json (${error instanceof Error ? error.message : String(error)}); all module packs require consent`,
+      corrupt: true,
     };
   }
-  if (text === null) return { state: EMPTY_GRANTS, warning: null };
+  if (text === null) return { state: EMPTY_GRANTS, warning: null, corrupt: false };
 
   const parsed = parseModulePackGrants(text);
   if (parsed.corrupt) {
     await store.save(MODULEPACK_GRANTS_BACKUP_DATA_NAME, text).catch(() => undefined);
   }
-  return { state: parsed.state, warning: parsed.warning };
+  return { state: parsed.state, warning: parsed.warning, corrupt: parsed.corrupt };
 }
 
 function copyGrantMap(grants: Record<string, ModulePackGrant>): Record<string, ModulePackGrant> {
@@ -355,16 +361,42 @@ export function createModulePackController(options: ModulePackControllerOptions)
 
   async function listUnlocked(): Promise<ModulePackScanResult> {
     const { state, warning: stateWarning } = await readState(store);
-    const { state: grantsState, warning: grantsWarning } = await readGrants(store);
+    const grantsRead = await readGrants(store);
     const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
     const warnings: string[] = [];
     if (stateWarning !== null) warnings.push(stateWarning);
-    if (grantsWarning !== null) warnings.push(grantsWarning);
+    if (grantsRead.warning !== null) warnings.push(grantsRead.warning);
     warnings.push(...scan.warnings);
+
+    // Drop grants whose pack folder no longer exists (hand-deleted folder or
+    // a crash mid-uninstall), so a later hand-placed pack with the same id
+    // cannot inherit consent. Never clean up when the grants file is
+    // untrusted or the scan was truncated (cap exceeded / folder unreadable):
+    // an unscanned pack must not lose its grant. Invalid packs still count
+    // as present by folder name.
+    let grants = grantsRead.state.grants;
+    if (!grantsRead.corrupt && scan.warnings.length === 0) {
+      const present = new Set(scan.packs.map((pack) => pack.dirName.toLowerCase()));
+      const stale = Object.keys(grants).filter(
+        (packId) => packId !== 'builtin' && !present.has(packId.toLowerCase()),
+      );
+      if (stale.length > 0) {
+        const cleaned = copyGrantMap(grants);
+        for (const packId of stale) delete cleaned[packId];
+        const saved = await writeGrants(cleaned);
+        if (saved.ok) {
+          grants = cleaned;
+        } else {
+          warnings.push(
+            `could not remove stale execution consent for ${stale.join(', ')}; it will be retried on the next scan`,
+          );
+        }
+      }
+    }
+
     return {
       packs: scan.packs.map((pack) => {
-        const grant =
-          pack.manifest !== undefined ? grantsState.grants[pack.manifest.id] : undefined;
+        const grant = pack.manifest !== undefined ? grants[pack.manifest.id] : undefined;
         return { ...pack, consent: modulePackConsentFor(pack, grant) };
       }),
       warnings,

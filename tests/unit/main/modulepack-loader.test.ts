@@ -514,6 +514,84 @@ describe('scanModulePacks', () => {
     expect(scan.packs[0]?.errors.length).toBeGreaterThan(0);
   });
 
+  it('rejects entry and asset paths whose letter case differs from disk', async () => {
+    // Manifest declares `Scratchpad.js` / `Icon.txt`; disk has lowercase
+    // names. The readdir-based check must report case mismatch even on
+    // case-insensitive filesystems where lstat would happily resolve them.
+    await writePack(
+      'entry-case.pack',
+      manifestFor('entry-case.pack', {
+        modules: [
+          {
+            id: 'scratchpad',
+            title: { ja: 'スクラッチパッド', en: 'Scratchpad' },
+            entry: 'modules/Scratchpad.js',
+          },
+        ],
+      }),
+    );
+    await writePack(
+      'asset-case.pack',
+      manifestFor('asset-case.pack', { assets: ['assets/Icon.txt'] }),
+      {
+        entries: {
+          'modules/scratchpad.js': ENTRY_CONTENT,
+          'assets/icon.txt': 'icon',
+        },
+      },
+    );
+    await writePack(
+      'dir-case.pack',
+      manifestFor('dir-case.pack', { assets: ['Assets/icon.txt'] }),
+      {
+        entries: {
+          'modules/scratchpad.js': ENTRY_CONTENT,
+          'assets/icon.txt': 'icon',
+        },
+      },
+    );
+
+    const scan = await scanModulePacks(root);
+    const entryCase = scan.packs.find((pack) => pack.dirName === 'entry-case.pack');
+    expect(entryCase?.status).toBe('invalid');
+    expect(errorsOf(entryCase ?? { errors: [] })).toContain('missing-entry@modules[0].entry');
+    expect(entryCase?.errors[0]?.message).toContain('does not match the on-disk letter case');
+
+    const assetCase = scan.packs.find((pack) => pack.dirName === 'asset-case.pack');
+    expect(assetCase?.status).toBe('invalid');
+    expect(errorsOf(assetCase ?? { errors: [] })).toContain('missing-asset@assets[0]');
+    expect(assetCase?.errors[0]?.message).toContain('does not match the on-disk letter case');
+
+    const dirCase = scan.packs.find((pack) => pack.dirName === 'dir-case.pack');
+    expect(dirCase?.status).toBe('invalid');
+    expect(errorsOf(dirCase ?? { errors: [] })).toContain('missing-asset@assets[0]');
+    expect(dirCase?.errors[0]?.message).toContain('does not match the on-disk letter case');
+  });
+
+  it('does not hash an already-errored asset listed in integrity files', async () => {
+    const dir = await writePack(
+      'big-integrity.pack',
+      manifestFor('big-integrity.pack', {
+        assets: ['assets/big.txt'],
+        integrity: {
+          algorithm: 'sha256',
+          // Deliberately wrong: if the loader hashed the oversized file it
+          // would also report integrity-mismatch (or fs-error).
+          files: { 'assets/big.txt': '0'.repeat(64) },
+        },
+      }),
+    );
+    await mkdir(join(dir, 'assets'), { recursive: true });
+    const bigFile = join(dir, 'assets', 'big.txt');
+    await writeFile(bigFile, '', 'utf8');
+    await truncate(bigFile, MAX_MODULE_PACK_FILE_BYTES + 1);
+
+    const scan = await scanModulePacks(root);
+    const pack = scan.packs.find((candidate) => candidate.dirName === 'big-integrity.pack');
+    expect(pack?.status).toBe('invalid');
+    expect(errorsOf(pack ?? { errors: [] })).toEqual(['asset-too-large@assets[0]']);
+  });
+
   it('uses only async filesystem APIs in the loader source', async () => {
     const source = await readFile(join(process.cwd(), 'src', 'main', 'modulepacks.ts'), 'utf8');
     expect(source).not.toMatch(

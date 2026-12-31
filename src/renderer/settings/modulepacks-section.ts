@@ -55,6 +55,14 @@ function packKey(pack: ModulePackLoadResult): string {
   return pack.manifest?.id ?? pack.dirName;
 }
 
+/** A granted-but-disabled pack must not read as if it were running. */
+function consentLabel(consent: ModulePackConsent, enabled: boolean): string {
+  if (consent !== 'granted') return t('settings.modulepacks.consent.required');
+  return enabled
+    ? t('settings.modulepacks.consent.granted')
+    : t('settings.modulepacks.consent.grantedDisabled');
+}
+
 function reasonText(reason: ModulePackSetEnabledErrorReason): string {
   return t(`settings.modulepacks.reason.${reason}`);
 }
@@ -228,13 +236,16 @@ export function createModulePacksSection(
     const row = rows.get(packId);
     if (row) row.dataset.modulepackEnabled = String(enabled);
     const badge = badges.get(packId);
-    if (!badge) return;
-    badge.textContent = enabled
-      ? t('settings.modulepacks.status.enabled')
-      : t('settings.modulepacks.status.disabled');
-    badge.className = `settings-badge modulepack-badge ${
-      enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
-    }`;
+    if (badge) {
+      badge.textContent = enabled
+        ? t('settings.modulepacks.status.enabled')
+        : t('settings.modulepacks.status.disabled');
+      badge.className = `settings-badge modulepack-badge ${
+        enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
+      }`;
+    }
+    const consent = localConsent.get(packId);
+    if (consent !== undefined) updateConsentState(packId, consent);
   }
 
   function updateConsentState(packId: string, consent: ModulePackConsent): void {
@@ -242,10 +253,7 @@ export function createModulePacksSection(
     if (row) row.dataset.modulepackConsent = consent;
     const status = consentStatuses.get(packId);
     if (!status) return;
-    status.textContent =
-      consent === 'granted'
-        ? t('settings.modulepacks.consent.granted')
-        : t('settings.modulepacks.consent.required');
+    status.textContent = consentLabel(consent, localEnabled.get(packId) ?? true);
     status.className = `modulepack-meta-value modulepack-consent-status ${
       consent === 'granted'
         ? 'modulepack-consent-status--granted'
@@ -533,9 +541,7 @@ export function createModulePacksSection(
               ? 'modulepack-consent-status--granted'
               : 'modulepack-consent-status--required'
           }`,
-          consent === 'granted'
-            ? t('settings.modulepacks.consent.granted')
-            : t('settings.modulepacks.consent.required'),
+          consentLabel(consent, enabled),
         );
         consentStatuses.set(id, consentStatus);
         consentRow.append(

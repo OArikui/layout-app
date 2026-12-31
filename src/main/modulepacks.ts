@@ -330,6 +330,8 @@ async function inspectPack(
   const invalid = (errors: ModulePackLoadError[], warnings: string[] = []): ModulePackLoadResult => ({
     dirName,
     enabled: !disabled,
+    // Provisional: the scanner does not read grants; the controller
+    // overwrites this from the recorded grant before anything consumes it.
     consent: 'required',
     status: 'invalid',
     permissions: [],
@@ -551,6 +553,8 @@ async function inspectPack(
   return {
     dirName,
     enabled: !disabled,
+    // Provisional: the scanner does not read grants; the controller
+    // overwrites this from the recorded grant before anything consumes it.
     consent: 'required',
     status: 'ok',
     manifest: effective,
