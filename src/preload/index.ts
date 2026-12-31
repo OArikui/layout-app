@@ -6,6 +6,7 @@ import type {
   ModulePackImportConfirmResult,
   ModulePackImportPrepareResult,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
@@ -91,6 +92,12 @@ const host: HostAPI = {
       packId,
       enabled,
     ) as Promise<ModulePackSetEnabledResult>,
+  setModulePackConsent: (packId, granted) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.setModulePackConsent,
+      packId,
+      granted,
+    ) as Promise<ModulePackSetConsentResult>,
   prepareModulePackImport: (kind) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.prepareModulePackImport,

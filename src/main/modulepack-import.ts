@@ -45,7 +45,8 @@ import {
   MODULE_PACK_MANIFEST_FILE,
   parseModulePack,
 } from '../shared/modulepack';
-import type { ModulePackManifest } from '../shared/modulepack';
+import type { ModulePackManifest, PackPermission } from '../shared/modulepack';
+import type { ModulePackGrant } from '../shared/modulepack-consent';
 import { readModulePackManifestFromDir, scanModulePacks } from './modulepacks';
 import { createModulePackQueue } from './modulepack-state';
 import type { ModulePackQueue } from './modulepack-state';
@@ -218,6 +219,20 @@ export interface ModulePackImportHooks {
 export interface ModulePackInstallerOptions {
   readonly packsDir: string;
   readonly removeDisabled: (packId: string) => Promise<ModulePackSetEnabledResult>;
+  /** Records execution consent for a confirmed import (caller holds the queue). */
+  readonly recordGrant: (
+    packId: string,
+    permissions: readonly PackPermission[],
+    version: string,
+  ) => Promise<ModulePackSetEnabledResult>;
+  /** Removes execution consent for an uninstalled pack (caller holds the queue). */
+  readonly clearGrant: (packId: string) => Promise<ModulePackSetEnabledResult>;
+  /** Exact grant snapshot so rollback never invents or drops consent. */
+  readonly snapshotGrant: (packId: string) => Promise<ModulePackGrant | null>;
+  readonly restoreGrant: (
+    packId: string,
+    grant: ModulePackGrant | null,
+  ) => Promise<ModulePackSetEnabledResult>;
   readonly now?: () => number;
   readonly randomBytes?: (size: number) => Buffer;
   readonly tokenTtlMs?: number;
@@ -969,6 +984,7 @@ export function createModulePackInstaller(
       const existingDirName = compareDirNamesCaseInsensitive(folderNames, manifest.id);
       let replacesExisting = false;
       let existingVersion: string | null = null;
+      let existingPermissions: PackPermission[] = [];
       if (existingDirName !== null) {
         const targetPath = join(packsDir, existingDirName);
         let targetStats;
@@ -986,6 +1002,7 @@ export function createModulePackInstaller(
         // every replacement of an invalid pack would fail as target-changed.
         const existingManifest = await readModulePackManifestFromDir(targetPath);
         existingVersion = existingManifest.ok ? existingManifest.manifest.version : null;
+        existingPermissions = existingManifest.ok ? (existingManifest.manifest.permissions ?? []) : [];
       }
       const downgrade =
         existingVersion !== null && compareSemver(manifest.version, existingVersion) < 0;
@@ -1001,6 +1018,7 @@ export function createModulePackInstaller(
         permissions: manifest.permissions ?? [],
         replacesExisting,
         existingVersion,
+        existingPermissions,
         downgrade,
       };
       const stagingPackDir = resolveInside(stagingRoot, manifest.id);
@@ -1072,11 +1090,31 @@ export function createModulePackInstaller(
           throw new ModulePackImportError('commit-failed');
         }
         moved = true;
-        // Clear any stale disabled entry only after the folder is in place:
-        // clearing it first would silently enable a pack whose install then
-        // failed. If the state write fails, roll the folder back to staging.
+        // Record consent and clear any stale disabled entry only after the
+        // folder is in place: writing first would silently enable a pack
+        // whose install then failed. If either write fails, roll the folder
+        // back to staging.
+        const previousGrant = await options.snapshotGrant(item.packId);
+        const grantResult = await options.recordGrant(
+          item.packId,
+          item.summary.permissions,
+          item.summary.version,
+        );
+        if (!grantResult.ok) {
+          try {
+            await rename(target, item.stagingPackDir);
+            moved = false;
+          } catch {
+            throw new ModulePackImportError(
+              'commit-failed',
+              'pack was installed but its consent could not be recorded',
+            );
+          }
+          throw new ModulePackImportError('state-write-failed');
+        }
         const stateResult = await options.removeDisabled(item.packId);
         if (!stateResult.ok) {
+          await options.restoreGrant(item.packId, previousGrant);
           try {
             await rename(target, item.stagingPackDir);
             moved = false;
@@ -1122,6 +1160,29 @@ export function createModulePackInstaller(
         throw new ModulePackImportError(
           'commit-failed',
           restored ? 'old pack folder was restored' : 'old pack folder remains in backup staging',
+        );
+      }
+      // Replace the old grant with one for the new manifest version and
+      // permissions before deleting the old folder. On failure the old folder
+      // is restored and the previous grant is recovered from its manifest.
+      const grantResult = await options.recordGrant(
+        item.packId,
+        item.summary.permissions,
+        item.summary.version,
+      );
+      if (!grantResult.ok) {
+        let rolledBack = false;
+        try {
+          await rename(target, item.stagingPackDir);
+          moved = false;
+          await rename(backup, oldPath);
+          rolledBack = true;
+        } catch (error) {
+          console.warn('could not roll back replacement after consent failure', error);
+        }
+        throw new ModulePackImportError(
+          'state-write-failed',
+          rolledBack ? 'old pack folder was restored; previous grant untouched' : 'new pack folder was moved back to staging',
         );
       }
       await rm(backup, { recursive: true, force: true }).catch((error: unknown) => {
@@ -1184,6 +1245,7 @@ export function createModulePackInstaller(
     // a pack whose deletion then failed; with this order a state failure
     // restores the folder, and a backup-deletion failure leaves only a
     // hidden leftover that startup cleanup removes.
+    const previousGrant = await options.snapshotGrant(packId);
     const backup = backupPath('u', packId);
     try {
       await options.hooks?.beforeUninstallBackup?.(target, backup);
@@ -1191,6 +1253,16 @@ export function createModulePackInstaller(
     } catch (error) {
       if (errorCode(error) === 'ENOENT') return failure('unknown-pack');
       return failure('fs-error');
+    }
+    const grantResult = await options.clearGrant(packId);
+    if (!grantResult.ok) {
+      try {
+        await rename(backup, target);
+      } catch (error) {
+        console.warn('could not restore module pack after consent removal failure', error);
+        return failure('fs-error');
+      }
+      return failure('state-write-failed');
     }
     const stateResult = await options.removeDisabled(packId);
     if (!stateResult.ok) {
@@ -1200,6 +1272,7 @@ export function createModulePackInstaller(
         console.warn('could not restore module pack after state write failure', error);
         return failure('fs-error');
       }
+      await options.restoreGrant(packId, previousGrant).catch(() => undefined);
       return failure('state-write-failed');
     }
     try {

@@ -214,6 +214,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,
         nodeIntegration: false,
+        nodeIntegrationInSubFrames: false,
         sandbox: true,
         webSecurity: true,
         spellcheck: false,

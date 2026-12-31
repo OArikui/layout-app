@@ -22,6 +22,45 @@ export const MAX_SETTING_OPTIONS = 64;
 export const MAX_PACK_ASSETS = 256;
 export const RESERVED_PACK_IDS: ReadonlyArray<string> = ['builtin'];
 
+/** Allowed lowercase asset extensions and their fixed MIME types (M3b-1). */
+const MODULE_PACK_ASSET_MIME_MAP = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  svg: 'image/svg+xml',
+  ico: 'image/x-icon',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  json: 'application/json; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
+  md: 'text/markdown; charset=utf-8',
+  csv: 'text/csv; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8',
+} as const;
+
+export const MODULE_PACK_ASSET_MIME_TYPES: Readonly<Record<string, string>> =
+  Object.freeze(MODULE_PACK_ASSET_MIME_MAP);
+export const MODULE_PACK_ASSET_EXTENSIONS: ReadonlyArray<string> = Object.freeze(
+  Object.keys(MODULE_PACK_ASSET_MIME_MAP),
+);
+
+export function modulePackAssetMimeType(path: string): string | null {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const extension = name.slice(dot + 1);
+  return Object.prototype.hasOwnProperty.call(MODULE_PACK_ASSET_MIME_MAP, extension)
+    ? MODULE_PACK_ASSET_MIME_MAP[extension as keyof typeof MODULE_PACK_ASSET_MIME_MAP]
+    : null;
+}
+
 /** M3 permission vocabulary (declarations only). File/network permissions arrive in M3c. */
 export const PACK_PERMISSIONS = ['commands', 'settings'] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
@@ -120,6 +159,7 @@ export type ModulePackErrorCode =
   | 'reserved-permission'
   | 'invalid-permission'
   | 'asset-conflict'
+  | 'unsupported-asset-type'
   | 'invalid-integrity'
   | 'too-many';
 
@@ -636,6 +676,15 @@ function validateAssets(
         at,
         'invalid-path',
         'Asset must be a safe pack-relative file path (no globs, no surrounding whitespace)',
+      );
+      continue;
+    }
+    if (modulePackAssetMimeType(entry) === null) {
+      fail(
+        ctx,
+        at,
+        'unsupported-asset-type',
+        `Asset "${entry}" must have an allowed lowercase extension (${MODULE_PACK_ASSET_EXTENSIONS.join(', ')})`,
       );
       continue;
     }

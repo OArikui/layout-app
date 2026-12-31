@@ -208,7 +208,12 @@
       "maxLength": 200,
       "pattern": "^(?:(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)/)*(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)$",
       "not": { "pattern": "[*?\\[\\]{}]|^\\s|\\s$" },
-      "description": "Safe pack-relative file path: no globs or surrounding whitespace, segments must not be empty, '.', '..' or end in a dot/space; no backslashes, colons, control characters or absolute paths."
+      "allOf": [
+        {
+          "pattern": "\\.(?:png|jpg|jpeg|gif|webp|avif|svg|ico|woff|woff2|ttf|otf|json|txt|md|csv|css|js|mjs)$"
+        }
+      ],
+      "description": "Safe pack-relative file path with an allowed lowercase asset extension: no globs or surrounding whitespace, segments must not be empty, '.', '..' or end in a dot/space; no backslashes, colons, control characters or absolute paths."
     },
     "integrity": {
       "type": "object",

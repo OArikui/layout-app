@@ -160,22 +160,48 @@ async function sha256File(file: string): Promise<string> {
   return hash.digest('hex');
 }
 
+async function verifyPathCase(
+  packDir: string,
+  segments: readonly string[],
+): Promise<'match' | 'missing' | 'case-mismatch'> {
+  let current = packDir;
+  for (const segment of segments) {
+    let names: string[];
+    try {
+      names = await readdir(current);
+    } catch {
+      return 'missing';
+    }
+    if (names.includes(segment)) {
+      current = join(current, segment);
+      continue;
+    }
+    const lower = segment.toLowerCase();
+    if (names.some((name) => name.toLowerCase() === lower)) return 'case-mismatch';
+    return 'missing';
+  }
+  return 'match';
+}
+
 /**
- * Resolves a validated pack-relative path and verifies it is a regular file
- * inside the pack folder. Returns null when missing, not a file, or unsafe.
+ * Resolves a validated pack-relative path and verifies every segment matches
+ * the on-disk letter case exactly and is a regular file inside the pack folder.
  */
 async function inspectPackFile(
   packDir: string,
   packRelative: string,
 ): Promise<{
   readonly abs: string;
-  readonly problem: 'missing' | 'symlink' | 'unsafe' | null;
+  readonly problem: 'missing' | 'symlink' | 'unsafe' | 'case-mismatch' | null;
   readonly size: number;
 }> {
-  const abs = resolve(packDir, ...packRelative.split('/'));
+  const segments = packRelative.split('/');
+  const abs = resolve(packDir, ...segments);
   if (abs !== packDir && !abs.startsWith(packDir + sep)) {
     return { abs, problem: 'unsafe', size: 0 };
   }
+  const caseResult = await verifyPathCase(packDir, segments);
+  if (caseResult !== 'match') return { abs, problem: caseResult, size: 0 };
   let stats;
   try {
     stats = await lstat(abs);
@@ -304,6 +330,7 @@ async function inspectPack(
   const invalid = (errors: ModulePackLoadError[], warnings: string[] = []): ModulePackLoadResult => ({
     dirName,
     enabled: !disabled,
+    consent: 'required',
     status: 'invalid',
     permissions: [],
     assetCount: 0,
@@ -380,18 +407,23 @@ async function inspectPack(
       errors.push({
         path: `modules[${index}].entry`,
         code: 'missing-entry',
-        message: `Entry "${mod.entry}" was not found`,
+        message:
+          inspected.problem === 'case-mismatch'
+            ? `Entry "${mod.entry}" does not match the on-disk letter case`
+            : `Entry "${mod.entry}" was not found (check the letter case)`,
       });
     }
   }
 
   const assets = manifest.assets ?? [];
+  const erroredAssets = new Set<string>();
   let assetsTotal = 0;
   for (let index = 0; index < assets.length; index += 1) {
     const asset = assets[index];
     if (!asset) continue;
     const inspected = await inspectPackFile(packDir, asset);
     if (inspected.problem === 'symlink') {
+      erroredAssets.add(asset.toLowerCase());
       errors.push({
         path: `assets[${index}]`,
         code: 'symlink',
@@ -400,14 +432,19 @@ async function inspectPack(
       continue;
     }
     if (inspected.problem !== null) {
+      erroredAssets.add(asset.toLowerCase());
       errors.push({
         path: `assets[${index}]`,
         code: 'missing-asset',
-        message: `Asset "${asset}" was not found or is not a regular file`,
+        message:
+          inspected.problem === 'case-mismatch'
+            ? `Asset "${asset}" does not match the on-disk letter case`
+            : `Asset "${asset}" was not found or is not a regular file (check the letter case)`,
       });
       continue;
     }
     if (inspected.size > MAX_MODULE_PACK_FILE_BYTES) {
+      erroredAssets.add(asset.toLowerCase());
       errors.push({
         path: `assets[${index}]`,
         code: 'asset-too-large',
@@ -417,6 +454,7 @@ async function inspectPack(
     }
     assetsTotal += inspected.size;
     if (assetsTotal > MAX_MODULE_PACK_TOTAL_BYTES) {
+      erroredAssets.add(asset.toLowerCase());
       errors.push({
         path: 'assets',
         code: 'assets-too-large',
@@ -433,13 +471,17 @@ async function inspectPack(
       expected.set(file, hash);
     }
     for (const [file, hash] of expected) {
+      if (erroredAssets.has(file.toLowerCase())) continue;
       const at = `integrity.files[${JSON.stringify(file)}]`;
       const inspected = await inspectPackFile(packDir, file);
       if (inspected.problem !== null) {
         errors.push({
           path: at,
           code: inspected.problem === 'symlink' ? 'symlink' : 'missing-integrity-file',
-          message: `Integrity file "${file}" is missing or not a regular file`,
+          message:
+            inspected.problem === 'case-mismatch'
+              ? `Integrity file "${file}" does not match the on-disk letter case`
+              : `Integrity file "${file}" is missing or not a regular file (check the letter case)`,
         });
         continue;
       }
@@ -509,6 +551,7 @@ async function inspectPack(
   return {
     dirName,
     enabled: !disabled,
+    consent: 'required',
     status: 'ok',
     manifest: effective,
     permissions: effective.permissions ?? [],

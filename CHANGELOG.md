@@ -143,6 +143,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirmation summary. Settings > Module packs shows declared permissions and asset count; the
   import confirmation shows permissions (ja/en). Updated ADR-0010 (M3a notes), DESIGN §8, README,
   open questions, schema and unit tests (validator/schema parity, loader, importer, settings).
+- M3b-1: execution consent, `lmpack://` protocol and asset extension allow-list (still no pack
+  code execution, no iframe, no `keymap[]` registration). Assets must use a lowercase allow-listed
+  extension (images/fonts/json/txt/md/csv/css/js/mjs) or fail with `unsupported-asset-type`;
+  the shared extension→MIME table drives the validator, JSON Schema and protocol responses.
+  Loader verifies exact on-disk letter case for entries/assets and skips integrity hashing for
+  already-errored assets. Consent grants live in main-owned `modulepack.grants.json`
+  (strict parsing: any malformed entry means all packs unconsented plus a raw `.bak` backup);
+  import confirmation records a grant, uninstall removes it, rollback restores the exact
+  previous snapshot, and Settings > Module packs shows consent state with allow/revoke
+  (ja/en, restart to apply). IPC `setModulePackConsent(packId, granted)` never accepts a
+  permission list from the renderer. The privileged `lmpack://` scheme serves only declared
+  files of valid + enabled + consented packs from a startup snapshot (exact case-sensitive
+  lookup, traversal/encoding/method rejection, per-request `lstat`, fixed MIME, `nosniff`,
+  `no-store`); the shell is an empty frame with a per-response nonce CSP until M3b-2 embeds
+  the SDK. Host CSP gains only `frame-src lmpack:`; subframes get no preload. Updated
+  ADR-0010 (M3b-1 notes), DESIGN §8, design-module-runtime §9, README, manual checklist,
+  E2E coverage and open questions.
 
 ## [0.2.0] - Unreleased
 

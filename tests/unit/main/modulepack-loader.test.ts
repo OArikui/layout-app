@@ -207,15 +207,15 @@ describe('scanModulePacks', () => {
     );
     const dir = await writePack(
       'directory.pack',
-      manifestFor('directory.pack', { assets: ['assets/folder'] }),
+      manifestFor('directory.pack', { assets: ['assets/folder.txt'] }),
     );
-    await mkdir(join(dir, 'assets', 'folder'), { recursive: true });
+    await mkdir(join(dir, 'assets', 'folder.txt'), { recursive: true });
     const bigDir = await writePack(
       'big.pack',
-      manifestFor('big.pack', { assets: ['assets/big.bin'] }),
+      manifestFor('big.pack', { assets: ['assets/big.txt'] }),
     );
     await mkdir(join(bigDir, 'assets'), { recursive: true });
-    const bigFile = join(bigDir, 'assets', 'big.bin');
+    const bigFile = join(bigDir, 'assets', 'big.txt');
     await writeFile(bigFile, '', 'utf8');
     await truncate(bigFile, MAX_MODULE_PACK_FILE_BYTES + 1);
 
@@ -234,7 +234,7 @@ describe('scanModulePacks', () => {
   });
 
   it('rejects assets whose total size exceeds the limit', async () => {
-    const assets = Array.from({ length: 5 }, (_, i) => `assets/f${i}.bin`);
+    const assets = Array.from({ length: 5 }, (_, i) => `assets/f${i}.txt`);
     const dir = await writePack('total.pack', manifestFor('total.pack', { assets }));
     await mkdir(join(dir, 'assets'), { recursive: true });
     for (const asset of assets) {

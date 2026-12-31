@@ -13,6 +13,7 @@ const PACKS: ModulePackLoadResult[] = [
   {
     dirName: 'acme.tools',
     enabled: false,
+    consent: 'required',
     status: 'ok',
     manifest: {
       id: 'acme.tools',
@@ -35,6 +36,7 @@ const PACKS: ModulePackLoadResult[] = [
   {
     dirName: 'broken.pack',
     enabled: true,
+    consent: 'required',
     status: 'invalid',
     permissions: [],
     assetCount: 0,
@@ -44,6 +46,7 @@ const PACKS: ModulePackLoadResult[] = [
   {
     dirName: 'example.notes',
     enabled: true,
+    consent: 'required',
     status: 'ok',
     manifest: {
       id: 'example.notes',

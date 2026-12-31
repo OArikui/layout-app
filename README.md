@@ -11,7 +11,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   M2c はフォルダまたは `.lmpack`（zip）の取り込みとアンインストール（確認・置換/ダウングレード警告・
   再起動案内つき、次回起動または再読み込みで反映）。M3a はマニフェストの `assets` / `permissions`
   宣言（`commands` / `settings`、`files` / `network` は予約）を検証・表示する。
-  パックのコードは実行しない（M3b 以降）。
+  M3b-1 は実行同意（grants、インポート確認＝同意、設定画面で許可/取り消し）、
+  `lmpack://` 配信プロトコル、アセット拡張子の許可リストを追加する。
+  パックのコードはまだ実行しない（iframe 実行は M3b-2 以降）。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -23,14 +25,14 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
 - **設定（Settings、`Ctrl+,` / 歯車ボタン）**: 一般（言語・close-to-tray）、外観（テーマ・UI フォント / サイズ・等幅フォント・
   モジュールのグループ表示）、リソース（プリセット・非表示時の解放 / 優先度 / キャッシュ破棄 / モジュールタイマー・GPU・
   実験的低メモリモード・使用量監視）、キーマップ（読み取り専用 + `keymap.json` 上書きの確認）、保存先（Storage）、
-  モジュールパック（一覧・状態・エラー表示・有効/無効化・取り込み・アンインストール・再読み込み・フォルダを開く）、
+  モジュールパック（一覧・状態・エラー表示・有効/無効化・実行の許可/取り消し・取り込み・アンインストール・再読み込み・フォルダを開く）、
   モジュール別設定（時計など）。スキーマ駆動、即時保存、項目 / セクションのリセット、検索。同梱フォント:
   Inter / Noto Sans JP / JetBrains Mono。
 - **負荷とメモリ**: ウィンドウ位置を記憶し、トレイに隠れている間は優先度・キャッシュ・モジュールタイマーを設定に従って抑えます。
   `releaseWhenHidden` は保存を確認してから非表示のウィンドウを解放し、表示時にレイアウトと追加ウィンドウを復元します
   （トレイが使える場合のみ）。詳細と実測は [ADR-0009](docs/adr/0009-resource-saving.md)。
 - **データ**: レイアウト / プリセット / テーマ / キーマップ / 設定 / ログ / モジュールパックのカテゴリフォルダ
-  （モジュールパックの有効/無効状態は `modulepack.state.json`、取り込みは隠しステージング/バックアップ経由）。
+  （モジュールパックの有効/無効状態は `modulepack.state.json`、実行同意は `modulepack.grants.json`、取り込みは隠しステージング/バックアップ経由）。
   一時ファイル + rename の原子的書き込み。
   保存先は設定または `location.json` / `LAYOUTAPP_DATA` / `--data-dir` で変更可。
 
@@ -260,8 +262,9 @@ with per-pack status/warnings, enable/disable toggles persisted in `<modulepacks
 files and settings and their modules show the missing placeholder with saved ids intact). M2c adds
 folder/`.lmpack` zip import (confirmation, same-id replacement with downgrade warning and rollback) and
 uninstall; M3a adds manifest `assets` and declared `permissions` (`commands` / `settings`; `files` / `network`
-reserved) validation and display. Pack code is still never imported or executed; running pack code is planned
-for M3b. Shortcuts:
+reserved) validation and display. M3b-1 adds execution consent grants (import confirmation counts as consent;
+allow/revoke in Settings), the `lmpack://` delivery protocol and an asset extension allow-list. Pack code is
+still never imported or executed; sandboxed iframe execution is planned for M3b-2. Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
 flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·

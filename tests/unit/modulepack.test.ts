@@ -15,6 +15,9 @@ import {
   MAX_PACK_PERMISSIONS,
   MAX_SETTING_FIELDS,
   MAX_SETTING_OPTIONS,
+  MODULE_PACK_ASSET_EXTENSIONS,
+  MODULE_PACK_ASSET_MIME_TYPES,
+  modulePackAssetMimeType,
   parseModulePack,
   validateModulePack,
 } from '../../src/shared/modulepack';
@@ -453,6 +456,52 @@ describe('validateModulePack', () => {
     expect(validateModulePack(omitted).ok).toBe(true);
   });
 
+  it('allows only allowlisted lowercase asset extensions and maps MIME types', () => {
+    expect(MODULE_PACK_ASSET_EXTENSIONS).toEqual([
+      'png',
+      'jpg',
+      'jpeg',
+      'gif',
+      'webp',
+      'avif',
+      'svg',
+      'ico',
+      'woff',
+      'woff2',
+      'ttf',
+      'otf',
+      'json',
+      'txt',
+      'md',
+      'csv',
+      'css',
+      'js',
+      'mjs',
+    ]);
+    for (const extension of MODULE_PACK_ASSET_EXTENSIONS) {
+      const path = `assets/file.${extension}`;
+      expect(modulePackAssetMimeType(path)).toBe(MODULE_PACK_ASSET_MIME_TYPES[extension]);
+      const raw = validManifest();
+      raw.assets = [path];
+      expect(validateModulePack(raw).ok).toBe(true);
+    }
+    for (const path of [
+      'assets/file.PNG',
+      'assets/file.Js',
+      'assets/file.html',
+      'assets/file.htm',
+      'assets/file.wasm',
+      'assets/no-extension',
+      'assets/.png',
+      'assets/file.svgz',
+    ]) {
+      expect(modulePackAssetMimeType(path)).toBeNull();
+      const raw = validManifest();
+      raw.assets = [path];
+      expectError(validateModulePack(raw), 'unsupported-asset-type', 'assets[0]');
+    }
+  });
+
   it('validates homepage URLs and caps module count', () => {
     const badUrl = validManifest();
     badUrl.homepage = 'file:///etc/passwd';
@@ -640,6 +689,11 @@ function buildParityCorpus(): {
     manifestCase('assets without permissions', (raw) => {
       delete raw.permissions;
       raw.assets = ['assets/icon.png'];
+    }),
+    manifestCase('all allowlisted asset extensions', (raw) => {
+      raw.assets = MODULE_PACK_ASSET_EXTENSIONS.map(
+        (extension) => `assets/file.${extension}`,
+      );
     }),
   ];
 
@@ -1092,6 +1146,21 @@ function buildParityCorpus(): {
     }),
     manifestCase('asset conflicts with module entry', (raw) => {
       raw.assets = ['modules/scratchpad.js'];
+    }),
+    manifestCase('uppercase asset extension', (raw) => {
+      raw.assets = ['assets/icon.PNG'];
+    }),
+    manifestCase('html asset is not allowed', (raw) => {
+      raw.assets = ['assets/page.html'];
+    }),
+    manifestCase('htm asset is not allowed', (raw) => {
+      raw.assets = ['assets/page.htm'];
+    }),
+    manifestCase('wasm asset is not allowed', (raw) => {
+      raw.assets = ['assets/app.wasm'];
+    }),
+    manifestCase('extensionless asset is not allowed', (raw) => {
+      raw.assets = ['assets/no-extension'];
     }),
   ];
 

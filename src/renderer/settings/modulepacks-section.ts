@@ -9,10 +9,12 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackLoadResult,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledErrorReason,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
 } from '../../shared/modulepack-loader';
+import type { ModulePackConsent } from '../../shared/modulepack-consent';
 import type { PackPermission } from '../../shared/modulepack';
 import { getLang, t } from '../i18n';
 import type { Key } from '../i18n';
@@ -23,6 +25,7 @@ import type { ButtonWidget } from '../ui/button';
 import { showConfirm } from '../ui/confirm';
 import { createToggle } from '../ui/toggle';
 import type { ToggleWidget } from '../ui/toggle';
+import { showModulePackConsentConfirm } from './modulepack-consent-confirm';
 import { showModulePackImportConfirm } from './modulepack-import-confirm';
 import type { SettingsStore } from './store';
 
@@ -136,15 +139,20 @@ export function createModulePacksSection(
   let scan: ModulePackScanResult | null = null;
   const initialEnabled = new Map<string, boolean>();
   const localEnabled = new Map<string, boolean>();
+  const initialConsent = new Map<string, ModulePackConsent>();
+  const localConsent = new Map<string, ModulePackConsent>();
   const listWidgets: Array<{ destroy(): void }> = [];
   const toggles = new Map<string, ToggleWidget>();
   const toggleableIds = new Set<string>();
   const uninstallButtons = new Map<string, ButtonWidget>();
+  const consentButtons = new Map<string, ButtonWidget>();
+  const consentStatuses = new Map<string, HTMLElement>();
   const badges = new Map<string, HTMLElement>();
   const rows = new Map<string, HTMLElement>();
   let restartButton: ButtonWidget | null = null;
   let importInProgress = false;
   let uninstallInProgress = false;
+  let consentInProgress = false;
   let pendingRestart = false;
 
   openFolder.el.disabled = host.kind === 'browser';
@@ -160,12 +168,14 @@ export function createModulePacksSection(
     toggles.clear();
     toggleableIds.clear();
     uninstallButtons.clear();
+    consentButtons.clear();
+    consentStatuses.clear();
     badges.clear();
     rows.clear();
   }
 
   function isBusy(): boolean {
-    return loading || importInProgress || uninstallInProgress;
+    return loading || importInProgress || uninstallInProgress || consentInProgress;
   }
 
   // While an import/uninstall (or a reload) runs, every control that could
@@ -177,6 +187,7 @@ export function createModulePacksSection(
     importFolderButton.setDisabled(disabled);
     reloadButton.setDisabled(disabled);
     for (const button of uninstallButtons.values()) button.setDisabled(disabled);
+    for (const button of consentButtons.values()) button.setDisabled(disabled);
     for (const [id, toggle] of toggles) {
       toggle.el.disabled = disabled || !toggleableIds.has(id);
     }
@@ -191,6 +202,9 @@ export function createModulePacksSection(
   function hasPending(): boolean {
     for (const [id, enabled] of localEnabled) {
       if (initialEnabled.get(id) !== enabled) return true;
+    }
+    for (const [id, consent] of localConsent) {
+      if (initialConsent.get(id) !== consent) return true;
     }
     return false;
   }
@@ -221,6 +235,60 @@ export function createModulePacksSection(
     badge.className = `settings-badge modulepack-badge ${
       enabled ? 'modulepack-badge--enabled' : 'modulepack-badge--disabled'
     }`;
+  }
+
+  function updateConsentState(packId: string, consent: ModulePackConsent): void {
+    const row = rows.get(packId);
+    if (row) row.dataset.modulepackConsent = consent;
+    const status = consentStatuses.get(packId);
+    if (!status) return;
+    status.textContent =
+      consent === 'granted'
+        ? t('settings.modulepacks.consent.granted')
+        : t('settings.modulepacks.consent.required');
+    status.className = `modulepack-meta-value modulepack-consent-status ${
+      consent === 'granted'
+        ? 'modulepack-consent-status--granted'
+        : 'modulepack-consent-status--required'
+    }`;
+  }
+
+  async function changeConsent(pack: ModulePackLoadResult, grant: boolean): Promise<void> {
+    if (disposed || isBusy()) return;
+    const id = packKey(pack);
+    const name = pack.manifest ? pack.manifest.name[getLang()] : pack.dirName;
+    if (grant) {
+      const confirmed = await showModulePackConsentConfirm({ name, permissions: pack.permissions });
+      if (!confirmed || disposed) return;
+    }
+    consentInProgress = true;
+    syncBusyControls();
+    showMessage('', false);
+    let result: ModulePackSetConsentResult;
+    try {
+      result = await host.setModulePackConsent(id, grant);
+    } catch (error) {
+      result = { ok: false, reason: 'write-failed' };
+      console.warn('module pack consent change failed', error);
+    }
+    if (disposed) return;
+    try {
+      if (result.ok) {
+        const consent: ModulePackConsent = grant ? 'granted' : 'required';
+        localConsent.set(id, consent);
+        updateConsentState(id, consent);
+        pendingRestart = true;
+        await reloadPacks(false, true);
+      } else {
+        showMessage(reasonText(result.reason), true);
+      }
+    } finally {
+      consentInProgress = false;
+      if (!disposed) {
+        syncBusyControls();
+        updateRestartNotice();
+      }
+    }
   }
 
   async function togglePack(pack: ModulePackLoadResult, next: boolean): Promise<void> {
@@ -422,6 +490,7 @@ export function createModulePacksSection(
     const id = packKey(pack);
     const lang: Lang = getLang();
     const enabled = localEnabled.get(id) ?? pack.enabled;
+    const consent = localConsent.get(id) ?? pack.consent;
     const manifest = pack.manifest;
     const name = manifest ? manifest.name[lang] : pack.dirName;
     const item = h('div', 'modulepack-item');
@@ -429,6 +498,7 @@ export function createModulePacksSection(
     item.dataset.dirName = pack.dirName;
     item.dataset.modulepackStatus = pack.status;
     item.dataset.modulepackEnabled = String(enabled);
+    item.dataset.modulepackConsent = consent;
     const row = h('div', 'modulepack-row');
     const info = h('div', 'modulepack-info');
     info.append(h('div', 'modulepack-name', name));
@@ -453,6 +523,27 @@ export function createModulePacksSection(
       meta.append(
         metaRow(t('settings.modulepacks.permissions'), permissionsLabel(pack.permissions)),
       );
+      if (pack.status === 'ok') {
+        const consentRow = h('div', 'modulepack-meta-row');
+        consentRow.dataset.modulepackConsentRow = 'true';
+        const consentStatus = h(
+          'span',
+          `modulepack-meta-value modulepack-consent-status ${
+            consent === 'granted'
+              ? 'modulepack-consent-status--granted'
+              : 'modulepack-consent-status--required'
+          }`,
+          consent === 'granted'
+            ? t('settings.modulepacks.consent.granted')
+            : t('settings.modulepacks.consent.required'),
+        );
+        consentStatuses.set(id, consentStatus);
+        consentRow.append(
+          h('span', 'modulepack-meta-label', t('settings.modulepacks.consent')),
+          consentStatus,
+        );
+        meta.append(consentRow);
+      }
       meta.append(
         metaRow(
           t('settings.modulepacks.assets'),
@@ -482,6 +573,20 @@ export function createModulePacksSection(
       toggleableIds.add(id);
       listWidgets.push(toggle);
       controls.append(toggle.el);
+
+      const grantable = consent !== 'granted';
+      const consentButton = createButton({
+        label: grantable
+          ? t('settings.modulepacks.consent.grant')
+          : t('settings.modulepacks.consent.revoke'),
+        className: grantable ? 'modulepack-consent-grant' : 'modulepack-consent-revoke',
+        onClick: () => void changeConsent(pack, grantable),
+      });
+      if (grantable) consentButton.el.dataset.modulepackConsentGrant = id;
+      else consentButton.el.dataset.modulepackConsentRevoke = id;
+      consentButtons.set(id, consentButton);
+      listWidgets.push(consentButton);
+      controls.append(consentButton.el);
     } else {
       const toggle = createToggle({
         label: '',
@@ -564,10 +669,14 @@ export function createModulePacksSection(
     clearList();
     initialEnabled.clear();
     localEnabled.clear();
+    initialConsent.clear();
+    localConsent.clear();
     for (const pack of next.packs) {
       const id = packKey(pack);
       initialEnabled.set(id, pack.enabled);
       localEnabled.set(id, pack.enabled);
+      initialConsent.set(id, pack.consent);
+      localConsent.set(id, pack.consent);
     }
     appendBuiltinRow();
     if (next.packs.length === 0) {

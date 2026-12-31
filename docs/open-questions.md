@@ -405,3 +405,13 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   provisional permissions, which are rejected as unknown). Validator error codes added:
   `reserved-permission`, `asset-conflict`; asset missing imports use `missing-asset`.
 
+- 2027-01-01 (M3b-1): implemented execution consent (grants), the `lmpack://` protocol and the
+  asset extension allow-list (ADR-0010 M3b-1 notes); no pack code runs yet and no iframe is
+  created. Open: per-module dedicated storage (a pack-private data area) is an M3c candidate
+  alongside the reserved `files` permission; whether consent revocation must take effect
+  immediately instead of on next launch is unresolved (currently restart-only, like
+  enable/disable); isolation measurements (Node/host-DOM/network reachability from the
+  sandboxed iframe, resource exhaustion) are M3b-2 work and must pass before the v1 API
+  widens. Grant parsing is strict: one malformed entry corrupts the whole grants file
+  (all packs unconsented, raw backup kept).
+

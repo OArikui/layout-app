@@ -178,7 +178,10 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
     await expect
       .poll(() => existsSync(join(dataDir, 'modulepacks', 'acme.tools', 'modulepack.json')))
       .toBe(true);
-    expect(readdirSync(join(dataDir, 'modulepacks'))).toEqual(['acme.tools']);
+    expect(readdirSync(join(dataDir, 'modulepacks')).sort()).toEqual([
+      'acme.tools',
+      'modulepack.grants.json',
+    ]);
 
     await closeApp(app);
     // Seed per-module settings now that the pack is installed, so uninstall
@@ -236,7 +239,11 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
       /再起動が必要|Restart required/,
     );
     await expect.poll(() => existsSync(join(dataDir, 'modulepacks', 'acme.tools'))).toBe(false);
-    expect(readdirSync(join(dataDir, 'modulepacks'))).toEqual([]);
+    expect(readdirSync(join(dataDir, 'modulepacks'))).toEqual(['modulepack.grants.json']);
+    const grantsAfter = JSON.parse(
+      readFileSync(join(dataDir, 'modulepacks', 'modulepack.grants.json'), 'utf8'),
+    ) as { grants: Record<string, unknown> };
+    expect(grantsAfter.grants).not.toHaveProperty('acme.tools');
     const settingsAfter = JSON.parse(
       readFileSync(join(dataDir, 'settings', 'settings.json'), 'utf8'),
     ) as { editors: Record<string, unknown> };

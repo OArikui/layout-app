@@ -54,7 +54,17 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
 
   const title = h('div', 'dlg-title', t('settings.modulepacks.import.confirmTitle'));
   title.id = titleId;
-  box.append(title, h('div', 'dlg-message', t('settings.modulepacks.import.confirmIntro')));
+  const executionWarning = h(
+    'div',
+    'modulepack-import-warning modulepack-import-warning--danger',
+    t('settings.modulepacks.import.executionWarning'),
+  );
+  executionWarning.dataset.importExecutionWarning = 'true';
+  box.append(
+    title,
+    h('div', 'dlg-message', t('settings.modulepacks.import.confirmIntro')),
+    executionWarning,
+  );
 
   const details = h('div', 'modulepack-import-details');
   details.append(
@@ -90,6 +100,21 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
     );
     replaceWarning.dataset.importReplaceWarning = 'true';
     details.append(replaceWarning);
+    if (summary.existingPermissions !== undefined) {
+      const newlyAdded = summary.permissions.filter(
+        (permission) => !summary.existingPermissions?.includes(permission),
+      );
+      if (newlyAdded.length > 0) {
+        const added = detailRow(
+          t('settings.modulepacks.import.addedPermissions'),
+          permissionsLabel(newlyAdded),
+          'addedPermissions',
+        );
+        added.classList.add('modulepack-import-added-permissions');
+        added.dataset.importAddedPermissions = 'true';
+        details.append(added);
+      }
+    }
   }
   if (summary.downgrade) {
     const downgradeWarning = h(

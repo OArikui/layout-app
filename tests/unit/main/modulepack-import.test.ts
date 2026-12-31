@@ -30,6 +30,7 @@ import {
   type ModulePackSetEnabledResult,
 } from '../../../src/shared/modulepack-loader';
 import { scanModulePacks } from '../../../src/main/modulepacks';
+import type { ModulePackGrant } from '../../../src/shared/modulepack-consent';
 import {
   createModulePackController,
   createModulePackQueue,
@@ -170,6 +171,9 @@ interface Harness {
   installer: ModulePackInstaller;
   packsDir: string;
   removeDisabled: ReturnType<typeof vi.fn>;
+  recordGrant: ReturnType<typeof vi.fn>;
+  clearGrant: ReturnType<typeof vi.fn>;
+  restoreGrant: ReturnType<typeof vi.fn>;
 }
 
 function makeHarness(
@@ -179,20 +183,53 @@ function makeHarness(
     tokenTtlMs?: number;
     hooks?: ModulePackImportHooks;
     removeDisabled?: (packId: string) => Promise<ModulePackSetEnabledResult>;
+    recordGrant?: (
+      packId: string,
+      permissions: readonly string[],
+      version: string,
+    ) => Promise<ModulePackSetEnabledResult>;
+    clearGrant?: (packId: string) => Promise<ModulePackSetEnabledResult>;
+    snapshotGrant?: (packId: string) => Promise<ModulePackGrant | null>;
+    restoreGrant?: (
+      packId: string,
+      grant: ModulePackGrant | null,
+    ) => Promise<ModulePackSetEnabledResult>;
   } = {},
 ): Harness {
   const packsDir = options.packsDir ?? join(root, 'packs');
   const removeDisabled = vi.fn(async (_packId: string): Promise<ModulePackSetEnabledResult> =>
     options.removeDisabled ? options.removeDisabled(_packId) : { ok: true },
   );
+  const recordGrant = vi.fn(
+    async (
+      packId: string,
+      permissions: readonly string[],
+      version: string,
+    ): Promise<ModulePackSetEnabledResult> =>
+      options.recordGrant ? options.recordGrant(packId, permissions, version) : { ok: true },
+  );
+  const clearGrant = vi.fn(async (packId: string): Promise<ModulePackSetEnabledResult> =>
+    options.clearGrant ? options.clearGrant(packId) : { ok: true },
+  );
+  const snapshotGrant = vi.fn(async (packId: string) =>
+    options.snapshotGrant ? options.snapshotGrant(packId) : null,
+  );
+  const restoreGrant = vi.fn(
+    async (packId: string, grant: ModulePackGrant | null): Promise<ModulePackSetEnabledResult> =>
+      options.restoreGrant ? options.restoreGrant(packId, grant) : { ok: true },
+  );
   const installer = createModulePackInstaller({
     packsDir,
     removeDisabled,
+    recordGrant,
+    clearGrant,
+    snapshotGrant,
+    restoreGrant,
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return { installer, packsDir, removeDisabled };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, restoreGrant };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {
@@ -1072,6 +1109,11 @@ describe('module pack review fixes', () => {
       packsDir,
       runExclusive: queue,
       removeDisabled: (packId) => controller.removeDisabledWithinExclusive(packId),
+      recordGrant: (packId, permissions, version) =>
+        controller.recordGrantWithinExclusive(packId, permissions, version),
+      clearGrant: (packId) => controller.clearGrantWithinExclusive(packId),
+      snapshotGrant: (packId) => controller.snapshotGrantWithinExclusive(packId),
+      restoreGrant: (packId, grant) => controller.restoreGrantWithinExclusive(packId, grant),
     });
     // Uninstall and a disable toggle race: whichever order the queue picks,
     // no disabled entry may survive for a pack that no longer exists.
