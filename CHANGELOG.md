@@ -162,6 +162,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the SDK. Host CSP gains only `frame-src lmpack:`; subframes get no preload. Updated
   ADR-0010 (M3b-1 notes), DESIGN §8, design-module-runtime §9, README, manual checklist,
   E2E coverage and open questions.
+- M3b-2: sandboxed iframe runtime, bridge API v1 and `keymap[]` registration. Valid + enabled +
+  consented packs run one iframe per area instance (`sandbox="allow-scripts"` only, opaque origin,
+  `allow=""`, `referrerpolicy="no-referrer"`, `lmpack://<packId>/?module=<id>`); unconsented packs keep
+  the declarative placeholder (now stating consent is required). The shell embeds nonce'd base CSS
+  (theme-token fallbacks) and the SDK (`src/main/modulepack-sdk.js` via `?raw`); the SDK accepts
+  `lm:init` from the parent exactly once, imports the entry, and calls `activate(api)` with
+  packId/moduleId/lang/root/theme/assetUrl/commands/settings/log plus theme/lang/visibility/dispose
+  subscriptions; nothing is exposed globally. Bridge v1 over a transferred MessagePort
+  (`{v:1,id,kind,method,params?,result?,error?}`): `commands.register/unregister` (`commands`),
+  `settings.get` (own values, read-only, `settings`), `log.write` (no permission, length-capped);
+  host events `command.invoke`, `settings.changed`, `lifecycle.visible/dispose`, `theme.changed`,
+  `lang.changed`; strict shape/length validation, 200 msg/s rate limit with disconnect on flooding,
+  10 s request timeout, 5 s watchdog ping with an unresponsive overlay (reload/disable) after 15 s.
+  Manifest `keymap[]` registers as host commands `module:<storedId>:<command>` in scope
+  `editor:<storedId>`; unregistered commands warn and do nothing, keys already bound globally are
+  disabled individually with Settings diagnostics, and `keymap.json` overrides win over editor
+  defaults. Unhandled non-IME keydowns inside the iframe are forwarded to the host. Cross-pack
+  asset reads are refused by a per-launch per-pack token in asset URLs
+  (`lmpack://<host>/<token>/<path>`, embedded in the shell; `api.assetUrl()` builds them) plus a
+  Referer host check, because CSP host-source matching does not pin custom schemes to one host and
+  opaque-origin requests carry no Referer; the scheme is registered with `corsEnabled` so module
+  imports from the opaque origin work under the shell CSP. New docs/module-api.md and
+  docs/module-api.d.ts; fixture packs under tests/fixtures/modulepacks with runtime E2E
+  (rendering, keymap command from host and iframe focus, settings get/change, permission-denied,
+  `window.layoutHost` undefined, `parent.document`/`localStorage` throw, CSP inline-script/fetch
+  block, cross-pack fetch/import block, unconsented pack never runs) and an opt-in `@probe`
+  isolation spec (infinite-loop module; not in normal CI). Updated ADR-0010 (M3b-2 notes),
+  DESIGN §8, design-module-runtime §9, README, manual checklist, E2E coverage and open questions.
 
 ## [0.2.0] - Unreleased
 

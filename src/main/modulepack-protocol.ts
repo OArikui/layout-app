@@ -1,7 +1,8 @@
 /**
  * `lmpack://` protocol support for module pack shells and declared assets
- * (M3b-1). No pack code is imported or evaluated here: the shell is an empty
- * HTML document and assets are served with fixed MIME types from an extension
+ * (M3b-1, shell runtime in M3b-2). Pack code is never imported or evaluated
+ * in the main process: the shell is a generated HTML document carrying the
+ * bridge SDK, and assets are served with fixed MIME types from an extension
  * allowlist. Registry changes apply on the next launch.
  */
 import { randomBytes } from 'node:crypto';
@@ -17,6 +18,7 @@ import { MAX_MODULE_PACK_FILE_BYTES } from '../shared/modulepack-loader';
 import type { ModulePackLoadResult } from '../shared/modulepack-loader';
 import { isModulePackExecutable } from '../shared/modulepack-consent';
 import type { ModulePackGrant } from '../shared/modulepack-consent';
+import modulePackSdkSource from './modulepack-sdk.js?raw';
 
 export const MODULEPACK_PROTOCOL_SCHEME = 'lmpack';
 
@@ -29,6 +31,13 @@ export interface ModulePackRegistryPack {
   readonly packId: string;
   readonly packDir: string;
   readonly version: string;
+  /**
+   * Per-launch capability token embedded in the shell. Asset URLs are
+   * `lmpack://<host>/<token>/<path>` so one pack cannot read another pack's
+   * files: CSP host-source matching does not reliably pin custom schemes to
+   * one host, and opaque-origin requests carry no Referer to check.
+   */
+  readonly token: string;
   /** Module id -> pack-relative entry file. */
   readonly modules: ReadonlyMap<string, ModulePackRegistryFile>;
   /** Pack-relative declared asset/entry path -> fixed MIME. */
@@ -62,6 +71,7 @@ export function createModulePackRegistry(
   packs: readonly ModulePackLoadResult[],
   packsDir: string,
   grants?: Readonly<Record<string, ModulePackGrant>>,
+  options: { token?: () => string } = {},
 ): ModulePackRegistry {
   const registry = new Map<string, ModulePackRegistryPack>();
   for (const pack of packs) {
@@ -87,6 +97,7 @@ export function createModulePackRegistry(
       packId: manifest.id,
       packDir: resolve(packsDir, pack.dirName),
       version: manifest.version,
+      token: (options.token ?? (() => randomBytes(16).toString('hex')))(),
       modules,
       files,
     });
@@ -97,6 +108,8 @@ export function createModulePackRegistry(
 export interface ModulePackProtocolRequest {
   readonly url: string;
   readonly method: string;
+  /** Lower-cased request headers, when the caller can supply them. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface ModulePackProtocolResponse {
@@ -272,8 +285,42 @@ async function inspectServedFile(
   return { kind: 'missing' };
 }
 
-function shellHtml(): string {
-  return '<!doctype html>\n<html><head><meta charset="utf-8"></head><body></body></html>\n';
+/**
+ * Base styles for the shell. Theme tokens arrive live from the host via the
+ * bridge (`--lm-*` custom properties); the values here are only the dark
+ * fallback shown before init. Modules may override everything in `#lm-root`.
+ */
+const SHELL_BASE_CSS = [
+  ':root{color-scheme:dark;',
+  '--lm-bg:#303030;--lm-surface:#3d3d3d;--lm-header:#303030;--lm-border:#1d1d1d;',
+  '--lm-text:#e6e6e6;--lm-text-dim:#9d9d9d;--lm-highlight:#4772b3;--lm-active:#5680c2;',
+  '--lm-danger:#d4524a;--lm-warning:#e0a030;--lm-success:#5aa469;',
+  '--lm-font-ui:system-ui,sans-serif;--lm-font-mono:ui-monospace,monospace;',
+  '--lm-font-size:13px;--lm-radius:4px}',
+  '*{box-sizing:border-box}',
+  'html,body{margin:0;padding:0;height:100%}',
+  'body{background:var(--lm-bg);color:var(--lm-text);',
+  'font-family:var(--lm-font-ui);font-size:var(--lm-font-size)}',
+  '#lm-root{height:100%;overflow:auto}',
+].join('');
+
+/**
+ * Generates the shell document: nonce'd base CSS + SDK, an empty `#lm-root`
+ * for the module, and nothing else. The SDK source is a build-time constant;
+ * it must never contain a closing script tag.
+ */
+export function buildModulePackShellHtml(nonce: string, token: string): string {
+  if (modulePackSdkSource.includes('</script')) {
+    throw new Error('module pack SDK source must not contain </script');
+  }
+  return [
+    '<!doctype html>\n<html><head><meta charset="utf-8">',
+    `<meta name="lm-token" content="${token}">`,
+    `<style nonce="${nonce}">${SHELL_BASE_CSS}</style>`,
+    '</head><body><div id="lm-root"></div>',
+    `<script nonce="${nonce}">\n${modulePackSdkSource}\n</script>`,
+    '</body></html>\n',
+  ].join('');
 }
 
 /**
@@ -291,6 +338,15 @@ export async function handleModulePackRequest(
   }
   const parsed = parseRequestUrl(request.url);
   if (parsed === null) return errorResponse(400, 'Bad Request');
+  // Cross-pack reads: CSP host-source matching does not reliably pin custom
+  // schemes to one host, so a request referred from another pack's shell or
+  // entry is refused here as well. The host renderer (file://) loading the
+  // shell itself is not a pack referer and stays allowed.
+  const referer = request.headers?.['referer'];
+  if (referer !== undefined && referer.startsWith(PACK_FILES_PREFIX)) {
+    const refererHost = referer.slice(PACK_FILES_PREFIX.length).split('/')[0] ?? '';
+    if (refererHost !== parsed.host) return errorResponse(403, 'Forbidden');
+  }
   const pack = registry.packs.get(parsed.host);
   if (pack === undefined) return errorResponse(404, 'Not Found');
 
@@ -303,7 +359,7 @@ export async function handleModulePackRequest(
       return errorResponse(403, 'Forbidden');
     }
     const nonce = (options.nonce ?? (() => randomBytes(16).toString('base64')))();
-    const html = Buffer.from(shellHtml(), 'utf8');
+    const html = Buffer.from(buildModulePackShellHtml(nonce, pack.token), 'utf8');
     return {
       status: 200,
       headers: {
@@ -312,16 +368,23 @@ export async function handleModulePackRequest(
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Access-Control-Allow-Origin': '*',
+        // Keep the pack host in subresource Referer so cross-pack reads can
+        // be refused above; same-origin here means same lmpack host.
+        'Referrer-Policy': 'same-origin',
         'Content-Security-Policy': buildModulePackCsp(parsed.host, nonce),
       },
       body: method === 'HEAD' ? null : html,
     };
   }
 
-  const registered = pack.files.get(parsed.relative);
+  // Asset URLs carry the pack's per-launch token as the first segment;
+  // without it (including another pack guessing the path) nothing is served.
+  if (parsed.segments[0] !== pack.token) return errorResponse(404, 'Not Found');
+  const relative = parsed.segments.slice(1).join('/');
+  const registered = pack.files.get(relative);
   if (registered === undefined) return errorResponse(404, 'Not Found');
-  if (registered.file !== parsed.relative) return errorResponse(404, 'Not Found');
-  const inspected = await inspectServedFile(pack.packDir, parsed.segments);
+  if (registered.file !== relative) return errorResponse(404, 'Not Found');
+  const inspected = await inspectServedFile(pack.packDir, parsed.segments.slice(1));
   if (inspected.kind === 'missing') return errorResponse(404, 'Not Found');
   if (inspected.kind === 'forbidden') return errorResponse(403, 'Forbidden');
   if (inspected.kind === 'too-large') return errorResponse(413, 'Payload Too Large');
@@ -341,6 +404,7 @@ export async function handleModulePackRequest(
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Access-Control-Allow-Origin': '*',
+      'Referrer-Policy': 'same-origin',
     },
     body: method === 'HEAD' ? null : bytes,
   };

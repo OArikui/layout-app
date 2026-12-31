@@ -415,3 +415,17 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   widens. Grant parsing is strict: one malformed entry corrupts the whole grants file
   (all packs unconsented, raw backup kept).
 
+- 2027-01-01 (M3b-2): sandboxed iframe runtime, bridge API v1 and `keymap[]` registration
+  implemented (ADR-0010 M3b-2 notes, `docs/module-api.md`). Isolation measurements:
+  E2E confirms `window.layoutHost` is undefined inside the iframe, `parent.document` and
+  `localStorage` throw, inline scripts and fetch are blocked by the shell CSP, and
+  cross-pack fetch/import are blocked (per-launch per-pack token in asset URLs, after
+  measuring that CSP host-source matching does not pin the custom scheme to one host and
+  opaque-origin requests carry no Referer). Infinite-loop probe
+  (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`):
+  on the Linux VM (xvfb) the host stayed responsive (`hostResponsive=true`, evaluate 5 ms),
+  i.e. the iframe got its own process there. **ASTRO-PC (Windows) probe result still to be
+  recorded**; if the host freezes there, stronger isolation (separate process) is the
+  follow-up, not an M3b-2 fix. Open: per-module dedicated storage and file/network APIs
+  (M3c), immediate consent revocation, per-module permission granularity.
+

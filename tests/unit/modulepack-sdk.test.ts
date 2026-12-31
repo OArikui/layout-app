@@ -1,0 +1,157 @@
+// @vitest-environment node
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import sdkSource from '../../src/main/modulepack-sdk.js?raw';
+
+/**
+ * Runs the embedded SDK in a plain Node child process (so its dynamic
+ * import() behaves like a browser's) against a fake window/document and a
+ * real MessageChannel, with the module entry as a data: URL. This pins the
+ * wire format the host bridge expects without needing Electron; the real
+ * sandboxed-iframe behavior is covered by the runtime e2e.
+ */
+const HARNESS = `
+import { readFileSync } from 'node:fs';
+const sdkSource = readFileSync(process.argv[2], 'utf8');
+const root = { dataset: {} };
+const listeners = new Map();
+const parent = { name: 'host' };
+const styleProps = new Map();
+globalThis.window = {
+  parent,
+  location: { href: 'lmpack://acme.tools/?module=panel' },
+  setTimeout,
+  clearTimeout,
+  addEventListener: (type, fn) => {
+    const list = listeners.get(type) ?? [];
+    list.push(fn);
+    listeners.set(type, list);
+  },
+};
+globalThis.document = {
+  querySelector: () => ({ getAttribute: () => 'tok123' }),
+  getElementById: () => root,
+  documentElement: {
+    lang: '',
+    style: { setProperty: (name, value) => styleProps.set(name, value) },
+  },
+};
+await import('data:text/javascript,' + encodeURIComponent(sdkSource));
+const channel = new MessageChannel();
+const received = [];
+channel.port1.addEventListener('message', (event) => {
+  const message = event.data;
+  received.push(message);
+  if (message.kind === 'request') {
+    channel.port1.postMessage({
+      v: 1,
+      id: message.id,
+      kind: 'response',
+      method: message.method,
+      result: message.method === 'settings.get' ? { wrap: true } : null,
+    });
+  }
+});
+channel.port1.start();
+const entry =
+  'data:text/javascript,' +
+  encodeURIComponent(
+    \`export async function activate(api) {
+       api.root.dataset.pack = api.packId;
+       api.root.dataset.asset = api.assetUrl('assets/icon.png');
+       await api.commands.register('toggle', () => {
+         api.root.dataset.toggled = 'yes';
+       });
+       const values = await api.settings.get();
+       api.root.dataset.wrap = String(values.wrap);
+     }\`,
+  );
+const init = {
+  data: {
+    type: 'lm:init',
+    protocol: 1,
+    packId: 'acme.tools',
+    moduleId: 'panel',
+    entry,
+    lang: 'en',
+    theme: { bg: '#111111' },
+  },
+  source: parent,
+  ports: [channel.port2],
+};
+for (const fn of listeners.get('message') ?? []) {
+  fn({ ...init, source: { name: 'attacker' } });
+}
+const forgedReceived = received.length;
+for (const fn of listeners.get('message') ?? []) fn(init);
+const waitFor = async (predicate) => {
+  for (let i = 0; i < 200; i += 1) {
+    if (predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return false;
+};
+const ready = await waitFor(() =>
+  received.some((m) => m.kind === 'event' && m.method === 'lifecycle.ready'),
+);
+channel.port1.postMessage({
+  v: 1, id: null, kind: 'event', method: 'command.invoke', params: { id: 'toggle' },
+});
+await waitFor(() => root.dataset.toggled === 'yes');
+channel.port1.postMessage({
+  v: 1, id: 77, kind: 'request', method: 'lifecycle.ping', params: {},
+});
+await waitFor(() => received.some((m) => m.kind === 'response' && m.id === 77));
+console.log(JSON.stringify({
+  forgedReceived,
+  ready,
+  dataset: root.dataset,
+  themeBg: styleProps.get('--lm-bg') ?? null,
+  received,
+  globalLm: typeof globalThis.lm,
+}));
+process.exit(0);
+`;
+
+describe('module pack SDK', () => {
+  it('exposes nothing globally and speaks bridge protocol v1', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'layoutapp-sdk-'));
+    const sdkPath = join(dir, 'sdk.js');
+    const harnessPath = join(dir, 'harness.mjs');
+    writeFileSync(sdkPath, sdkSource, 'utf8');
+    writeFileSync(harnessPath, HARNESS, 'utf8');
+    const stdout = execFileSync(process.execPath, [harnessPath, sdkPath], {
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '{}') as {
+      forgedReceived: number;
+      ready: boolean;
+      dataset: Record<string, string>;
+      themeBg: string | null;
+      received: Array<Record<string, unknown>>;
+      globalLm: string;
+    };
+    expect(result.globalLm).toBe('undefined');
+    expect(result.forgedReceived).toBe(0);
+    expect(result.ready).toBe(true);
+    expect(result.dataset['pack']).toBe('acme.tools');
+    expect(result.dataset['wrap']).toBe('true');
+    expect(result.dataset['asset']).toBe('lmpack://acme.tools/tok123/assets/icon.png');
+    expect(result.dataset['toggled']).toBe('yes');
+    expect(result.themeBg).toBe('#111111');
+    expect(
+      result.received.some(
+        (message) =>
+          message['method'] === 'commands.register' &&
+          (message['params'] as Record<string, unknown>)['id'] === 'toggle',
+      ),
+    ).toBe(true);
+    expect(
+      result.received.some((message) => message['kind'] === 'response' && message['id'] === 77),
+    ).toBe(true);
+  });
+});

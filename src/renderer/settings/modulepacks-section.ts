@@ -19,7 +19,10 @@ import type { PackPermission } from '../../shared/modulepack';
 import { getLang, t } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
-import { setModulePackCatalog } from '../modulepack-status';
+import {
+  getModulePackKeymapDiagnostics,
+  setModulePackCatalog,
+} from '../modulepack-status';
 import { createButton } from '../ui/button';
 import type { ButtonWidget } from '../ui/button';
 import { showConfirm } from '../ui/confirm';
@@ -692,12 +695,13 @@ export function createModulePacksSection(
     } else {
       for (const pack of next.packs) appendPack(pack);
     }
-    if (next.warnings.length > 0) {
+    const diagnostics = [...next.warnings, ...getModulePackKeymapDiagnostics()];
+    if (diagnostics.length > 0) {
       warningsBox.append(
         h('div', 'modulepack-details-title', t('settings.modulepacks.diagnostics')),
       );
       const warningList = h('ul', 'modulepacks-scan-warning-list');
-      for (const warning of next.warnings) {
+      for (const warning of diagnostics) {
         warningList.append(h('li', 'modulepacks-scan-warning', warning));
       }
       warningsBox.append(warningList);

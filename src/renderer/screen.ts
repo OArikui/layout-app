@@ -1144,7 +1144,14 @@ export class Screen {
       }
     }
 
-    const areaId = this.hoveredId;
+    // Keys forwarded from a sandboxed module iframe target the iframe
+    // element; resolve its owning area so the module keymap still applies
+    // when the pointer is elsewhere.
+    const targetAreaId =
+      target instanceof HTMLElement
+        ? target.closest('.area')?.getAttribute('data-area-id')
+        : null;
+    const areaId = this.hoveredId ?? targetAreaId ?? null;
     // 1) カーソル下エリアのエディタ固有キーマップ
     if (areaId) {
       const v = this.views.get(areaId);

@@ -138,6 +138,14 @@ module layout and an invalid pack folder if checking diagnostics.
       `modulepack.grants.json`. Corrupt `modulepack.grants.json` (or one malformed entry): every pack
       shows consent required with one warning and the raw file is kept as `modulepack.grants.bak.json`.
       No pack code runs yet (placeholder only).
+- [ ] **Consented pack execution (M3b-2).** With a consented pack installed, place its module in an
+      area: it renders inside the area, its `keymap[]` key fires the registered command both with
+      host focus and after clicking into the module, host shortcuts (Ctrl+Space maximize) still work
+      while the module has focus, and changing the module's settings in Settings updates it live.
+      Theme and language switches update the module. An unconsented pack shows the consent-required
+      placeholder and never runs. A key that collides with a global binding is listed in
+      Settings > Module packs diagnostics and does not fire. A module that hangs shows the
+      unresponsive overlay with reload/disable after ~15 s.
 - [ ] **Asset extension allow-list.** Declare an asset with an uppercase or disallowed extension
       (`.PNG`, `.html`, `.wasm`, no extension): import/reload rejects it as `unsupported-asset-type`
       with a localized message; allow-listed assets (png/css/json/js etc.) still import.

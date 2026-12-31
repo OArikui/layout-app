@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1〜M3b-1 実装済み。コード実行は M3b-2 以降で未実装）
+## 8. モジュール / モジュールパック設計（M1〜M3b-2 実装済み。ファイル/ネットワーク API は M3c 以降）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -359,15 +359,45 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   `frame-src lmpack:` のみ追加。iframe 作成・コード実行・`keymap[]` 登録は M3b-2。
   詳細は ADR-0010「M3b-1 実装メモ」と `docs/design-module-runtime.md` §9。
 
+**M3b-2 実装済み: サンドボックス iframe 実行・ブリッジ API v1・`keymap[]` 実登録**:
+
+- valid・有効・同意済みパックだけが実モジュールとして登録され、エリアごとに 1 iframe
+  （`sandbox="allow-scripts"` のみ、不透明オリジン、`allow=""`、`referrerpolicy="no-referrer"`、
+  `lmpack://<packId>/?module=<id>`）で動く。未同意パックは同意が必要な旨のプレースホルダ。
+  エリアを閉じる/切替で dispose、非表示で `lifecycle.visible`。
+- シェルに nonce 付きベース CSS（テーマトークンのフォールバック）と SDK
+  （`src/main/modulepack-sdk.js`、`?raw` 埋め込み）を入れ、SDK は親からの `lm:init` を
+  1 回だけ受けてエントリを import し `activate(api)` を呼ぶ。api は
+  packId/moduleId/lang/root/theme/assetUrl/commands/settings/log と
+  テーマ・言語・可視性・dispose 購読。グローバル露出なし。詳細は `docs/module-api.md`。
+- ブリッジ v1 は MessagePort 上の `{v:1,id,kind,method,params?,result?,error?}`。
+  `commands.register/unregister`（権限 `commands`）、`settings.get`（自モジュール値のみ
+  読取専用、権限 `settings`）、`log.write`（権限なし・長さ制限）。host→iframe は
+  `command.invoke` / `settings.changed` / `lifecycle.visible` / `lifecycle.dispose` /
+  `theme.changed` / `lang.changed`。形状・長さの厳格検証、200msg/s レート制限
+  （洪水で切断）、10 秒タイムアウト、5 秒 ping / 15 秒無応答で再読み込み・無効化つき
+  オーバーレイ。純粋ロジックは `src/renderer/modulepack-bridge.ts` に分離。
+- `keymap[]` は host コマンド `module:<保存ID>:<command>`、スコープ `editor:<保存ID>` で
+  実登録。未登録コマンドは警告のみで無動作、グローバル束縛と衝突するキーはそのキーだけ
+  無効化して設定画面の診断に表示、`keymap.json` 上書きが最優先。iframe 内の未処理・
+  非 IME キーはホストへ転送する。
+- 他パックのアセット読み取りは、起動ごと・パック別トークンを URL に入れる
+  （`lmpack://<host>/<token>/<path>`、シェルに埋め込み、`api.assetUrl()` で生成）ことで
+  拒否する。CSP の host-source はカスタムスキームを 1 ホストに固定できず、不透明
+  オリジンのリクエストには Referer も無いため。Referer がある場合のホスト照合も併用。
+  スキームは `corsEnabled` で登録し、不透明オリジンからのモジュール import を
+  シェル CSP の範囲で許可する。
+- 隔離プローブ（無限ループ、`@probe`、通常 CI 除外）でホスト応答性を実測する。
+  結果は `docs/open-questions.md`。
+
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
 自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
 代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装（M3b-2 以降 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、
-モジュール `keymap[]` の登録、モジュール用サンドボックス（iframe）の生成、MessageChannel API。M2a で読み取り専用
-ローダーと宣言のみのプレースホルダー、M2b で設定画面の一覧と有効/無効化、M2c でフォルダ/zip の
-インストールとアンインストールを追加したが、**コードは依然として実行しない。ランタイムとしては将来の方針のまま。**
+**未実装（M3c 以降 / 将来）**: ファイル/ネットワーク API と予約権限（`files` / `network`）の有効化、
+モジュール専用ストレージ、より強い隔離（別プロセス等）。M3b-2 で同意済みパックの
+サンドボックス実行まで実装済み。
 
 将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:

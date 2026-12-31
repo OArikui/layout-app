@@ -220,7 +220,9 @@ function convertSettingField(field: ModuleSettingField): SettingField {
 }
 
 /** Converts manifest `SettingSection[]` records into renderer schema sections. */
-function convertSettingSections(sections: ReadonlyArray<ModuleSettingSection>): SettingSection[] {
+export function convertSettingSections(
+  sections: ReadonlyArray<ModuleSettingSection>,
+): SettingSection[] {
   return sections.map((section) => ({
     id: section.id,
     title: { ja: section.title.ja, en: section.title.en },
@@ -279,9 +281,10 @@ function createDeclarativePlaceholder(
 }
 
 /**
- * Registers a validated, declarative module pack (M2a). No pack code is loaded
- * or executed; each module gets a declaration-only placeholder editor. The
- * manifest's `keymap[]` entries are intentionally ignored until M3.
+ * Registers a validated pack that may not run yet (consent required, M3b-2).
+ * No pack code is loaded or executed; each module gets a declaration-only
+ * placeholder editor and `keymap[]` entries stay unregistered. Consented
+ * packs are registered by the boot path with the sandboxed runtime instead.
  */
 export function registerDeclarativePack(manifest: ModulePackManifest): void {
   registerPack({

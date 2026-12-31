@@ -13,7 +13,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   宣言（`commands` / `settings`、`files` / `network` は予約）を検証・表示する。
   M3b-1 は実行同意（grants、インポート確認＝同意、設定画面で許可/取り消し）、
   `lmpack://` 配信プロトコル、アセット拡張子の許可リストを追加する。
-  パックのコードはまだ実行しない（iframe 実行は M3b-2 以降）。
+  M3b-2 は同意済みパックをサンドボックス iframe（`allow-same-origin` なし）で実行し、
+  MessageChannel 経由の API v1（UI 描画・コマンド・設定の読み取り、[docs/module-api.md](docs/module-api.md)）と
+  `keymap[]` 実登録を提供する。ファイル/ネットワーク API は無い（M3c 候補）。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -263,8 +265,10 @@ files and settings and their modules show the missing placeholder with saved ids
 folder/`.lmpack` zip import (confirmation, same-id replacement with downgrade warning and rollback) and
 uninstall; M3a adds manifest `assets` and declared `permissions` (`commands` / `settings`; `files` / `network`
 reserved) validation and display. M3b-1 adds execution consent grants (import confirmation counts as consent;
-allow/revoke in Settings), the `lmpack://` delivery protocol and an asset extension allow-list. Pack code is
-still never imported or executed; sandboxed iframe execution is planned for M3b-2. Shortcuts:
+allow/revoke in Settings), the `lmpack://` delivery protocol and an asset extension allow-list. M3b-2 runs
+consented packs in a sandboxed iframe (no `allow-same-origin`) with bridge API v1 (free-form UI, commands,
+read-only settings; see docs/module-api.md) and real `keymap[]` registration; no file/network APIs yet.
+Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
 flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·

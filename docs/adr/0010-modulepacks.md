@@ -547,6 +547,76 @@ running modules in a sandboxed iframe is M3b-2. `keymap[]` registration also sta
   shell, opens the MessageChannel v1 API (UI / commands / settings only) and registers
   `keymap[]`. M3c adds file/network APIs and activates the reserved permissions.
 
+### M3b-2 実装メモ (2027-01-01)
+
+M3b-2 runs consented packs in a sandboxed iframe and registers `keymap[]`.
+API reference: `docs/module-api.md` / `docs/module-api.d.ts`.
+
+- **Registration:** only valid + enabled + consented packs (consent metadata from
+  M3b-1, version-bound) register real editors; unconsented packs keep the
+  declarative placeholder, now stating that execution consent is required.
+  Disabled/invalid packs stay unregistered as before.
+- **Iframe:** one per area instance, `sandbox="allow-scripts"` only (opaque
+  origin; no same-origin/forms/popups/modals/downloads/top-navigation),
+  `allow=""`, `referrerpolicy="no-referrer"`, `src=lmpack://<packId>/?module=<id>`.
+  Dispose on area close/module switch, `lifecycle.visible` on hide/show.
+  The shell embeds nonce'd base CSS (theme-token fallbacks; live tokens arrive
+  via the bridge as `--lm-*`) and the SDK source
+  (`src/main/modulepack-sdk.js`, embedded with Vite `?raw`; no new dependency,
+  no build-config change beyond a `*.js?raw` type declaration).
+- **SDK:** accepts `lm:init` from the parent window exactly once (source
+  identity check; the origin is opaque), imports the entry, calls
+  `activate(api)`, optional `deactivate()`. `api` is
+  `{packId, moduleId, lang, root, theme, assetUrl, commands, settings, log,
+  onThemeChange, onLangChange, onVisibilityChange, onDispose}`; nothing is
+  exposed globally. Relative imports of declared `.js`/`.mjs` assets work;
+  bundling is optional. Unhandled, non-IME-composing keydowns are forwarded to
+  the host (plain keys while typing in the module are not).
+- **Bridge v1:** `{v:1, id, kind, method, params?, result?, error?}` over a
+  transferred MessagePort; window messages after init are ignored. Iframe ->
+  host requests: `commands.register/unregister` (permission `commands`),
+  `settings.get` (own module values only, read-only, permission `settings`),
+  `log.write` (no permission, level + 1024-char cap). Host -> iframe events:
+  `command.invoke`, `settings.changed`, `lifecycle.visible`,
+  `lifecycle.dispose`, `theme.changed`, `lang.changed`, plus module ->
+  host `lifecycle.ready` / `lifecycle.error` / `input.keydown` events and the
+  watchdog `lifecycle.ping` request. Error codes: `bad-request`,
+  `unknown-method`, `invalid-params`, `permission-denied`, `rate-limited`,
+  `timeout`, `disposed`, `internal`. Host validation is strict (shape, unknown
+  fields, string/array/depth bounds); 200 msg/s rate limit, flooding beyond
+  1000 msg/s disconnects with a placeholder; 10 s request timeout; watchdog
+  ping every 5 s, unresponsive overlay (reload/disable) after 15 s or when
+  `ready` never arrives. Pure host logic lives in
+  `src/renderer/modulepack-bridge.ts` + `src/shared/modulepack-bridge.ts`.
+- **Keymap:** manifest entries register as host commands
+  `module:<storedId>:<command>` in scope `editor:<storedId>`. Invoking a
+  command the module has not registered warns and does nothing. Keys already
+  bound globally (global/tabs defaults, module-switch shortcuts, earlier pack
+  shortcuts) or duplicated in the module are disabled individually and shown
+  in Settings > Module packs diagnostics. User `keymap.json` global overrides
+  now win over editor-scope defaults (including pack keymaps).
+- **Cross-pack isolation:** measured in E2E that CSP host-source matching does
+  not pin the custom scheme to one host (a dynamic import of another pack's
+  entry succeeded under `script-src lmpack://<own-host>`), and opaque-origin
+  subresource requests carry no Referer/Origin to check. Asset URLs therefore
+  carry a per-launch per-pack capability token
+  (`lmpack://<host>/<token>/<path>`, 128-bit random, embedded in the shell;
+  `api.assetUrl()` builds them, relative imports inherit the token prefix).
+  Requests without the pack's own token are 404; a Referer from another pack
+  is 403 when present. The scheme is registered with `corsEnabled` so module
+  imports from the opaque origin succeed under the shell CSP (inline scripts
+  and fetch stay blocked by the nonce CSP / `connect-src 'none'`, verified in
+  E2E). Windows use the default session (no partition), matching
+  `protocol.handle` registration.
+- **Isolation probe:** `tests/e2e/modulepack-probe.spec.ts` (`@probe`, skipped
+  unless `LAYOUTAPP_PROBE=1`) runs an infinite-loop module and measures host
+  responsiveness; results are recorded in `docs/open-questions.md`. If the
+  host freezes on some platform, that is the justification for stronger
+  isolation; it is not fixed inside M3b-2.
+- **Next:** M3c candidates are file/network APIs with the reserved
+  permissions, per-module dedicated storage, and stronger isolation if the
+  probe demands it.
+
 
 ## Example manifest (two modules)
 

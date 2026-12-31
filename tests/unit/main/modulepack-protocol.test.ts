@@ -66,12 +66,14 @@ function loadResult(
   };
 }
 
+const TOKEN = 'testtoken0123456789abcdef';
+
 function makeRegistry(...packs: ModulePackLoadResult[]) {
-  return createModulePackRegistry(packs, root);
+  return createModulePackRegistry(packs, root, undefined, { token: () => TOKEN });
 }
 
 describe('lmpack protocol', () => {
-  it('serves the empty shell with a per-response nonce CSP', async () => {
+  it('serves the SDK shell with a per-response nonce CSP and pack token', async () => {
     await writePack('acme.tools');
     const registry = makeRegistry(loadResult('acme.tools'));
     const response = await handleModulePackRequest(
@@ -87,8 +89,13 @@ describe('lmpack protocol', () => {
     expect(response.headers['Content-Security-Policy']).toBe(
       "default-src 'none'; script-src 'nonce-TESTNONCE' lmpack://acme.tools; style-src 'nonce-TESTNONCE' lmpack://acme.tools; style-src-attr 'unsafe-inline'; img-src lmpack://acme.tools data:; font-src lmpack://acme.tools; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'",
     );
-    expect(response.body?.toString('utf8')).toContain('<body></body>');
-    expect(response.body?.toString('utf8')).not.toContain('script');
+    const body = response.body?.toString('utf8') ?? '';
+    expect(body).toContain('<div id="lm-root"></div>');
+    expect(body).toContain(`<meta name="lm-token" content="${TOKEN}">`);
+    expect(body).toContain('<style nonce="TESTNONCE">');
+    expect(body).toContain('<script nonce="TESTNONCE">');
+    expect(body).toContain('lm:init');
+    expect(response.headers['Referrer-Policy']).toBe('same-origin');
   });
 
   it('generates distinct CSP nonces when none is injected', () => {
@@ -100,7 +107,7 @@ describe('lmpack protocol', () => {
     const registry = makeRegistry(loadResult('acme.tools'));
 
     const css = await handleModulePackRequest(registry, {
-      url: `${MODULEPACK_PROTOCOL_SCHEME}://acme.tools/assets/style.css`,
+      url: `${MODULEPACK_PROTOCOL_SCHEME}://acme.tools/${TOKEN}/assets/style.css`,
       method: 'GET',
     });
     expect(css.status).toBe(200);
@@ -112,7 +119,7 @@ describe('lmpack protocol', () => {
     expect(css.headers['Content-Length']).toBe(String(css.body?.length));
 
     const png = await handleModulePackRequest(registry, {
-      url: `lmpack://acme.tools/assets/icon.png`,
+      url: `lmpack://acme.tools/${TOKEN}/assets/icon.png`,
       method: 'HEAD',
     });
     expect(png.status).toBe(200);
@@ -121,7 +128,7 @@ describe('lmpack protocol', () => {
     expect(png.headers['Content-Length']).toBe('11');
 
     const entry = await handleModulePackRequest(registry, {
-      url: `lmpack://acme.tools/modules/scratchpad.js`,
+      url: `lmpack://acme.tools/${TOKEN}/modules/scratchpad.js`,
       method: 'GET',
     });
     expect(entry.status).toBe(200);
@@ -151,7 +158,7 @@ describe('lmpack protocol', () => {
     );
     const get = (host: string) =>
       handleModulePackRequest(registry, {
-        url: `lmpack://${host}/assets/icon.png`,
+        url: `lmpack://${host}/${TOKEN}/assets/icon.png`,
         method: 'GET',
       });
     expect((await get('acme.tools')).status).toBe(200);
@@ -170,7 +177,7 @@ describe('lmpack protocol', () => {
     });
     const get = (registry: ReturnType<typeof createModulePackRegistry>) =>
       handleModulePackRequest(registry, {
-        url: 'lmpack://acme.tools/assets/icon.png',
+        url: `lmpack://acme.tools/${registry.packs.get('acme.tools')?.token ?? 'none'}/assets/icon.png`,
         method: 'GET',
       });
     // consent metadata says granted, but the grant is for another version.
@@ -214,11 +221,47 @@ describe('lmpack protocol', () => {
     ]) {
       expect({ url, status: (await handle(url)).status }).toEqual({ url, status: 400 });
     }
-    expect((await handle('lmpack://acme.tools/assets/missing.css')).status).toBe(404);
-    expect((await handle('lmpack://acme.tools/assets/ICON.png')).status).toBe(404);
+    expect((await handle(`lmpack://acme.tools/${TOKEN}/assets/missing.css`)).status).toBe(404);
+    expect((await handle(`lmpack://acme.tools/${TOKEN}/assets/ICON.png`)).status).toBe(404);
     expect((await handle('lmpack://acme.tools/?module=missing')).status).toBe(404);
     expect((await handle('lmpack://acme.tools/?module=scratchpad&extra=1')).status).toBe(400);
     expect((await handle('lmpack://acme.tools/')).status).toBe(400);
+  });
+
+  it('requires the pack token for assets (cross-pack reads are refused)', async () => {
+    await writePack('acme.tools');
+    await writePack('other.pack');
+    let counter = 0;
+    const registry = createModulePackRegistry(
+      [loadResult('acme.tools'), loadResult('other.pack')],
+      root,
+      undefined,
+      { token: () => `token-${(counter += 1)}` },
+    );
+    const own = registry.packs.get('acme.tools')?.token;
+    const other = registry.packs.get('other.pack')?.token;
+    expect(own).toBeTruthy();
+    expect(other).toBeTruthy();
+    expect(own).not.toBe(other);
+    const get = (url: string, headers?: Record<string, string>) =>
+      handleModulePackRequest(registry, {
+        url,
+        method: 'GET',
+        ...(headers ? { headers } : {}),
+      });
+    expect((await get(`lmpack://acme.tools/${own}/assets/icon.png`)).status).toBe(200);
+    // No token, wrong token, and the other pack's token all fail.
+    expect((await get('lmpack://acme.tools/assets/icon.png')).status).toBe(404);
+    expect((await get('lmpack://acme.tools/guessed/assets/icon.png')).status).toBe(404);
+    expect((await get(`lmpack://acme.tools/${other}/assets/icon.png`)).status).toBe(404);
+    // A Referer from another pack is refused even with a valid token.
+    expect(
+      (
+        await get(`lmpack://acme.tools/${own}/assets/icon.png`, {
+          referer: 'lmpack://other.pack/?module=scratchpad',
+        })
+      ).status,
+    ).toBe(403);
   });
 
   it('rejects a symlinked asset per request', async () => {
@@ -229,7 +272,7 @@ describe('lmpack protocol', () => {
     await rm(join(root, 'acme.tools', 'assets', 'style.css'));
     await symlink(outside, join(root, 'acme.tools', 'assets', 'style.css'));
     const response = await handleModulePackRequest(registry, {
-      url: 'lmpack://acme.tools/assets/style.css',
+      url: `lmpack://acme.tools/${TOKEN}/assets/style.css`,
       method: 'GET',
     });
     expect(response.status).toBe(403);

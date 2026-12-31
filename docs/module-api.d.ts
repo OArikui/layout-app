@@ -1,0 +1,76 @@
+/**
+ * Module pack API v1 (M3b-2). Copy this file into a pack for editor types;
+ * the runtime object is the `api` argument passed to `activate(api)`.
+ * See docs/module-api.md for the full description.
+ */
+
+export type ModuleLang = 'ja' | 'en';
+export type ModuleLogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+export interface ModuleThemeTokens {
+  bg?: string;
+  surface?: string;
+  header?: string;
+  border?: string;
+  text?: string;
+  'text-dim'?: string;
+  highlight?: string;
+  active?: string;
+  danger?: string;
+  warning?: string;
+  success?: string;
+  'font-ui'?: string;
+  'font-mono'?: string;
+  'font-size'?: string;
+  radius?: string;
+  [name: string]: string | undefined;
+}
+
+export interface ModuleCommandsApi {
+  /** Registers a command handler. Requires the `commands` permission. */
+  register(id: string, handler: () => void | Promise<void>): Promise<void>;
+  /** Unregisters a command. Requires the `commands` permission. */
+  unregister(id: string): Promise<void>;
+}
+
+export interface ModuleSettingsApi {
+  /**
+   * Current values of this module's own declared settings (read-only).
+   * Requires the `settings` permission.
+   */
+  get(): Promise<Record<string, unknown>>;
+  /** Subscribes to settings changes; returns an unsubscribe function. */
+  onChange(listener: (values: Record<string, unknown>) => void): () => void;
+}
+
+export interface ModuleLogApi {
+  write(level: ModuleLogLevel, message: string): Promise<void>;
+  debug(message: string): Promise<void>;
+  info(message: string): Promise<void>;
+  warn(message: string): Promise<void>;
+  error(message: string): Promise<void>;
+}
+
+export interface ModuleApi {
+  readonly packId: string;
+  readonly moduleId: string;
+  readonly lang: ModuleLang;
+  /** Element to render into (`#lm-root` inside the sandboxed iframe). */
+  readonly root: HTMLElement;
+  readonly theme: ModuleThemeTokens;
+  /** Builds the URL of a declared asset of this pack. */
+  assetUrl(path: string): string;
+  readonly commands: ModuleCommandsApi;
+  readonly settings: ModuleSettingsApi;
+  readonly log: ModuleLogApi;
+  onThemeChange(listener: (tokens: ModuleThemeTokens) => void): () => void;
+  onLangChange(listener: (lang: ModuleLang) => void): () => void;
+  onVisibilityChange(listener: (visible: boolean) => void): () => void;
+  onDispose(listener: () => void): () => void;
+}
+
+/** Entry module contract: export `activate`, optionally `deactivate`. */
+export interface ModuleEntry {
+  activate(api: ModuleApi): void | Promise<void>;
+  deactivate?(): void | Promise<void>;
+}

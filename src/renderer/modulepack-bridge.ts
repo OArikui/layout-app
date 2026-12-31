@@ -1,0 +1,288 @@
+/**
+ * Host side of bridge protocol v1 (M3b-2), separated from the DOM layer so
+ * validation, permissions, rate limiting and timeouts are unit-testable.
+ * Every inbound message is untrusted: the iframe runs pack code.
+ */
+import {
+  BRIDGE_ABUSE_LIMIT_PER_SECOND,
+  BRIDGE_HOST_METHODS,
+  BRIDGE_LOG_LEVELS,
+  BRIDGE_MAX_LOG_MESSAGE_LENGTH,
+  BRIDGE_MAX_REGISTERED_COMMANDS,
+  BRIDGE_MODULE_EVENTS,
+  BRIDGE_PING_METHOD,
+  BRIDGE_RATE_LIMIT_PER_SECOND,
+  BRIDGE_REQUEST_TIMEOUT_MS,
+  bridgeErrorResponse,
+  bridgeEvent,
+  bridgeResponse,
+  isValidBridgeCommandId,
+  parseBridgeMessage,
+} from '../shared/modulepack-bridge';
+import type {
+  BridgeErrorCode,
+  BridgeHostEvent,
+  BridgeLogLevel,
+  BridgeMessage,
+} from '../shared/modulepack-bridge';
+import type { PackPermission } from '../shared/modulepack';
+
+export interface ModulePackBridgeOptions {
+  /** Permissions granted to this pack (declared ∩ consented, checked by caller). */
+  permissions: readonly PackPermission[];
+  /** Current values of this module's own settings (read-only snapshot). */
+  settingsValues: () => Record<string, unknown>;
+  /** Sink for `log.write`; already length/rate limited by the core. */
+  onLog: (level: BridgeLogLevel, message: string) => void;
+  /** Module -> host events (`lifecycle.ready`, `input.keydown`, ...). */
+  onEvent: (method: string, params: Record<string, unknown>) => void;
+  /** Called once when flooding forces a disconnect. */
+  onAbuse: () => void;
+  /** Injectable clock for deterministic rate-limit tests. */
+  now?: () => number;
+  /** Injectable timers for deterministic timeout tests. */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+interface PendingRequest {
+  resolve: (value: unknown) => void;
+  reject: (error: Error & { code: BridgeErrorCode }) => void;
+  timer: unknown;
+}
+
+function bridgeError(code: BridgeErrorCode, message: string): Error & { code: BridgeErrorCode } {
+  const error = new Error(message) as Error & { code: BridgeErrorCode };
+  error.code = code;
+  return error;
+}
+
+export class ModulePackBridgeCore {
+  private readonly options: ModulePackBridgeOptions;
+  private readonly registered = new Set<string>();
+  private readonly pending = new Map<number, PendingRequest>();
+  private nextRequestId = 1;
+  private messageTimes: number[] = [];
+  private disposed = false;
+  private abuseNotified = false;
+
+  constructor(options: ModulePackBridgeOptions) {
+    this.options = options;
+  }
+
+  get isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  /** Local command ids the module has registered through the bridge. */
+  registeredCommands(): ReadonlySet<string> {
+    return this.registered;
+  }
+
+  hasCommand(command: string): boolean {
+    return this.registered.has(command);
+  }
+
+  /**
+   * Handles one inbound message. Returns the response to post back, or null
+   * for events/responses (and after dispose/abuse, when nothing is answered).
+   */
+  handleMessage(raw: unknown): BridgeMessage | null {
+    if (this.disposed) return null;
+    const rate = this.checkRate();
+    const parsed = parseBridgeMessage(raw);
+    if (rate === 'abuse') {
+      this.disconnectForAbuse();
+      return null;
+    }
+    if (!parsed.ok) {
+      if (parsed.id === null) return null;
+      return bridgeErrorResponse(parsed.id, 'unknown', parsed.code, parsed.detail);
+    }
+    const message = parsed.message;
+    if (rate === 'limited') {
+      if (message.kind === 'request' && message.id !== null) {
+        return bridgeErrorResponse(message.id, message.method, 'rate-limited', 'too many messages');
+      }
+      return null;
+    }
+    if (message.kind === 'response') {
+      this.settleResponse(message);
+      return null;
+    }
+    if (message.kind === 'event') {
+      if ((BRIDGE_MODULE_EVENTS as readonly string[]).includes(message.method)) {
+        this.options.onEvent(message.method, message.params ?? {});
+      }
+      return null;
+    }
+    // request
+    const id = message.id ?? 0;
+    try {
+      const result = this.dispatch(message.method, message.params ?? {});
+      return bridgeResponse(id, message.method, result);
+    } catch (error) {
+      const code =
+        error instanceof Error && 'code' in error
+          ? (error as Error & { code: BridgeErrorCode }).code
+          : 'internal';
+      const text = error instanceof Error ? error.message : String(error);
+      return bridgeErrorResponse(id, message.method, code, text.slice(0, 512));
+    }
+  }
+
+  private dispatch(method: string, params: Record<string, unknown>): unknown {
+    if (!(BRIDGE_HOST_METHODS as readonly string[]).includes(method)) {
+      throw bridgeError('unknown-method', `unknown method: ${method}`);
+    }
+    switch (method) {
+      case 'commands.register': {
+        this.requirePermission('commands');
+        const id = params['id'];
+        if (!isValidBridgeCommandId(id) || Object.keys(params).length !== 1) {
+          throw bridgeError('invalid-params', 'commands.register expects { id }');
+        }
+        if (!this.registered.has(id) && this.registered.size >= BRIDGE_MAX_REGISTERED_COMMANDS) {
+          throw bridgeError('invalid-params', 'too many registered commands');
+        }
+        this.registered.add(id);
+        return null;
+      }
+      case 'commands.unregister': {
+        this.requirePermission('commands');
+        const id = params['id'];
+        if (!isValidBridgeCommandId(id) || Object.keys(params).length !== 1) {
+          throw bridgeError('invalid-params', 'commands.unregister expects { id }');
+        }
+        this.registered.delete(id);
+        return null;
+      }
+      case 'settings.get': {
+        this.requirePermission('settings');
+        if (Object.keys(params).length !== 0) {
+          throw bridgeError('invalid-params', 'settings.get expects no params');
+        }
+        return this.options.settingsValues();
+      }
+      case 'log.write': {
+        const level = params['level'];
+        const text = params['message'];
+        if (
+          typeof level !== 'string' ||
+          !(BRIDGE_LOG_LEVELS as readonly string[]).includes(level) ||
+          typeof text !== 'string' ||
+          text.length > BRIDGE_MAX_LOG_MESSAGE_LENGTH ||
+          Object.keys(params).length !== 2
+        ) {
+          throw bridgeError('invalid-params', 'log.write expects { level, message }');
+        }
+        this.options.onLog(level as BridgeLogLevel, text);
+        return null;
+      }
+      default:
+        throw bridgeError('unknown-method', `unknown method: ${method}`);
+    }
+  }
+
+  private requirePermission(permission: PackPermission): void {
+    if (!this.options.permissions.includes(permission)) {
+      throw bridgeError('permission-denied', `permission not granted: ${permission}`);
+    }
+  }
+
+  /**
+   * Builds a `command.invoke` event when the module registered the command;
+   * otherwise warns and returns null (the key does nothing).
+   */
+  invokeCommand(command: string, warn: (message: string) => void): BridgeMessage | null {
+    if (this.disposed) return null;
+    if (!this.registered.has(command)) {
+      warn(`module command "${command}" is not registered; ignoring`);
+      return null;
+    }
+    return bridgeEvent('command.invoke', { id: command });
+  }
+
+  event(method: BridgeHostEvent, params: Record<string, unknown>): BridgeMessage {
+    return bridgeEvent(method, params);
+  }
+
+  /**
+   * Sends a host -> iframe request through `post` and resolves with the
+   * response result. Rejects with a coded error on timeout/dispose/error
+   * response. Used for the watchdog ping.
+   */
+  request(
+    method: string,
+    params: Record<string, unknown>,
+    post: (message: BridgeMessage) => void,
+    timeoutMs: number = BRIDGE_REQUEST_TIMEOUT_MS,
+  ): Promise<unknown> {
+    if (this.disposed) {
+      return Promise.reject(bridgeError('disposed', 'bridge disposed'));
+    }
+    const id = this.nextRequestId;
+    this.nextRequestId += 1;
+    const setTimer = this.options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimer(() => {
+        this.pending.delete(id);
+        reject(bridgeError('timeout', `request timed out: ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        post({ v: 1, id, kind: 'request', method, params });
+      } catch (error) {
+        this.pending.delete(id);
+        (this.options.clearTimer ?? clearTimeout)(timer as never);
+        reject(bridgeError('internal', error instanceof Error ? error.message : String(error)));
+      }
+    });
+  }
+
+  ping(post: (message: BridgeMessage) => void): Promise<unknown> {
+    return this.request(BRIDGE_PING_METHOD, {}, post);
+  }
+
+  private settleResponse(message: BridgeMessage): void {
+    if (message.id === null) return;
+    const pending = this.pending.get(message.id);
+    if (!pending) return;
+    this.pending.delete(message.id);
+    (this.options.clearTimer ?? clearTimeout)(pending.timer as never);
+    if (message.error) {
+      pending.reject(bridgeError(message.error.code, message.error.message));
+    } else {
+      pending.resolve(message.result ?? null);
+    }
+  }
+
+  private checkRate(): 'ok' | 'limited' | 'abuse' {
+    const now = (this.options.now ?? Date.now)();
+    const cutoff = now - 1000;
+    this.messageTimes = this.messageTimes.filter((time) => time > cutoff);
+    this.messageTimes.push(now);
+    if (this.messageTimes.length > BRIDGE_ABUSE_LIMIT_PER_SECOND) return 'abuse';
+    if (this.messageTimes.length > BRIDGE_RATE_LIMIT_PER_SECOND) return 'limited';
+    return 'ok';
+  }
+
+  private disconnectForAbuse(): void {
+    this.dispose();
+    if (!this.abuseNotified) {
+      this.abuseNotified = true;
+      this.options.onAbuse();
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const pending of this.pending.values()) {
+      (this.options.clearTimer ?? clearTimeout)(pending.timer as never);
+      pending.reject(bridgeError('disposed', 'bridge disposed'));
+    }
+    this.pending.clear();
+    this.registered.clear();
+  }
+}
