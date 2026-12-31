@@ -15,6 +15,9 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackDeleteDataResult,
+  ModulePackStorageRequest,
+  ModulePackStorageResult,
   ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
@@ -144,6 +147,18 @@ export class BrowserHost implements HostAPI {
   }
 
   async uninstallModulePack(_packId: string): Promise<ModulePackUninstallResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async modulePackStorage(
+    _packId: string,
+    _moduleId: string,
+    _request: ModulePackStorageRequest,
+  ): Promise<ModulePackStorageResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async deleteModulePackData(_packId: string): Promise<ModulePackDeleteDataResult> {
     return { ok: false, reason: 'unsupported' };
   }
 

@@ -1,0 +1,1 @@
+{"apiVersion":1,"description":{"en":"Storage fixture","ja":"ストレージフィクスチャ"},"id":"acme.storage","modules":[{"entry":"modules/panel.js","id":"panel","title":{"en":"Storage Panel","ja":"ストレージパネル"}}],"name":{"en":"Acme Storage","ja":"Acme ストレージ"},"permissions":["storage"],"version":"1.0.0"}

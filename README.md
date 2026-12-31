@@ -17,7 +17,10 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   MessageChannel 経由の API v1（UI 描画・コマンド・設定の読み取り、[docs/module-api.md](docs/module-api.md)）と
   `keymap[]` 実登録を提供する。M3c-1 は許可の取り消し・無効化・アンインストール・置換を
   実行中のモジュールへ即時反映する（全ウィンドウで停止＋配信停止。許可・有効化・新規
-  インポートは再起動後）。ファイル/ネットワーク API は無い（M3c 候補）。
+  インポートは再起動後）。M3c-2 は権限 `storage` のモジュール専用ストレージ
+  （モジュール別名前空間、上限つき、設定画面で使用量表示・データ削除、
+  アンインストールで削除）を追加する。ファイル/ネットワーク API は無い
+  （M3c 候補、予約権限のまま）。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -272,7 +275,9 @@ consented packs in a sandboxed iframe (no `allow-same-origin`) with bridge API v
 read-only settings; see docs/module-api.md) and real `keymap[]` registration. M3c-1 makes
 revoking consent, disabling, uninstalling, or replacing a pack stop its running modules immediately
 in every window and stop `lmpack://` serving (granting/enabling/fresh imports still apply after
-restart); no file/network APIs yet.
+restart). M3c-2 adds per-module private storage behind the `storage` permission (per-module
+namespace, quotas, usage display and data deletion in Settings, deleted on uninstall);
+no file/network APIs yet (still reserved).
 Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`

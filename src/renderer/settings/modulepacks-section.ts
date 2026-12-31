@@ -157,6 +157,7 @@ export function createModulePacksSection(
   const toggleableIds = new Set<string>();
   const uninstallButtons = new Map<string, ButtonWidget>();
   const consentButtons = new Map<string, ButtonWidget>();
+  const deleteDataButtons = new Map<string, ButtonWidget>();
   const consentStatuses = new Map<string, HTMLElement>();
   const badges = new Map<string, HTMLElement>();
   const rows = new Map<string, HTMLElement>();
@@ -182,6 +183,7 @@ export function createModulePacksSection(
     toggleableIds.clear();
     uninstallButtons.clear();
     consentButtons.clear();
+    deleteDataButtons.clear();
     consentStatuses.clear();
     badges.clear();
     rows.clear();
@@ -201,6 +203,7 @@ export function createModulePacksSection(
     reloadButton.setDisabled(disabled);
     for (const button of uninstallButtons.values()) button.setDisabled(disabled);
     for (const button of consentButtons.values()) button.setDisabled(disabled);
+    for (const button of deleteDataButtons.values()) button.setDisabled(disabled);
     for (const [id, toggle] of toggles) {
       toggle.el.disabled = disabled || !toggleableIds.has(id);
     }
@@ -414,6 +417,44 @@ export function createModulePacksSection(
     }
   }
 
+  function deletePackData(pack: ModulePackLoadResult): void {
+    if (disposed || isBusy()) return;
+    const id = packKey(pack);
+    const name = pack.manifest ? pack.manifest.name[getLang()] : pack.dirName;
+    void (async () => {
+      const confirmed = await showConfirm({
+        title: t('settings.modulepacks.deleteDataTitle'),
+        message: interpolate(t('settings.modulepacks.deleteDataConfirm'), { name }),
+        confirmLabel: t('settings.modulepacks.deleteData'),
+        cancelLabel: t('settings.cancel'),
+        danger: true,
+      });
+      if (!confirmed || disposed) return;
+      consentInProgress = true;
+      syncBusyControls();
+      showMessage('', false);
+      try {
+        let ok = false;
+        try {
+          ok = (await host.deleteModulePackData(id)).ok;
+        } catch (error) {
+          console.warn('module pack data deletion failed', error);
+        }
+        if (disposed) return;
+        showMessage(
+          ok
+            ? interpolate(t('settings.modulepacks.deleteDataSuccess'), { name })
+            : t('settings.modulepacks.deleteDataFailed'),
+          !ok,
+        );
+        if (ok) await reloadPacks(false, true);
+      } finally {
+        consentInProgress = false;
+        if (!disposed) syncBusyControls();
+      }
+    })();
+  }
+
   function uninstallPack(pack: ModulePackLoadResult): void {
     if (disposed || importInProgress || uninstallInProgress) return;
     const id = packKey(pack);
@@ -576,6 +617,16 @@ export function createModulePacksSection(
           interpolate(t('settings.modulepacks.assetsCount'), { count: String(pack.assetCount) }),
         ),
       );
+      if (pack.permissions.includes('storage')) {
+        const usageRow = metaRow(
+          t('settings.modulepacks.storageUsage'),
+          interpolate(t('settings.modulepacks.storageBytes'), {
+            bytes: String(pack.storageBytes ?? 0),
+          }),
+        );
+        usageRow.dataset.modulepackStorageUsage = id;
+        meta.append(usageRow);
+      }
     } else {
       meta.append(metaRow(t('settings.modulepacks.folder'), pack.dirName));
     }
@@ -628,6 +679,18 @@ export function createModulePacksSection(
       controls.append(
         h('div', 'modulepack-invalid-hint', t('settings.modulepacks.invalidCannotToggle')),
       );
+    }
+
+    if (manifest !== undefined && pack.permissions.includes('storage')) {
+      const deleteDataButton = createButton({
+        label: t('settings.modulepacks.deleteData'),
+        className: 'modulepack-delete-data',
+        onClick: () => deletePackData(pack),
+      });
+      deleteDataButton.el.dataset.modulepackDeleteData = id;
+      deleteDataButtons.set(id, deleteDataButton);
+      listWidgets.push(deleteDataButton);
+      controls.append(deleteDataButton.el);
     }
 
     if (manifest?.id !== 'builtin') {

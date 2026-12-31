@@ -152,6 +152,12 @@ module layout and an invalid pack folder if checking diagnostics.
   stopped. Repeat for disable, uninstall, and same-id replacement import (old version stops;
   new version applies after restart). Granting/enabling/fresh import still need a restart.
   After restart the saved layout shows the correct state for each case.
+- [ ] **Private storage (M3c-2).** With a consented `storage` pack, save a value, restart the
+  app, and confirm it reads back. Settings > Module packs shows the usage bytes and a
+  delete-data button (confirmation; usage drops to 0). Uninstalling the pack states its data
+  is deleted too and the data file is gone. Revoking consent or disabling stops storage
+  access immediately; re-granting/re-enabling in the same launch shows the restart
+  placeholder (also in a new window), never a broken iframe.
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)

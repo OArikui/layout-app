@@ -38,6 +38,7 @@ function ok(id: string, warnings: string[] = [], enabled = true): ModulePackLoad
     dirName: id,
     enabled,
     consent: 'granted',
+    servedThisLaunch: true,
     status: 'ok',
     manifest: manifest(id),
     permissions: [],
@@ -51,6 +52,7 @@ const invalid: ModulePackLoadResult = {
   dirName: 'broken.pack',
   enabled: true,
   consent: 'required',
+  servedThisLaunch: false,
   status: 'invalid',
   permissions: [],
   assetCount: 0,
@@ -154,6 +156,7 @@ describe('loadDeclarativeModulePacks', () => {
             dirName: 'bad.pack',
             enabled: true,
             consent: 'granted',
+            servedThisLaunch: true,
             status: 'ok',
             manifest: breaking,
             permissions: [],
@@ -169,5 +172,19 @@ describe('loadDeclarativeModulePacks', () => {
     expect(summary.invalid).toBe(1);
     expect(getEditor('acme.tools/scratchpad')).toBeDefined();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not execute a consented pack that is not served this launch (A0)', async () => {
+    const pack = { ...ok('acme.tools'), servedThisLaunch: false };
+    const host = createFakeHost({ listModulePacks: async () => scan([pack]) });
+    const summary = await loadDeclarativeModulePacks(host);
+    expect(summary.ok).toBe(1);
+    const def = getEditor('acme.tools/scratchpad');
+    expect(def).toBeDefined();
+    // Declarative restart placeholder, never an iframe.
+    const instance = def?.create({} as never);
+    expect(instance?.el.querySelector('iframe')).toBeNull();
+    expect(instance?.el.textContent).toContain('再起動');
+    instance?.dispose?.();
   });
 });

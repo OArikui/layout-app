@@ -45,6 +45,7 @@ function packResult(id: string, key: string): ModulePackLoadResult {
     dirName: id,
     enabled: true,
     consent: 'granted',
+    servedThisLaunch: true,
     status: 'ok',
     manifest,
     permissions: ['commands'],

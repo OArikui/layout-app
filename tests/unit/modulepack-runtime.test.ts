@@ -49,6 +49,7 @@ function result(overrides: Partial<ModulePackLoadResult> = {}): ModulePackLoadRe
     dirName: 'acme.tools',
     enabled: true,
     consent: 'granted',
+    servedThisLaunch: true,
     status: 'ok',
     manifest: manifest(),
     permissions: ['commands', 'settings'],

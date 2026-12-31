@@ -35,6 +35,7 @@ import type {
   ModulePackImportErrorReason,
   ModulePackImportFailure,
   ModulePackImportPrepareResult,
+  ModulePackDeleteDataResult,
   ModulePackImportSummary,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
@@ -234,6 +235,16 @@ export interface ModulePackInstallerOptions {
     packId: string,
     grant: ModulePackGrant | null,
   ) => Promise<ModulePackSetEnabledResult>;
+  /** Private-storage snapshot so a rolled-back uninstall keeps its data. */
+  readonly snapshotPackData?: (packId: string) => Promise<string | null>;
+  /** Deletes private storage data on uninstall (caller holds the queue). */
+  readonly deletePackData?: (
+    packId: string,
+  ) => Promise<ModulePackDeleteDataResult>;
+  readonly restorePackData?: (
+    packId: string,
+    text: string | null,
+  ) => Promise<ModulePackDeleteDataResult>;
   /**
    * Called inside the queue after a replacement or uninstall has committed,
    * so the caller can stop serving and unload running instances live
@@ -1277,6 +1288,7 @@ export function createModulePackInstaller(
     // restores the folder, and a backup-deletion failure leaves only a
     // hidden leftover that startup cleanup removes.
     const previousGrant = await options.snapshotGrant(packId);
+    const previousData = (await options.snapshotPackData?.(packId)) ?? null;
     const backup = backupPath('u', packId);
     try {
       await options.hooks?.beforeUninstallBackup?.(target, backup);
@@ -1295,6 +1307,20 @@ export function createModulePackInstaller(
       }
       return failure('state-write-failed');
     }
+    // Delete private storage data before the disabled entry: a failure here
+    // still rolls back folder + grant with disabled state untouched, and a
+    // later state failure restores the data snapshot below (M3c-2).
+    const dataResult = await options.deletePackData?.(packId);
+    if (dataResult !== undefined && !dataResult.ok) {
+      try {
+        await rename(backup, target);
+      } catch (error) {
+        console.warn('could not restore module pack after data deletion failure', error);
+        return failure('fs-error');
+      }
+      await restoreGrantWithWarning(packId, previousGrant);
+      return failure('state-write-failed');
+    }
     const stateResult = await options.removeDisabled(packId);
     if (!stateResult.ok) {
       try {
@@ -1304,6 +1330,10 @@ export function createModulePackInstaller(
         return failure('fs-error');
       }
       await restoreGrantWithWarning(packId, previousGrant);
+      const restored = await options.restorePackData?.(packId, previousData);
+      if (restored !== undefined && !restored.ok) {
+        console.warn(`could not restore module pack data for ${packId} (${restored.reason})`);
+      }
       return failure('state-write-failed');
     }
     try {

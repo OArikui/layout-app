@@ -63,6 +63,20 @@
         return () => settingsListeners.delete(listener);
       },
     },
+    storage: {
+      get(key) {
+        return request('storage.get', { key });
+      },
+      set(key, value) {
+        return request('storage.set', { key, value });
+      },
+      remove(key) {
+        return request('storage.remove', { key });
+      },
+      keys() {
+        return request('storage.keys', {});
+      },
+    },
     log: {
       write(level, message) {
         return request('log.write', { level, message: String(message).slice(0, 1024) });

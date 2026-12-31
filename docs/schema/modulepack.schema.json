@@ -59,9 +59,9 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 2,
+      "maxItems": 3,
       "items": { "$ref": "#/$defs/permission" },
-      "description": "Declarations only. M3a never grants or enforces permissions; files/network are reserved for M3c."
+      "description": "Declared permissions, granted only with explicit execution consent; files/network are reserved."
     },
     "integrity": { "$ref": "#/$defs/integrity" }
   },
@@ -201,7 +201,7 @@
       ]
     },
     "permission": {
-      "enum": ["commands", "settings"]
+      "enum": ["commands", "settings", "storage"]
     },
     "assetPath": {
       "type": "string",

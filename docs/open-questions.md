@@ -450,3 +450,16 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   served the new version's files; from M3c-2 on, old code could likewise run
   with the newly recorded grant in that window. No side-effecting capability
   exists yet, so there is no practical harm today.
+- 2027-01-01 (M3c-2): per-module private storage implemented (ADR-0010
+  M3c-2 notes). Quota rationale: key 128 / value 256 KiB / 512 keys /
+  5 MiB per pack are conservative local-data bounds sized for settings-like
+  state and small caches, not blobs; raising them or adding blob/large-value
+  storage, transactions, change events, export/import, or per-module
+  permission granularity waits for a concrete consuming pack. `set`
+  resolves on in-memory apply (500 ms debounce); a disk failure warns and
+  retries on next write/flush, so a crash inside the debounce window can
+  lose the last write — accepted for v1, revisit if a pack needs durability
+  acknowledgements. The replace-window gap above now also covers storage:
+  old code in the brief swap window could write with the newly recorded
+  grant if it declares `storage`; closing it needs registry swap ordering
+  work. Open: file/network APIs, bridge message size bound.

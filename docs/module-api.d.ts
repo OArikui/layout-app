@@ -1,5 +1,5 @@
 /**
- * Module pack API v1 (M3b-2). Copy this file into a pack for editor types;
+ * Module pack API v1 (M3b-2; storage added in M3c-2). Copy this file into a pack for editor types;
  * the runtime object is the `api` argument passed to `activate(api)`.
  * See docs/module-api.md for the full description.
  */
@@ -43,6 +43,24 @@ export interface ModuleSettingsApi {
   onChange(listener: (values: Record<string, unknown>) => void): () => void;
 }
 
+export interface ModuleStorageApi {
+  /**
+   * Reads one key from this module's private storage; `null` when absent.
+   * Requires the `storage` permission.
+   */
+  get(key: string): Promise<unknown>;
+  /**
+   * Writes a JSON-safe value (max 256 KiB serialized; 512 keys per module;
+   * 5 MiB per pack). Rejects with `quota-exceeded` beyond the limits.
+   * Requires the `storage` permission.
+   */
+  set(key: string, value: unknown): Promise<void>;
+  /** Removes one key. Requires the `storage` permission. */
+  remove(key: string): Promise<void>;
+  /** Lists this module's keys, sorted. Requires the `storage` permission. */
+  keys(): Promise<string[]>;
+}
+
 export interface ModuleLogApi {
   write(level: ModuleLogLevel, message: string): Promise<void>;
   debug(message: string): Promise<void>;
@@ -62,6 +80,7 @@ export interface ModuleApi {
   assetUrl(path: string): string;
   readonly commands: ModuleCommandsApi;
   readonly settings: ModuleSettingsApi;
+  readonly storage: ModuleStorageApi;
   readonly log: ModuleLogApi;
   onThemeChange(listener: (tokens: ModuleThemeTokens) => void): () => void;
   onLangChange(listener: (lang: ModuleLang) => void): () => void;

@@ -36,6 +36,7 @@ const SAMPLE_RESULT: ModulePackLoadResult = {
   dirName: 'acme.tools',
   enabled: true,
   consent: 'granted',
+  servedThisLaunch: true,
   status: 'ok',
   manifest: {
     id: 'acme.tools',
@@ -85,6 +86,11 @@ describe('IPC listModulePacks handler', () => {
     listModulePacks,
     setModulePackEnabled,
     setModulePackConsent,
+    modulePackStorage: async (packId: string, moduleId: string, request: unknown) => ({
+      ok: true as const,
+      value: { packId, moduleId, request },
+    }),
+    deleteModulePackData: async () => ({ ok: true as const }),
     getAppMetrics: () => ({
       available: false,
       at: 0,
@@ -101,6 +107,8 @@ describe('IPC listModulePacks handler', () => {
   const handler = harness.handlers.get(IPC_CHANNELS.listModulePacks);
   const setEnabledHandler = harness.handlers.get(IPC_CHANNELS.setModulePackEnabled);
   const setConsentHandler = harness.handlers.get(IPC_CHANNELS.setModulePackConsent);
+  const storageHandler = harness.handlers.get(IPC_CHANNELS.modulePackStorage);
+  const deleteDataHandler = harness.handlers.get(IPC_CHANNELS.deleteModulePackData);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
@@ -118,6 +126,7 @@ describe('IPC listModulePacks handler', () => {
       'errors',
       'manifest',
       'permissions',
+      'servedThisLaunch',
       'status',
       'warnings',
     ]);
@@ -167,5 +176,28 @@ describe('IPC listModulePacks handler', () => {
   it('rejects unexpected arguments', async () => {
     expect(() => handler?.(trusted, 'extra')).toThrow(TypeError);
     expect(listModulePacks).not.toHaveBeenCalled();
+  });
+
+  it('validates storage requests strictly (M3c-2)', async () => {
+    await expect(
+      storageHandler?.(trusted, 'acme.tools', 'panel', { op: 'set', key: 'a', value: 1 }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      storageHandler?.(trusted, 'acme.tools', 'panel', { op: 'keys' }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(() =>
+      storageHandler?.(trusted, 'acme.tools', 'panel', { op: 'get', key: 'a', extra: 1 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      storageHandler?.(trusted, 'acme.tools', 'panel', { op: 'get', key: 'bad key' }),
+    ).toThrow(TypeError);
+    expect(() =>
+      storageHandler?.(trusted, 'acme.tools', 'panel', { op: 'keys' }, 'extra'),
+    ).toThrow(TypeError);
+    expect(() => storageHandler?.(untrusted, 'acme.tools', 'panel', { op: 'keys' })).toThrow(
+      'IPC sender is not the app page',
+    );
+    await expect(deleteDataHandler?.(trusted, 'acme.tools')).resolves.toEqual({ ok: true });
+    expect(() => deleteDataHandler?.(trusted, 'acme.tools', 'extra')).toThrow(TypeError);
   });
 });

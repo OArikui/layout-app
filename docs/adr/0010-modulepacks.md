@@ -676,6 +676,50 @@ at boot). This is the prerequisite for side-effecting capabilities
   declared-host allowlist). Per-module permission granularity stays
   deferred until a concrete need appears.
 
+### M3c-2 実装メモ (2027-01-01)
+
+M3c-2 adds per-module private storage behind the new `storage` permission
+(declared in `permissions`, granted through the same execution consent;
+existing grants without it require re-consent because declared must be a
+subset of granted). `files` / `network` stay reserved.
+
+- **Served-this-launch visibility (M3c-1 review point 2):** the main list
+  result carries `servedThisLaunch` (`registry.has(packId)`). Renderer boot
+  executes only executable packs that are also served; a valid + enabled +
+  consented pack that is not served (re-granted / re-enabled / replaced
+  after launch) gets a restart placeholder in every window instead of an
+  iframe that would 404.
+- **Storage file:** one routed data file per pack,
+  `modulepack.data.<packId>` (`{version:1, modules:{<moduleId>:{<key>:<JSON
+  value>}}}`). Pack ids (max 64 chars, `[a-z0-9.-]`) keep the data name
+  valid. Writes are debounced 500 ms, atomic through the data store,
+  flushed on quit, and serialized on the shared module-pack queue. A
+  corrupt file is backed up to `.bak`, treated as empty, and warned once
+  (same style as `modulepack.state`); the primary is overwritten only
+  when the pack writes new data.
+- **Limits:** key max 128 chars (command-id charset), one value max
+  256 KiB serialized, 512 keys per module, 5 MiB per pack (sum of
+  serialized value bytes; file formatting overhead excluded). Excess is
+  rejected with `quota-exceeded` and never corrupts existing data.
+  `set` resolves once applied in memory; a disk write failure warns and
+  keeps the entry dirty for the next write/flush.
+- **Permission check in main:** IPC carries packId/moduleId only. Main
+  requires the pack to still be served this launch (registry) and
+  `currentGrantedPermissions` to include `storage`, so revoke/disable/
+  uninstall/replace cut storage access immediately (operations queued
+  before the change linearize before it). Renderer-supplied permissions
+  are never trusted. Bridge methods `storage.get/set/remove/keys` and SDK
+  `api.storage.*` (Promise) validate shape/key/JSON-safety at the bridge,
+  in the renderer core, at IPC, and again in main.
+- **Lifecycle:** settings shows usage bytes and a confirmed "delete data"
+  button for storage-declaring packs (user action, no consent needed; a
+  still-running module can recreate data on its next `set`). Uninstall
+  deletes the data file (confirmation text says so) with snapshot
+  rollback matching the grant handling; replace/disable/revoke keep data.
+- **Next:** files (user-picked opaque handles), then network
+  (main-proxied, declared-host allowlist). Per-module permission
+  granularity stays deferred.
+
 ## Example manifest (two modules)
 
 ```json

@@ -28,7 +28,8 @@ function validPack(
     enabled?: boolean;
     name?: { ja: string; en: string };
     shortcutWarnings?: string[];
-    permissions?: ('commands' | 'settings')[];
+    permissions?: ('commands' | 'settings' | 'storage')[];
+    storageBytes?: number;
     assetCount?: number;
     consent?: 'granted' | 'required';
   } = {},
@@ -38,6 +39,7 @@ function validPack(
     dirName: id,
     enabled: options.enabled ?? true,
     consent: options.consent ?? 'required',
+    servedThisLaunch: false,
     status: 'ok',
     manifest: {
       id,
@@ -61,6 +63,7 @@ function validPack(
       ...(permissions.length > 0 ? { permissions } : {}),
     },
     permissions,
+    ...(options.storageBytes !== undefined ? { storageBytes: options.storageBytes } : {}),
     assetCount: options.assetCount ?? 0,
     errors: [],
     warnings: options.shortcutWarnings ?? [],
@@ -71,6 +74,7 @@ const INVALID: ModulePackLoadResult = {
   dirName: 'broken.pack',
   enabled: true,
   consent: 'required',
+  servedThisLaunch: false,
   status: 'invalid',
   permissions: [],
   assetCount: 0,
@@ -520,7 +524,7 @@ describe('module packs settings section', () => {
     const dialogs = document.querySelectorAll<HTMLElement>('.dlg-backdrop .dlg');
     const dialog = dialogs[dialogs.length - 1] ?? null;
     expect(dialog?.textContent).toContain('「Acme ツール」をアンインストールします');
-    expect(dialog?.textContent).toContain('設定も削除されます');
+    expect(dialog?.textContent).toContain('設定と専用ストレージのデータも削除されます');
     expect(dialog?.textContent).toContain('欠落プレースホルダ');
     expect(uninstallModulePack).not.toHaveBeenCalled();
     const confirmButton = [...(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
@@ -679,6 +683,51 @@ describe('module packs settings section', () => {
     expect(dialog?.querySelector('[data-consent-permission="settings"]')).not.toBeNull();
     dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
     await flush();
+    section.dispose();
+  });
+
+  it('shows storage usage and deletes pack data after confirmation (M3c-2)', async () => {
+    const deleteModulePackData = vi.fn(async () => ({ ok: true as const }));
+    let bytes = 1234;
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', { permissions: ['storage'], storageBytes: bytes }),
+          validPack('example.notes', { permissions: ['commands'] }),
+        ],
+        warnings: [],
+      }),
+      deleteModulePackData,
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    expect(row('acme.tools').textContent).toContain('ストレージ使用量');
+    expect(row('acme.tools').textContent).toContain('1234 バイト');
+    expect(row('example.notes').querySelector('[data-modulepack-delete-data]')).toBeNull();
+    const button = row('acme.tools').querySelector<HTMLButtonElement>(
+      '[data-modulepack-delete-data="acme.tools"]',
+    );
+    expect(button).not.toBeNull();
+    button?.click();
+    await flush();
+    const dialogs = document.querySelectorAll<HTMLElement>('.dlg-backdrop .dlg');
+    const dialog = dialogs[dialogs.length - 1] ?? null;
+    expect(dialog?.textContent).toContain('パックのデータを削除');
+    expect(deleteModulePackData).not.toHaveBeenCalled();
+    bytes = 0;
+    const confirm = [...(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+      (b) => b.textContent === 'データを削除',
+    );
+    confirm?.click();
+    await flush();
+    await flush();
+    expect(deleteModulePackData).toHaveBeenCalledWith('acme.tools');
+    expect(row('acme.tools').textContent).toContain('0 バイト');
     section.dispose();
   });
 });

@@ -18,13 +18,19 @@ import type {
   ModulePackModule,
   PackPermission,
 } from '../shared/modulepack';
-import type { ModulePackUnloadReason } from '../shared/modulepack-loader';
+import type {
+  ModulePackStorageRequest,
+  ModulePackStorageResult,
+  ModulePackUnloadReason,
+} from '../shared/modulepack-loader';
 
 export interface ExecutablePackOptions {
   /** Permissions actually granted to the pack (declared and consented). */
   permissions: readonly PackPermission[];
   /** Disables the pack (stops it live, M3c-1); shown on failure overlays. */
   onDisable?: (packId: string) => Promise<boolean>;
+  /** Private-storage forwarding to main for this pack/module instance. */
+  storage?: (request: ModulePackStorageRequest) => Promise<ModulePackStorageResult>;
 }
 
 /**
@@ -346,6 +352,9 @@ export function createExecutableModuleEditor(
       const bridge = new ModulePackBridgeCore({
         permissions: options.permissions,
         settingsValues,
+        storage:
+          options.storage ??
+          (async () => ({ ok: false, reason: 'unsupported' }) as ModulePackStorageResult),
         onLog: (level, message) => {
           const line = `[${storedId}] ${message}`;
           if (level === 'error') console.error(line);
@@ -388,7 +397,13 @@ export function createExecutableModuleEditor(
         port.addEventListener('message', (event: MessageEvent) => {
           if (disposed || gen !== generation) return;
           const response = bridge.handleMessage(event.data);
-          if (response) post(response);
+          if (response instanceof Promise) {
+            void response.then((resolved) => {
+              if (!disposed && gen === generation) post(resolved);
+            });
+          } else if (response) {
+            post(response);
+          }
         });
         port.start();
         // Opaque origin: '*' is required; the SDK verifies event.source is

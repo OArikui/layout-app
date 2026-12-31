@@ -13,4 +13,13 @@ export async function activate(api) {
   } catch (error) {
     out.textContent = `settings=denied code=${error.code || 'unknown'}`;
   }
+  const storageOut = document.createElement('div');
+  storageOut.id = 'fixture-storage-result';
+  root.append(storageOut);
+  try {
+    await api.storage.set('count', 1);
+    storageOut.textContent = 'storage=ok';
+  } catch (error) {
+    storageOut.textContent = `storage=denied code=${error.code || 'unknown'}`;
+  }
 }

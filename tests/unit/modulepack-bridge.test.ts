@@ -18,6 +18,7 @@ function makeCore(
   const core = new ModulePackBridgeCore({
     permissions,
     settingsValues: () => ({ wrap: true }),
+    storage: async () => ({ ok: true, value: null }),
     onLog: (level, message) => logs.push([level, message]),
     onEvent: (method, params) => events.push([method, params]),
     onAbuse: vi.fn(),
@@ -163,7 +164,7 @@ describe('ModulePackBridgeCore', () => {
     let now = 1_000_000;
     const onAbuse = vi.fn();
     const { core } = makeCore(['commands', 'settings'], { now: () => now, onAbuse });
-    let limited: BridgeMessage | null = null;
+    let limited: BridgeMessage | Promise<BridgeMessage> | null = null;
     for (let i = 0; i < BRIDGE_RATE_LIMIT_PER_SECOND + 1; i += 1) {
       limited = core.handleMessage(request(i, 'settings.get'));
     }
@@ -222,5 +223,61 @@ describe('ModulePackBridgeCore', () => {
     });
     core.handleMessage({ v: 1, id, kind: 'response', method: 'lifecycle.ping', result: 'pong' });
     await expect(ping).resolves.toBe('pong');
+  });
+});
+
+describe('bridge storage methods (M3c-2)', () => {
+  it('forwards storage operations and maps errors', async () => {
+    const seen: unknown[] = [];
+    const { core } = makeCore(['storage'], {
+      storage: async (request) => {
+        seen.push(request);
+        if (request.op === 'get') return { ok: true, value: 7 };
+        if (request.op === 'keys') return { ok: true, value: ['a'] };
+        return { ok: true, value: null };
+      },
+    });
+    await expect(core.handleMessage(request(1, 'storage.get', { key: 'count' }))).resolves.toMatchObject({ result: 7 });
+    await expect(core.handleMessage(request(2, 'storage.set', { key: 'count', value: { n: 1 } }))).resolves.toMatchObject({ result: null });
+    await expect(core.handleMessage(request(3, 'storage.keys'))).resolves.toMatchObject({ result: ['a'] });
+    await expect(core.handleMessage(request(4, 'storage.remove', { key: 'count' }))).resolves.toMatchObject({ result: null });
+    expect(seen).toEqual([
+      { op: 'get', key: 'count' },
+      { op: 'set', key: 'count', value: { n: 1 } },
+      { op: 'keys' },
+      { op: 'remove', key: 'count' },
+    ]);
+  });
+
+  it('denies storage without the permission and rejects bad params', async () => {
+    const { core } = makeCore(['commands']);
+    expect(core.handleMessage(request(1, 'storage.get', { key: 'a' }))).toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+    const { core: withStorage } = makeCore(['storage']);
+    expect(withStorage.handleMessage(request(1, 'storage.get', { key: 'bad key' }))).toMatchObject({
+      error: { code: 'invalid-params' },
+    });
+    expect(
+      withStorage.handleMessage(request(2, 'storage.set', { key: 'a', value: 1, extra: true })),
+    ).toMatchObject({ error: { code: 'invalid-params' } });
+    expect(
+      withStorage.handleMessage(
+        request(3, 'storage.set', { key: 'a', value: 'x'.repeat(300 * 1024) }),
+      ),
+    ).toMatchObject({ error: { code: 'quota-exceeded' } });
+  });
+
+  it('parseBridgeMessage accepts a large storage value but not unknown fields', () => {
+    const big = 'x'.repeat(100 * 1024);
+    expect(
+      parseBridgeMessage(request(1, 'storage.set', { key: 'a', value: big })).ok,
+    ).toBe(true);
+    expect(
+      parseBridgeMessage({ v: 1, id: 1, kind: 'request', method: 'storage.set', params: { key: 'a', value: big, extra: 1 } }).ok,
+    ).toBe(false);
+    expect(
+      parseBridgeMessage(request(2, 'storage.set', { key: 'a', value: 'x'.repeat(300 * 1024) })).ok,
+    ).toBe(false);
   });
 });

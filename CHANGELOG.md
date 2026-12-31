@@ -214,6 +214,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/e2e/modulepack-live-revoke.spec.ts` (revoke across two windows, disable, uninstall,
   replacement; shell 200 -> 404). Updated ADR-0010 (M3c-1 notes), DESIGN §8, module-api,
   README, manual checklist, E2E coverage and open questions.
+- M3c-2: per-module private storage (permission `storage`). Manifests may declare `storage`
+  (schema/validator/ajv parity, ja/en labels; existing grants without it require re-consent).
+  Bridge methods `storage.get/set/remove/keys` and SDK `api.storage.*` (Promise) with JSON-safe
+  values, per-module namespaces, and quotas (key 128 chars, value 256 KiB serialized, 512 keys
+  per module, 5 MiB per pack; `quota-exceeded` beyond). Main stores one routed data file per
+  pack (`modulepack.data.<packId>`), debounced 500 ms, atomic, flushed on quit, on the shared
+  module-pack queue; corrupt files back up to `.bak`, read as empty, warn once. Main checks the
+  current grant (and that the pack is still served this launch) on every operation, so
+  revoke/disable/uninstall/replace cut access immediately. Settings shows storage usage bytes
+  and a confirmed delete-data button for storage-declaring packs; uninstall deletes the data
+  (confirmation text updated, snapshot rollback), replace/disable/revoke keep it. Also fixes the
+  M3c-1 review gap: list results carry `servedThisLaunch`, and a re-granted/re-enabled/replaced
+  pack shows a restart placeholder in new windows instead of a 404 iframe. Unit tests (storage
+  quotas/debounce/corrupt/rollback, bridge validation, consent re-grant, settings delete,
+  installer data handling, IPC validation, SDK) and `tests/e2e/modulepack-storage.spec.ts`
+  (persistence across restart, permission-denied, uninstall deletes data) plus an A0 case in
+  `modulepack-live-revoke.spec.ts`. Updated ADR-0010 (M3c-2 notes), DESIGN §8, module-api
+  (md + d.ts), README, manual checklist, E2E coverage and open questions.
 
 ## [0.2.0] - Unreleased
 
