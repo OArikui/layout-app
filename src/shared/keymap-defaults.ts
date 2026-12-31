@@ -41,6 +41,28 @@ export const GLOBAL_DEFAULTS: ReadonlyArray<DefaultKeyBinding> = [
   { key: 'ctrl+q', command: 'app.quit' },
 ];
 
+/**
+ * Host commands a key forwarded from a sandboxed module iframe may run.
+ * Forwarded keys are untrusted input (pack code can forge bridge messages),
+ * so only harmless, reversible view/dialog commands are allowed, and they
+ * always target the sending module's own area. Excluded on purpose:
+ * split/join/swap, area-to-window, undo/redo, workspace switching, theme/UI
+ * size changes, tab commands and quit — those keys do nothing while a module
+ * iframe has focus, even for real key presses.
+ */
+export const FORWARDED_KEY_COMMANDS: ReadonlySet<string> = new Set([
+  'screen.maximizeArea',
+  'screen.fullscreenArea',
+  'app.toggleWindowFullscreen',
+  'screen.setEditor',
+  'screen.headerToggle',
+  'screen.headerFlip',
+  'screen.areaMenu',
+  'screen.contextMenu',
+  'app.settings',
+  'app.layoutDialog',
+]);
+
 /** Built-in module shortcuts (editors.ts uses these constants when registering). */
 export const BUILTIN_MODULE_SHORTCUTS = {
   note: 'shift+f1',

@@ -217,7 +217,7 @@ describe('registerDeclarativePack', () => {
     expect(el.textContent).toContain('1.2.3');
     expect(el.textContent).toContain('acme.tools/scratchpad');
     expect(el.textContent).toContain('メモと予定表');
-    expect(el.textContent).toContain('このモジュールのコード実行は未対応です(今後対応予定)');
+    expect(el.textContent).toContain('このパックのコード実行は未許可です');
 
     setLang('en');
     expect(el.textContent).toContain('Acme Tools');

@@ -7,6 +7,20 @@ import { getLang, t } from './i18n';
 
 let catalog: Map<string, ModulePackLoadResult> | null = null;
 
+/**
+ * Keymap entries disabled at boot because the key is already bound globally
+ * (M3b-2). Shown in Settings > Module packs diagnostics.
+ */
+let keymapDiagnostics: string[] = [];
+
+export function setModulePackKeymapDiagnostics(diagnostics: readonly string[]): void {
+  keymapDiagnostics = [...diagnostics];
+}
+
+export function getModulePackKeymapDiagnostics(): readonly string[] {
+  return keymapDiagnostics;
+}
+
 export function setModulePackCatalog(packs: readonly ModulePackLoadResult[]): void {
   catalog = new Map();
   for (const pack of packs) {

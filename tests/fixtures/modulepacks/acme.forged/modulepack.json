@@ -1,0 +1,1 @@
+{"apiVersion":1,"description":{"en":"Forged-key fixture","ja":"偽造キーフィクスチャ"},"id":"acme.forged","modules":[{"entry":"modules/panel.js","id":"panel","title":{"en":"Forged Panel","ja":"偽造パネル"}}],"name":{"en":"Acme Forged","ja":"Acme 偽造"},"permissions":[],"version":"1.0.0"}

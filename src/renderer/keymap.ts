@@ -237,11 +237,18 @@ export class Keymap {
     };
   }
 
-  /** ユーザー上書き → 既定 の順に探す。command が null なら未割り当て */
+  /**
+   * ユーザー上書き → 既定 の順に探す。command が null なら未割り当て。
+   * keymap.json は最優先: ユーザーの global 上書きがあるキーは、エディタ
+   * 既定 (モジュールパックの keymap[] を含む) に奪われない。
+   */
   lookup(scope: string, combo: string): Binding | undefined {
     const key = Keymap.k(scope, combo);
     const u = this.user.get(key);
     if (u) return u.command === null ? undefined : u;
+    if (scope.startsWith('editor:') && this.user.has(Keymap.k('global', combo))) {
+      return undefined;
+    }
     return this.defaults.get(key);
   }
 

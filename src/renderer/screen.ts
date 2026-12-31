@@ -25,6 +25,8 @@ import { t, getLang } from './i18n';
 import type { Key } from './i18n';
 import type { Keymap } from './keymap';
 import { comboFromEvent } from './keymap';
+import { isForwardedModuleKeyEvent } from './modulepack-runtime';
+import { FORWARDED_KEY_COMMANDS } from '../shared/keymap-defaults';
 import { computeRects, listAreas } from './layout/geometry';
 import {
   clampRatio,
@@ -163,8 +165,8 @@ export class Screen {
 
   private registerCommands(): void {
     const hov = (): string | null => this.hoveredId;
-    registerCommand({ id: 'screen.maximizeArea', whileTyping: true, run: () => this.toggleMaximize(hov()) });
-    registerCommand({ id: 'screen.fullscreenArea', whileTyping: true, run: () => this.toggleFullscreen(hov()) });
+    registerCommand({ id: 'screen.maximizeArea', whileTyping: true, run: (c) => this.toggleMaximize(c.areaId ?? hov()) });
+    registerCommand({ id: 'screen.fullscreenArea', whileTyping: true, run: (c) => this.toggleFullscreen(c.areaId ?? hov()) });
     registerCommand({
       id: 'screen.setEditor',
       needsArea: true,
@@ -191,8 +193,9 @@ export class Screen {
       // `whileTyping` keeps it available from the layout dialog's text field.
       id: 'screen.contextMenu',
       whileTyping: true,
-      run: () => {
-        const id = this.hoveredId ?? this.focusedAreaId() ?? listAreas(this.store.root)[0]?.id ?? null;
+      run: (ctx) => {
+        const id =
+          ctx.areaId ?? this.hoveredId ?? this.focusedAreaId() ?? listAreas(this.store.root)[0]?.id ?? null;
         if (!id) return;
         const view = this.views.get(id);
         const anchor = view?.el.querySelector('.area-header, .header-reveal') ?? view?.el;
@@ -1144,7 +1147,16 @@ export class Screen {
       }
     }
 
-    const areaId = this.hoveredId;
+    // Keys forwarded from a sandboxed module iframe are untrusted input
+    // (pack code can forge them): they only ever target the sending
+    // module's own area — never the hovered one — and below, only that
+    // module's keymap plus allowlisted host commands may run.
+    const forwarded = isForwardedModuleKeyEvent(e);
+    const targetAreaId =
+      target instanceof HTMLElement
+        ? target.closest('.area')?.getAttribute('data-area-id')
+        : null;
+    const areaId = forwarded ? (targetAreaId ?? null) : (this.hoveredId ?? targetAreaId ?? null);
     // 1) カーソル下エリアのエディタ固有キーマップ
     if (areaId) {
       const v = this.views.get(areaId);
@@ -1163,6 +1175,7 @@ export class Screen {
     // 2) グローバル
     const g = this.keymap.lookup('global', combo);
     if (!g?.command) return;
+    if (forwarded && !FORWARDED_KEY_COMMANDS.has(g.command)) return;
     const cmd = getCommand(g.command);
     if (!cmd) return;
     if (typing && !cmd.whileTyping) return;

@@ -56,7 +56,10 @@ if (e2eModulePacks) rendererFileUrl.searchParams.set('e2eModulePacks', '1');
 protocol.registerSchemesAsPrivileged([
   {
     scheme: MODULEPACK_PROTOCOL_SCHEME,
-    privileges: { standard: true, secure: true, supportFetchAPI: true },
+    // corsEnabled: the sandboxed iframe has an opaque origin, so its module
+    // imports are CORS requests; the protocol answers with ACAO:* and the
+    // shell CSP still pins script/connect sources to the pack's own host.
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
 ]);
 
@@ -197,6 +200,7 @@ if (!primaryInstance) {
           const response = await handleModulePackRequest(modulePackRegistry, {
             url: request.url,
             method: request.method,
+            headers: Object.fromEntries(request.headers.entries()),
           });
           return new Response(
             response.body === null ? null : new Uint8Array(response.body),

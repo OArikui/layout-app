@@ -97,7 +97,7 @@ test('loads a declarative pack from disk, restores it, falls back when removed, 
     await expect(placeholder).toContainText('1.2.3');
     await expect(placeholder).toContainText('acme.tools/scratchpad');
     await expect(placeholder).toContainText('便利なツール');
-    await expect(placeholder).toContainText('このモジュールのコード実行は未対応です(今後対応予定)');
+    await expect(placeholder).toContainText('このパックのコード実行は未許可です');
     await expect(trigger).toHaveText('スクラッチパッド');
     await waitForLayout(page, (layout) => {
       const root = layout.workspaces[0]?.root;

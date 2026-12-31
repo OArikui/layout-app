@@ -1,0 +1,16 @@
+/* global document */
+// M3b-2 e2e fixture: consented for `commands` only. Reading settings must
+// be denied by the bridge with `permission-denied`.
+export async function activate(api) {
+  const root = api.root;
+  root.dataset.state = 'activated';
+  const out = document.createElement('div');
+  out.id = 'fixture-settings-result';
+  root.append(out);
+  try {
+    const values = await api.settings.get();
+    out.textContent = `settings=ok wrap=${String(values.wrap)}`;
+  } catch (error) {
+    out.textContent = `settings=denied code=${error.code || 'unknown'}`;
+  }
+}

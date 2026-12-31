@@ -1,0 +1,1 @@
+{"apiVersion":1,"id":"acme.unconsented","modules":[{"entry":"modules/panel.js","id":"panel","title":{"en":"Unconsented Panel","ja":"未同意パネル"}}],"name":{"en":"Acme Unconsented","ja":"Acme 未同意"},"permissions":["commands","settings"],"version":"1.0.0"}

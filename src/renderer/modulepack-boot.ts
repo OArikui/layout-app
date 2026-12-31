@@ -1,9 +1,33 @@
-// Boot-time declarative module pack loading (M2a). Never loads pack code:
-// main returns validated manifests only; failures keep the built-in modules.
+// Boot-time module pack loading. Main returns validated manifests only.
+// Valid + enabled + consented packs (M3b-2) get real editors backed by the
+// sandboxed iframe runtime; everything else keeps a declarative placeholder
+// (or no registration at all when disabled/invalid).
 import type { HostAPI } from '../shared/host';
 import type { ModulePackLoadResult } from '../shared/modulepack-loader';
-import { registerDeclarativePack } from './editors';
-import { clearModulePackCatalog, setModulePackCatalog } from './modulepack-status';
+import {
+  BUILTIN_MODULE_SHORTCUTS,
+  GLOBAL_DEFAULTS,
+  TAB_DEFAULTS,
+} from '../shared/keymap-defaults';
+import { normalizeCombo } from '../shared/modulepack';
+import { moduleHostCommandId } from '../shared/modulepack-bridge';
+import type { ModulePackManifest } from '../shared/modulepack';
+import {
+  convertSettingSections,
+  listEditors,
+  registerDeclarativePack,
+  registerEditor,
+  registerPack,
+} from './editors';
+import {
+  createExecutableModuleEditor,
+  filterModuleKeymap,
+} from './modulepack-runtime';
+import {
+  clearModulePackCatalog,
+  setModulePackCatalog,
+  setModulePackKeymapDiagnostics,
+} from './modulepack-status';
 
 export interface ModulePackBootSummary {
   ok: number;
@@ -24,6 +48,78 @@ function isScanResponse(value: unknown): value is { packs: ModulePackLoadResult[
   );
 }
 
+/** A pack may run only when valid, enabled and consented for this version. */
+export function isExecutablePackResult(result: ModulePackLoadResult): boolean {
+  return result.status === 'ok' && result.enabled && result.consent === 'granted';
+}
+
+/**
+ * Registers one consented pack with the sandboxed runtime. Returns keymap
+ * conflict diagnostics (keys disabled because they are already bound
+ * globally). `globalCombos` is mutated with this pack's module shortcuts so
+ * later packs cannot shadow them either.
+ */
+export function registerExecutablePack(
+  host: HostAPI,
+  result: ModulePackLoadResult,
+  globalCombos: Set<string>,
+): string[] {
+  const manifest: ModulePackManifest | undefined = result.manifest;
+  if (manifest === undefined) return [];
+  registerPack({
+    id: manifest.id,
+    name: { ja: manifest.name.ja, en: manifest.name.en },
+    version: manifest.version,
+  });
+  const diagnostics: string[] = [];
+  const usedShortcuts = new Set(globalCombos);
+  for (const def of listEditors()) {
+    if (def.shortcut) usedShortcuts.add(normalizeCombo(def.shortcut));
+  }
+  for (const mod of manifest.modules) {
+    let shortcut: string | undefined;
+    if (mod.shortcut !== undefined) {
+      const normalized = normalizeCombo(mod.shortcut);
+      if (!usedShortcuts.has(normalized)) {
+        shortcut = mod.shortcut;
+        usedShortcuts.add(normalized);
+        globalCombos.add(normalized);
+      }
+    }
+    const { bindings, conflicts } = filterModuleKeymap(manifest, mod, globalCombos);
+    for (const conflict of conflicts) {
+      diagnostics.push(
+        `module pack "${conflict.packId}/${conflict.moduleId}": key "${conflict.key}" ` +
+          `for command "${conflict.command}" is already bound globally; binding disabled`,
+      );
+    }
+    const storedId = `${manifest.id}/${mod.id}`;
+    registerEditor({
+      id: mod.id,
+      packId: manifest.id,
+      title: { ja: mod.title.ja, en: mod.title.en },
+      ...(shortcut !== undefined ? { shortcut } : {}),
+      ...(bindings.length > 0
+        ? {
+            keymap: bindings.map((binding) => ({
+              key: binding.key,
+              command: moduleHostCommandId(storedId, binding.command),
+            })),
+          }
+        : {}),
+      ...(mod.settings ? { settings: convertSettingSections(mod.settings) } : {}),
+      create: createExecutableModuleEditor(manifest, mod, bindings, {
+        permissions: result.permissions,
+        onDisable: async (packId) => {
+          const outcome = await host.setModulePackEnabled(packId, false);
+          return outcome.ok;
+        },
+      }),
+    });
+  }
+  return diagnostics;
+}
+
 export async function loadDeclarativeModulePacks(
   host: HostAPI,
 ): Promise<ModulePackBootSummary> {
@@ -33,6 +129,7 @@ export async function loadDeclarativeModulePacks(
     const response = await host.listModulePacks();
     if (!isScanResponse(response)) {
       clearModulePackCatalog();
+      setModulePackKeymapDiagnostics([]);
       console.warn('module packs could not be loaded; continuing with built-in modules');
       return { ...EMPTY_SUMMARY };
     }
@@ -40,11 +137,20 @@ export async function loadDeclarativeModulePacks(
     scanWarnings = response.warnings;
   } catch (error) {
     clearModulePackCatalog();
+    setModulePackKeymapDiagnostics([]);
     console.warn('module packs could not be loaded; continuing with built-in modules', error);
     return { ...EMPTY_SUMMARY };
   }
 
   setModulePackCatalog(results);
+
+  const globalCombos = new Set<string>();
+  for (const binding of GLOBAL_DEFAULTS) globalCombos.add(normalizeCombo(binding.key));
+  for (const binding of TAB_DEFAULTS) globalCombos.add(normalizeCombo(binding.key));
+  for (const combo of Object.values(BUILTIN_MODULE_SHORTCUTS)) {
+    globalCombos.add(normalizeCombo(combo));
+  }
+  const keymapDiagnostics: string[] = [];
 
   let ok = 0;
   let disabled = 0;
@@ -60,7 +166,11 @@ export async function loadDeclarativeModulePacks(
         disabled += 1;
       } else {
         try {
-          registerDeclarativePack(result.manifest);
+          if (isExecutablePackResult(result)) {
+            keymapDiagnostics.push(...registerExecutablePack(host, result, globalCombos));
+          } else {
+            registerDeclarativePack(result.manifest);
+          }
           ok += 1;
         } catch (error) {
           invalid += 1;
@@ -81,5 +191,7 @@ export async function loadDeclarativeModulePacks(
       console.warn(`module pack "${result.dirName}": ${warning}`);
     }
   }
-  return { ok, disabled, invalid, warnings };
+  for (const diagnostic of keymapDiagnostics) console.warn(diagnostic);
+  setModulePackKeymapDiagnostics(keymapDiagnostics);
+  return { ok, disabled, invalid, warnings: warnings + keymapDiagnostics.length };
 }

@@ -15,7 +15,9 @@ import type { Page } from '@playwright/test';
 import type { AppState } from '../../src/renderer/layout/types';
 import { closeApp, launchApp, readLayout, removeDataDir, waitForLayout } from './helpers/index';
 
-const ENTRY = '// fixture entry; import never executes this file\nexport default {};\n';
+const ENTRY =
+  '// fixture entry; runs after import consent + restart (M3b-2)\n' +
+  'export function activate(api) { api.root.textContent = "imported-fixture"; }\n';
 
 function manifestFor(id: string): Record<string, unknown> {
   return {
@@ -212,9 +214,12 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
       .locator('.ui-dropdown-popup [role="option"]', { hasText: /スクラッチパッド|Scratchpad/ })
       .first()
       .click();
+    // Import recorded consent, so after restart the pack runs in its iframe.
+    await expect(area.locator('iframe.ed-modulepack-frame')).toHaveCount(1);
     await expect(
-      area.locator('.ed-declarative-pack[data-module-id="acme.tools/scratchpad"]'),
-    ).toBeVisible();
+      page.frameLocator(`#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`)
+        .locator('#lm-root'),
+    ).toHaveText('imported-fixture');
     await waitForLayout(page, (layout) => {
       const root = layout.workspaces[0]?.root;
       return root !== undefined && findEditor(root, areaId) === 'acme.tools/scratchpad';
