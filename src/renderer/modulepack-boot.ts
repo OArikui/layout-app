@@ -55,6 +55,15 @@ export function isExecutablePackResult(result: ModulePackLoadResult): boolean {
 }
 
 /**
+ * Executable and actually served by `lmpack://` in this launch (A0). A pack
+ * granted/enabled/replaced after startup is executable on paper but its
+ * shell would 404; it gets a restart placeholder instead of an iframe.
+ */
+export function canRunThisLaunch(result: ModulePackLoadResult): boolean {
+  return isExecutablePackResult(result) && result.servedThisLaunch;
+}
+
+/**
  * Registers one consented pack with the sandboxed runtime. Returns keymap
  * conflict diagnostics (keys disabled because they are already bound
  * globally). `globalCombos` is mutated with this pack's module shortcuts so
@@ -111,6 +120,7 @@ export function registerExecutablePack(
       ...(mod.settings ? { settings: convertSettingSections(mod.settings) } : {}),
       create: createExecutableModuleEditor(manifest, mod, bindings, {
         permissions: result.permissions,
+        storage: (request) => host.modulePackStorage(manifest.id, mod.id, request),
         onDisable: async (packId) => {
           const outcome = await host.setModulePackEnabled(packId, false);
           return outcome.ok;
@@ -183,10 +193,13 @@ export async function loadDeclarativeModulePacks(
         disabled += 1;
       } else {
         try {
-          if (isExecutablePackResult(result)) {
+          if (canRunThisLaunch(result)) {
             keymapDiagnostics.push(...registerExecutablePack(host, result, globalCombos));
           } else {
-            registerDeclarativePack(result.manifest);
+            registerDeclarativePack(
+              result.manifest,
+              isExecutablePackResult(result) ? 'restart' : 'consent',
+            );
           }
           ok += 1;
         } catch (error) {

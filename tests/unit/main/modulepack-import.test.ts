@@ -175,6 +175,9 @@ interface Harness {
   clearGrant: ReturnType<typeof vi.fn>;
   snapshotGrant: ReturnType<typeof vi.fn>;
   restoreGrant: ReturnType<typeof vi.fn>;
+  snapshotPackData: ReturnType<typeof vi.fn>;
+  deletePackData: ReturnType<typeof vi.fn>;
+  restorePackData: ReturnType<typeof vi.fn>;
   onUnload: ReturnType<typeof vi.fn>;
 }
 
@@ -196,6 +199,12 @@ function makeHarness(
       packId: string,
       grant: ModulePackGrant | null,
     ) => Promise<ModulePackSetEnabledResult>;
+    snapshotPackData?: (packId: string) => Promise<string | null>;
+    deletePackData?: (packId: string) => Promise<{ ok: true } | { ok: false; reason: 'write-failed' }>;
+    restorePackData?: (
+      packId: string,
+      snapshot: string | null,
+    ) => Promise<{ ok: true } | { ok: false; reason: 'write-failed' }>;
     onUnload?: (event: { packId: string; reason: string }) => void;
   } = {},
 ): Harness {
@@ -221,6 +230,15 @@ function makeHarness(
     async (packId: string, grant: ModulePackGrant | null): Promise<ModulePackSetEnabledResult> =>
       options.restoreGrant ? options.restoreGrant(packId, grant) : { ok: true },
   );
+  const snapshotPackData = vi.fn(async (packId: string) =>
+    options.snapshotPackData ? options.snapshotPackData(packId) : null,
+  );
+  const deletePackData = vi.fn(async (packId: string) =>
+    options.deletePackData ? options.deletePackData(packId) : { ok: true as const },
+  );
+  const restorePackData = vi.fn(async (packId: string, snapshot: string | null) =>
+    options.restorePackData ? options.restorePackData(packId, snapshot) : { ok: true as const },
+  );
   const onUnload = vi.fn((event: { packId: string; reason: string }) => {
     options.onUnload?.(event);
   });
@@ -232,11 +250,14 @@ function makeHarness(
     clearGrant,
     snapshotGrant,
     restoreGrant,
+    snapshotPackData,
+    deletePackData,
+    restorePackData,
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, onUnload };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, snapshotPackData, deletePackData, restorePackData, onUnload };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {
@@ -865,6 +886,56 @@ describe('module pack uninstall', () => {
     });
     expect(harness.removeDisabled).toHaveBeenCalledWith('acme.tools');
     await expect(lstat(dir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('deletes private data on uninstall and restores it on rollback (M3c-2)', async () => {
+    const harness = makeHarness({ snapshotPackData: async () => '{"version":1}' });
+    await writeFolderPack(harness.packsDir, 'acme.tools');
+    await expect(harness.installer.uninstall('acme.tools')).resolves.toMatchObject({ ok: true });
+    expect(harness.snapshotPackData).toHaveBeenCalledWith('acme.tools');
+    expect(harness.deletePackData).toHaveBeenCalledWith('acme.tools');
+    expect(harness.restorePackData).not.toHaveBeenCalled();
+
+    // Data deletion fails: folder and grant are restored, disabled untouched.
+    const failing = makeHarness({
+      packsDir: join(root, 'packs-data-fail'),
+      snapshotPackData: async () => 'snapshot',
+      deletePackData: async () => ({ ok: false, reason: 'write-failed' }),
+    });
+    await writeFolderPack(failing.packsDir, 'acme.tools');
+    await expect(failing.installer.uninstall('acme.tools')).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(await readdir(failing.packsDir)).toEqual(['acme.tools']);
+    expect(failing.removeDisabled).not.toHaveBeenCalled();
+
+    // Disabled-state removal fails after data deletion: data is restored.
+    const stateFailing = makeHarness({
+      packsDir: join(root, 'packs-data-state-fail'),
+      snapshotPackData: async () => 'snapshot-text',
+      removeDisabled: async () => ({ ok: false, reason: 'write-failed' }),
+    });
+    await writeFolderPack(stateFailing.packsDir, 'acme.tools');
+    await expect(stateFailing.installer.uninstall('acme.tools')).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(stateFailing.restorePackData).toHaveBeenCalledWith('acme.tools', 'snapshot-text');
+    expect(await readdir(stateFailing.packsDir)).toEqual(['acme.tools']);
+  });
+
+  it('keeps private data when a pack is replaced (M3c-2)', async () => {
+    const harness = makeHarness();
+    await writeFolderPack(harness.packsDir, 'acme.tools', { version: '1.0.0' });
+    const archive = await writeArchive(zipEntriesFor('acme.tools', { version: '1.1.0' }));
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: true,
+    });
+    expect(harness.deletePackData).not.toHaveBeenCalled();
   });
 
   it('rejects built-ins, unsafe IDs, missing/file targets, symlinks and state failures', async () => {

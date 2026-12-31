@@ -229,3 +229,80 @@ export function sanitizeWindowGeometry(
     fullscreen: stored.fullscreen,
   };
 }
+
+export const DEFAULT_QUIT_FLUSH_TIMEOUT_MS = 2500;
+
+export interface QuitFlushGateOptions<THandle = unknown> {
+  /** True while debounced work has not reached disk yet. */
+  hasPending(): boolean;
+  /** Flushes pending work; may reject (logged, quit proceeds). */
+  flush(): Promise<void>;
+  /** Re-issues the quit once flushing finished or timed out. */
+  quit(): void;
+  schedule(fn: () => void, ms: number): THandle;
+  cancel(handle: THandle): void;
+  /** Upper bound for the wait (default 2.5 s, inside the 3 s hard exit). */
+  timeoutMs?: number;
+  warn?: (message: string, error?: unknown) => void;
+}
+
+export interface QuitFlushGate {
+  /**
+   * Handles one `before-quit`. Returns true when the quit must be held
+   * (the caller calls `event.preventDefault()`); false lets it pass.
+   * The first quit with pending work is held until the flush settles or
+   * the timeout fires, then `quit()` re-issues it and that second quit
+   * passes through. This covers windowless quits (last window closed,
+   * no renderer flush barrier) where an unawaited flush would race exit.
+   */
+  handleBeforeQuit(): boolean;
+}
+
+export function createQuitFlushGate<THandle>(
+  options: QuitFlushGateOptions<THandle>,
+): QuitFlushGate {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_QUIT_FLUSH_TIMEOUT_MS;
+  const warn = options.warn ?? ((message: string) => console.warn(message));
+  let state: 'idle' | 'waiting' | 'done' = 'idle';
+
+  function finish(): void {
+    if (state === 'done') return;
+    state = 'done';
+    options.quit();
+  }
+
+  return {
+    handleBeforeQuit(): boolean {
+      if (state === 'done') return false;
+      if (state === 'waiting') return true; // hold repeats while flushing
+      let pending: boolean;
+      try {
+        pending = options.hasPending();
+      } catch (error) {
+        warn('could not check pending storage flush', error);
+        return false;
+      }
+      if (!pending) return false;
+      state = 'waiting';
+      const timer = options.schedule(() => {
+        warn('storage flush did not finish before quit timeout; quitting anyway');
+        finish();
+      }, timeoutMs);
+      void (async () => {
+        // Loop: work queued while flushing (a last set from a still-open
+        // window) is flushed too, bounded by the timeout above.
+        // Bounded: a failing write stays dirty, and retrying it in a tight
+        // loop until the timeout would only hammer the disk.
+        for (let attempt = 0; attempt < 3 && options.hasPending(); attempt += 1) {
+          await options.flush();
+        }
+      })()
+        .catch((error: unknown) => warn('could not flush module pack storage', error))
+        .finally(() => {
+          options.cancel(timer);
+          finish();
+        });
+      return true;
+    },
+  };
+}

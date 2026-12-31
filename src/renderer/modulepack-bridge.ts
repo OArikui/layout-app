@@ -18,7 +18,10 @@ import {
   bridgeEvent,
   bridgeResponse,
   isValidBridgeCommandId,
+  isValidStorageKey,
   parseBridgeMessage,
+  storageValueBytes,
+  STORAGE_MAX_VALUE_BYTES,
 } from '../shared/modulepack-bridge';
 import type {
   BridgeErrorCode,
@@ -27,12 +30,18 @@ import type {
   BridgeMessage,
 } from '../shared/modulepack-bridge';
 import type { PackPermission } from '../shared/modulepack';
+import type {
+  ModulePackStorageRequest,
+  ModulePackStorageResult,
+} from '../shared/modulepack-loader';
 
 export interface ModulePackBridgeOptions {
   /** Permissions granted to this pack (declared ∩ consented, checked by caller). */
   permissions: readonly PackPermission[];
   /** Current values of this module's own settings (read-only snapshot). */
   settingsValues: () => Record<string, unknown>;
+  /** Forwards one private-storage operation to main (permission re-checked there). */
+  storage: (request: ModulePackStorageRequest) => Promise<ModulePackStorageResult>;
   /** Sink for `log.write`; already length/rate limited by the core. */
   onLog: (level: BridgeLogLevel, message: string) => void;
   /** Module -> host events (`lifecycle.ready`, `input.keydown`, ...). */
@@ -90,7 +99,7 @@ export class ModulePackBridgeCore {
    * Handles one inbound message. Returns the response to post back, or null
    * for events/responses (and after dispose/abuse, when nothing is answered).
    */
-  handleMessage(raw: unknown): BridgeMessage | null {
+  handleMessage(raw: unknown): BridgeMessage | Promise<BridgeMessage> | null {
     if (this.disposed) return null;
     // Flood check first: while flooding, do not spend time parsing.
     const rate = this.checkRate();
@@ -126,16 +135,21 @@ export class ModulePackBridgeCore {
     }
     // request
     const id = message.id ?? 0;
-    try {
-      const result = this.dispatch(message.method, message.params ?? {});
-      return bridgeResponse(id, message.method, result);
-    } catch (error) {
+    const respond = (result: unknown): BridgeMessage =>
+      bridgeResponse(id, message.method, result);
+    const fail = (error: unknown): BridgeMessage => {
       const code =
         error instanceof Error && 'code' in error
           ? (error as Error & { code: BridgeErrorCode }).code
           : 'internal';
       const text = error instanceof Error ? error.message : String(error);
       return bridgeErrorResponse(id, message.method, code, text.slice(0, 512));
+    };
+    try {
+      const result = this.dispatch(message.method, message.params ?? {});
+      return result instanceof Promise ? result.then(respond, fail) : respond(result);
+    } catch (error) {
+      return fail(error);
     }
   }
 
@@ -161,7 +175,7 @@ export class ModulePackBridgeCore {
     return true;
   }
 
-  private dispatch(method: string, params: Record<string, unknown>): unknown {
+  private dispatch(method: string, params: Record<string, unknown>): unknown | Promise<unknown> {
     if (!(BRIDGE_HOST_METHODS as readonly string[]).includes(method)) {
       throw bridgeError('unknown-method', `unknown method: ${method}`);
     }
@@ -194,6 +208,37 @@ export class ModulePackBridgeCore {
         }
         return this.options.settingsValues();
       }
+      case 'storage.get':
+      case 'storage.remove': {
+        this.requirePermission('storage');
+        const key = params['key'];
+        if (!isValidStorageKey(key) || Object.keys(params).length !== 1) {
+          throw bridgeError('invalid-params', `${method} expects { key }`);
+        }
+        return this.storageResult({ op: method === 'storage.get' ? 'get' : 'remove', key });
+      }
+      case 'storage.set': {
+        this.requirePermission('storage');
+        const key = params['key'];
+        if (!isValidStorageKey(key) || Object.keys(params).length !== 2 || !('value' in params)) {
+          throw bridgeError('invalid-params', 'storage.set expects { key, value }');
+        }
+        const bytes = storageValueBytes(params['value']);
+        if (bytes === null) {
+          throw bridgeError('invalid-params', 'storage.set value must be a JSON value');
+        }
+        if (bytes > STORAGE_MAX_VALUE_BYTES) {
+          throw bridgeError('quota-exceeded', 'storage value exceeds 256 KiB');
+        }
+        return this.storageResult({ op: 'set', key, value: params['value'] });
+      }
+      case 'storage.keys': {
+        this.requirePermission('storage');
+        if (Object.keys(params).length !== 0) {
+          throw bridgeError('invalid-params', 'storage.keys expects no params');
+        }
+        return this.storageResult({ op: 'keys' });
+      }
       case 'log.write': {
         const level = params['level'];
         const text = params['message'];
@@ -212,6 +257,21 @@ export class ModulePackBridgeCore {
       default:
         throw bridgeError('unknown-method', `unknown method: ${method}`);
     }
+  }
+
+  private async storageResult(request: ModulePackStorageRequest): Promise<unknown> {
+    const result = await this.options.storage(request);
+    if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
+    if (!result.ok) {
+      const code: BridgeErrorCode =
+        result.reason === 'permission-denied' || result.reason === 'quota-exceeded'
+          ? result.reason
+          : result.reason === 'invalid-params'
+            ? 'invalid-params'
+            : 'internal';
+      throw bridgeError(code, `storage operation failed: ${result.reason}`);
+    }
+    return result.value;
   }
 
   private requirePermission(permission: PackPermission): void {

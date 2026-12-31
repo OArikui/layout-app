@@ -78,6 +78,19 @@ export interface ModulePackLoadResult {
    * only the state controller fills in the real value from the grants file.
    */
   consent: ModulePackConsent;
+  /**
+   * True while `lmpack://` serves this pack in the current launch (M3c-2).
+   * Provisional (`false`) in raw scan results; main fills in the real value
+   * from the protocol registry, which only shrinks after startup. A valid,
+   * enabled, consented pack that is not served (granted/enabled/replaced
+   * after launch) must not execute until restart.
+   */
+  servedThisLaunch: boolean;
+  /**
+   * Private-storage usage in serialized value bytes (the pack-quota basis,
+   * not the formatted file size); present only for `storage`-declaring packs.
+   */
+  storageBytes?: number;
   status: 'ok' | 'invalid';
   /** Present only when `status` is `ok`; colliding shortcuts are already removed. */
   manifest?: ModulePackManifest;
@@ -207,3 +220,27 @@ export interface ModulePackUnloadEvent {
 }
 
 export type { ModulePackValidationError };
+
+/** Per-module private storage operation (M3c-2), forwarded by the bridge. */
+export type ModulePackStorageRequest =
+  | { op: 'get'; key: string }
+  | { op: 'set'; key: string; value: unknown }
+  | { op: 'remove'; key: string }
+  | { op: 'keys' };
+
+export type ModulePackStorageErrorReason =
+  | 'permission-denied'
+  | 'quota-exceeded'
+  | 'invalid-params'
+  | 'write-failed'
+  | 'internal'
+  | 'unsupported';
+
+export type ModulePackStorageResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: ModulePackStorageErrorReason };
+
+/** Settings-pane data deletion (user action; no pack consent required). */
+export type ModulePackDeleteDataResult =
+  | { ok: true }
+  | { ok: false; reason: 'invalid-pack-id' | 'builtin' | 'write-failed' | 'unsupported' };

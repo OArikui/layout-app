@@ -517,6 +517,18 @@ describe('createModulePackController', () => {
     expect(saved.version).toBe('2.0.0');
   });
 
+  it('requires re-consent when a pack newly declares storage (M3c-2)', async () => {
+    await writePack('acme.tools', 'shift+f5', ['commands', 'storage']);
+    await writeGrants({ 'acme.tools': grantFor('1.0.0', ['commands', 'settings']) });
+    const controller = createModulePackController({ store, packsDir: root });
+    let listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('required');
+    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(controller.currentGrantedPermissions('acme.tools')).toContain('storage');
+  });
+
   it('unloads live only on disable/revoke, not on enable/grant (M3c-1)', async () => {
     await writePack('acme.tools', 'shift+f5', ['commands', 'settings']);
     const events: unknown[] = [];

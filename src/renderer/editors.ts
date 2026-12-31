@@ -243,6 +243,7 @@ function addMetaRow(list: HTMLElement, label: string, value: string): void {
 function createDeclarativePlaceholder(
   manifest: ModulePackManifest,
   mod: ModulePackModule,
+  reason: 'consent' | 'restart' = 'consent',
 ): () => EditorInstance {
   return () => {
     const root = el('div', 'ed-placeholder ed-declarative-pack');
@@ -271,7 +272,9 @@ function createDeclarativePlaceholder(
         );
       }
       const notice = el('div', 'ed-declarative-notice');
-      notice.textContent = t('editor.packPlaceholder');
+      notice.textContent = t(
+        reason === 'restart' ? 'editor.packRestartPlaceholder' : 'editor.packPlaceholder',
+      );
       root.append(title, meta, notice);
     };
     render();
@@ -286,7 +289,10 @@ function createDeclarativePlaceholder(
  * placeholder editor and `keymap[]` entries stay unregistered. Consented
  * packs are registered by the boot path with the sandboxed runtime instead.
  */
-export function registerDeclarativePack(manifest: ModulePackManifest): void {
+export function registerDeclarativePack(
+  manifest: ModulePackManifest,
+  reason: 'consent' | 'restart' = 'consent',
+): void {
   registerPack({
     id: manifest.id,
     name: { ja: manifest.name.ja, en: manifest.name.en },
@@ -317,7 +323,7 @@ export function registerDeclarativePack(manifest: ModulePackManifest): void {
       title: { ja: mod.title.ja, en: mod.title.en },
       ...(shortcut !== undefined ? { shortcut } : {}),
       ...(settings !== undefined ? { settings } : {}),
-      create: createDeclarativePlaceholder(manifest, mod),
+      create: createDeclarativePlaceholder(manifest, mod, reason),
     });
   }
 }

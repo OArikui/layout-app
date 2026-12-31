@@ -62,7 +62,7 @@ export function modulePackAssetMimeType(path: string): string | null {
 }
 
 /** M3 permission vocabulary (declarations only). File/network permissions arrive in M3c. */
-export const PACK_PERMISSIONS = ['commands', 'settings'] as const;
+export const PACK_PERMISSIONS = ['commands', 'settings', 'storage'] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
 export const RESERVED_PACK_PERMISSIONS = ['files', 'network'] as const;
 export const MAX_PACK_PERMISSIONS = PACK_PERMISSIONS.length;

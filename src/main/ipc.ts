@@ -14,8 +14,12 @@ import type {
   ModulePackScanResult,
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
+  ModulePackDeleteDataResult,
+  ModulePackStorageRequest,
+  ModulePackStorageResult,
   ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
+import { isValidStorageKey, storageValueBytes, STORAGE_MAX_VALUE_BYTES } from '../shared/modulepack-bridge';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
@@ -105,6 +109,12 @@ export interface IpcDependencies {
   readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
   readonly cancelModulePackImport?: (token: string) => Promise<ModulePackImportCancelResult>;
   readonly uninstallModulePack?: (packId: string) => Promise<ModulePackUninstallResult>;
+  readonly modulePackStorage?: (
+    packId: string,
+    moduleId: string,
+    request: ModulePackStorageRequest,
+  ) => Promise<ModulePackStorageResult>;
+  readonly deleteModulePackData?: (packId: string) => Promise<ModulePackDeleteDataResult>;
   /** Only true when the app was launched by the E2E harness. */
   readonly e2e?: boolean;
   readonly getAppMetrics: () => AppMetrics;
@@ -282,6 +292,48 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const uninstall = deps.uninstallModulePack;
     if (!uninstall) return { ok: false, reason: 'unsupported' };
     return uninstall(id);
+  });
+
+  function requireModulePackStorageRequest(value: unknown): ModulePackStorageRequest {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('storage request must be an object');
+    }
+    const raw = value as Record<string, unknown>;
+    const keys = Object.keys(raw).sort().join(',');
+    if (raw['op'] === 'keys' && keys === 'op') return { op: 'keys' };
+    if (
+      (raw['op'] === 'get' || raw['op'] === 'remove') &&
+      keys === 'key,op' &&
+      isValidStorageKey(raw['key'])
+    ) {
+      return { op: raw['op'], key: raw['key'] };
+    }
+    if (raw['op'] === 'set' && keys === 'key,op,value' && isValidStorageKey(raw['key'])) {
+      const bytes = storageValueBytes(raw['value']);
+      if (bytes === null || bytes > STORAGE_MAX_VALUE_BYTES) {
+        throw new TypeError('storage value is not a bounded JSON value');
+      }
+      return { op: 'set', key: raw['key'], value: raw['value'] };
+    }
+    throw new TypeError('storage request is invalid');
+  }
+
+  handle(IPC_CHANNELS.modulePackStorage, (_event, packId, moduleId, request, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackStorage takes three arguments');
+    const id = requireString(packId, 'packId');
+    const mod = requireString(moduleId, 'moduleId');
+    const parsed = requireModulePackStorageRequest(request);
+    const operate = deps.modulePackStorage;
+    if (!operate) return { ok: false, reason: 'unsupported' };
+    return operate(id, mod, parsed);
+  });
+
+  handle(IPC_CHANNELS.deleteModulePackData, (_event, packId, ...extra) => {
+    if (extra.length > 0) throw new TypeError('deleteModulePackData takes one argument');
+    const id = requireString(packId, 'packId');
+    const deleteData = deps.deleteModulePackData;
+    if (!deleteData) return { ok: false, reason: 'unsupported' };
+    return deleteData(id);
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

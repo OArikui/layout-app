@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : null,
     });
   }
 });
@@ -127,6 +127,10 @@ describe('module pack SDK', () => {
         '  });',
         '  const values = await api.settings.get();',
         '  api.root.dataset.wrap = String(values.wrap);',
+        "  api.root.dataset.count = String(await api.storage.get('count'));",
+        "  await api.storage.set('count', 6);",
+        "  api.root.dataset.keys = (await api.storage.keys()).join(',');",
+        "  await api.storage.remove('count');",
         '}',
         '',
       ].join('\n'),
@@ -149,6 +153,11 @@ describe('module pack SDK', () => {
     expect(result.ready).toBe(true);
     expect(result.dataset['pack']).toBe('acme.tools');
     expect(result.dataset['wrap']).toBe('true');
+    expect(result.dataset['count']).toBe('5');
+    expect(result.dataset['keys']).toBe('count');
+    for (const method of ['storage.get', 'storage.set', 'storage.keys', 'storage.remove']) {
+      expect(result.received.some((message) => message['method'] === method)).toBe(true);
+    }
     expect(decodeURIComponent(result.dataset['asset'] ?? '')).toBe(
       decodeURIComponent(pathToFileURL(join(dir, 'assets', 'icon.png')).href),
     );

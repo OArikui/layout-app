@@ -14,6 +14,9 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackDeleteDataResult,
+  ModulePackStorageRequest,
+  ModulePackStorageResult,
   ModulePackUnloadEvent,
 } from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
@@ -80,6 +83,18 @@ export interface HostAPI {
   cancelModulePackImport(token: string): Promise<ModulePackImportCancelResult>;
   /** Removes an installed pack folder and its disabled-state entry (not builtin). */
   uninstallModulePack(packId: string): Promise<ModulePackUninstallResult>;
+  /**
+   * One private-storage operation for a running module (M3c-2). Main checks
+   * the live grant (including `storage`) and quotas; the renderer only
+   * forwards the bridge request for its own pack/module instance.
+   */
+  modulePackStorage(
+    packId: string,
+    moduleId: string,
+    request: ModulePackStorageRequest,
+  ): Promise<ModulePackStorageResult>;
+  /** Deletes a pack's private storage data (settings user action). */
+  deleteModulePackData(packId: string): Promise<ModulePackDeleteDataResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

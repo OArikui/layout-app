@@ -333,6 +333,7 @@ async function inspectPack(
     // Provisional: the scanner does not read grants; the controller
     // overwrites this from the recorded grant before anything consumes it.
     consent: 'required',
+    servedThisLaunch: false,
     status: 'invalid',
     permissions: [],
     assetCount: 0,
@@ -556,6 +557,7 @@ async function inspectPack(
     // Provisional: the scanner does not read grants; the controller
     // overwrites this from the recorded grant before anything consumes it.
     consent: 'required',
+    servedThisLaunch: false,
     status: 'ok',
     manifest: effective,
     permissions: effective.permissions ?? [],

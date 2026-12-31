@@ -1,4 +1,4 @@
-# モジュール API v1（M3b-2）
+# モジュール API v1（M3b-2、ストレージは M3c-2 で追加）
 
 モジュールパックのコードが使える API。型定義は
 [`module-api.d.ts`](module-api.d.ts)。マニフェスト形式は
@@ -16,8 +16,9 @@
 - 配信は `lmpack://<packId>/` の専用プロトコル。宣言ファイル
   （`modules[].entry` と `assets`）だけが配信され、アセット URL には
   起動ごとのパック別トークンが付く。他パックのファイルは読めない。
-- ファイル/ネットワーク API は無い（M3c 候補）。モジュール専用ストレージも
-  まだ無い。永続化できるのはマニフェストで宣言した設定値だけ。
+- ファイル/ネットワーク API は無い（M3c 候補、予約権限のまま）。
+  永続化はマニフェストで宣言した設定値と、権限 `storage` の
+  モジュール専用ストレージ（下記）。
 - **即時停止（M3c-1）**: 実行の許可が取り消されたり、パックが無効化・
   アンインストール・置換されたりすると、実行中のモジュールは全ウィンドウで
   直ちに停止され（iframe 破棄、`lmpack://` 配信も 404）、エリアには再起動を
@@ -60,9 +61,34 @@ export function deactivate() {
 | `api.commands.unregister(id)` | コマンド登録解除（権限 `commands`）。Promise |
 | `api.settings.get()` | 自モジュールの設定値（読取専用、権限 `settings`）。Promise |
 | `api.settings.onChange(fn)` | 設定変更通知。解除関数を返す |
+| `api.storage.get(key)` | 専用ストレージから読む（権限 `storage`）。Promise。無ければ `null` |
+| `api.storage.set(key, value)` | 専用ストレージへ書く（権限 `storage`）。Promise |
+| `api.storage.remove(key)` | キーを削除（権限 `storage`）。Promise |
+| `api.storage.keys()` | 自モジュールのキー一覧（権限 `storage`）。Promise |
 | `api.log.debug/info/warn/error(msg)` | ホストのコンソールへ（権限不要、1024 文字まで） |
 | `api.onVisibilityChange(fn)` | エリアの表示/非表示 |
 | `api.onDispose(fn)` | 破棄直前通知 |
+
+## 専用ストレージ（M3c-2、権限 `storage`）
+
+マニフェストの `permissions` に `storage` を宣言し、実行同意で付与された
+パックだけが使える。名前空間はモジュールごと（同じパックの他モジュールの
+キーは見えない）。値は JSON として扱える範囲（`null` / 真偽値 / 有限の
+数値 / 文字列 / 配列 / プレーンオブジェクト）。
+
+- キー: 128 文字まで。英字で始まり、英数字と `.` `_` `-` のみ。
+- 上限: 1 値 256 KiB（JSON シリアライズ後）、1 モジュール 512 キー、
+  1 パック合計 5 MiB（値のシリアライズバイト合計）。超過は
+  `quota-exceeded` で拒否され、既存データは壊れない。
+- 書き込みは 500ms デバウンスで原子的に保存され、アプリ終了時に
+  フラッシュされる。`set` の Promise 解決はメモリ反映時点であり、
+  ディスク書き込み失敗はホスト側警告になる（次回書き込み/終了時
+  フラッシュで再試行される）。
+- データは置換・無効化・許可取り消しでは保持される。アンインストールと
+  設定画面の「データを削除」で消える。取り消し・無効化の直後から
+  読み書きは `permission-denied` になる（main が現在の付与権限で判定）。
+- 既存の同意に `storage` が無いパックが新しく宣言した場合は再同意が
+  必要（宣言 ⊆ 付与でなければ実行されない）。
 
 ## コマンドとキーマップ
 
@@ -92,11 +118,14 @@ export function deactivate() {
 をやり取りする。通常は SDK（`api`）経由で使うため直接触る必要はない。
 
 - iframe → host requests: `commands.register`, `commands.unregister`
-  （権限 `commands`）、`settings.get`（権限 `settings`）、`log.write`
+  （権限 `commands`）、`settings.get`（権限 `settings`）、
+  `storage.get` / `storage.set` / `storage.remove` / `storage.keys`
+  （権限 `storage`）、`log.write`
 - host → iframe events: `command.invoke`, `settings.changed`,
   `lifecycle.visible`, `lifecycle.dispose`, `theme.changed`, `lang.changed`
 - エラーコード: `bad-request`, `unknown-method`, `invalid-params`,
-  `permission-denied`, `rate-limited`, `timeout`, `disposed`, `internal`
+  `permission-denied`, `quota-exceeded`, `rate-limited`, `timeout`,
+  `disposed`, `internal`
 - 制限: 200 メッセージ/秒を超えると `rate-limited`、継続的な洪水で切断。
   リクエストのタイムアウトは 10 秒。ホストは 5 秒ごとに ping し、
   15 秒応答が無いモジュールは「応答していません」表示になる

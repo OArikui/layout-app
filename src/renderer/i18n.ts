@@ -35,6 +35,8 @@ const ja = {
   'editor.missing': 'モジュールが見つかりません(モジュールパック未導入?)',
   'editor.packPlaceholder':
     'このパックのコード実行は未許可です。設定 > モジュールパックで「実行を許可」すると、次回起動から実行されます',
+  'editor.packRestartPlaceholder':
+    'このパックは許可済みですが、この起動では配信されていません。再起動すると実行されます',
   'editor.packLoading': 'モジュールを読み込んでいます…',
   'editor.packUnresponsive': 'モジュールが応答していません',
   'editor.packError': 'モジュールの起動に失敗しました',
@@ -285,7 +287,7 @@ const ja = {
   'settings.modulepacks.uninstall': 'アンインストール',
   'settings.modulepacks.uninstallTitle': 'モジュールパックをアンインストール',
   'settings.modulepacks.uninstallConfirm':
-    '「{name}」をアンインストールします。このパックの設定も削除されます。レイアウトは保持され、保存されたモジュールは次回起動時に欠落プレースホルダとして表示されます。反映には再起動が必要です。',
+    '「{name}」をアンインストールします。このパックの設定と専用ストレージのデータも削除されます。レイアウトは保持され、保存されたモジュールは次回起動時に欠落プレースホルダとして表示されます。反映には再起動が必要です。',
   'settings.modulepacks.uninstallConfirmLabel': 'アンインストール',
   'settings.modulepacks.uninstallSuccess': '「{name}」をアンインストールしました。反映には再起動が必要です。',
   'settings.modulepacks.import.confirmTitle': 'モジュールパックをインポート',
@@ -366,6 +368,15 @@ const ja = {
   'settings.modulepacks.permissionsNone': '(なし)',
   'settings.modulepacks.permission.commands': 'コマンド',
   'settings.modulepacks.permission.settings': '設定',
+  'settings.modulepacks.permission.storage': '専用ストレージ',
+  'settings.modulepacks.storageUsage': 'ストレージ使用量',
+  'settings.modulepacks.storageBytes': '{bytes} / {limit} バイト',
+  'settings.modulepacks.deleteData': 'データを削除',
+  'settings.modulepacks.deleteDataTitle': 'パックのデータを削除',
+  'settings.modulepacks.deleteDataConfirm':
+    '「{name}」の専用ストレージのデータを削除します。元に戻せません。',
+  'settings.modulepacks.deleteDataSuccess': '「{name}」のデータを削除しました。',
+  'settings.modulepacks.deleteDataFailed': 'データを削除できませんでした。',
   'settings.modulepacks.assets': 'アセット',
   'settings.modulepacks.assetsCount': '{count} 件',
   'settings.modulepacks.toggleAria': 'このモジュールパックを有効にする',
@@ -443,6 +454,8 @@ const en: Record<Key, string> = {
   'editor.missing': 'Module not found (module pack not installed?)',
   'editor.packPlaceholder':
     'Running this pack\'s code is not permitted yet. Allow it in Settings > Module packs; it takes effect on the next launch',
+  'editor.packRestartPlaceholder':
+    'This pack is permitted but is not being served in this launch. Restart to run it',
   'editor.packLoading': 'Loading module…',
   'editor.packUnresponsive': 'The module is not responding',
   'editor.packError': 'The module failed to start',
@@ -691,7 +704,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.uninstall': 'Uninstall',
   'settings.modulepacks.uninstallTitle': 'Uninstall Module Pack',
   'settings.modulepacks.uninstallConfirm':
-    'Uninstall "{name}"? Its settings will also be deleted. Layouts are preserved, and saved modules appear as missing placeholders after the next start. Restart required to apply.',
+    'Uninstall "{name}"? Its settings and private storage data will also be deleted. Layouts are preserved, and saved modules appear as missing placeholders after the next start. Restart required to apply.',
   'settings.modulepacks.uninstallConfirmLabel': 'Uninstall',
   'settings.modulepacks.uninstallSuccess': 'Uninstalled "{name}". Restart required to apply.',
   'settings.modulepacks.import.confirmTitle': 'Import Module Pack',
@@ -771,6 +784,15 @@ const en: Record<Key, string> = {
   'settings.modulepacks.permissionsNone': '(none)',
   'settings.modulepacks.permission.commands': 'Commands',
   'settings.modulepacks.permission.settings': 'Settings',
+  'settings.modulepacks.permission.storage': 'Private storage',
+  'settings.modulepacks.storageUsage': 'Storage usage',
+  'settings.modulepacks.storageBytes': '{bytes} / {limit} bytes',
+  'settings.modulepacks.deleteData': 'Delete data',
+  'settings.modulepacks.deleteDataTitle': 'Delete pack data',
+  'settings.modulepacks.deleteDataConfirm':
+    'Delete the private storage data of "{name}"? This cannot be undone.',
+  'settings.modulepacks.deleteDataSuccess': 'Deleted the data of "{name}".',
+  'settings.modulepacks.deleteDataFailed': 'Could not delete the data.',
   'settings.modulepacks.assets': 'Assets',
   'settings.modulepacks.assetsCount': '{count}',
   'settings.modulepacks.toggleAria': 'Enable this module pack',

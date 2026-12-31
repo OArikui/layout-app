@@ -17,6 +17,11 @@ export const BRIDGE_MAX_STRING_LENGTH = 4096;
 export const BRIDGE_MAX_LOG_MESSAGE_LENGTH = 1024;
 export const BRIDGE_MAX_COMMAND_ID_LENGTH = 128;
 export const BRIDGE_MAX_REGISTERED_COMMANDS = 256;
+/** Private storage limits (M3c-2); enforced again in main. */
+export const STORAGE_MAX_KEY_LENGTH = 128;
+export const STORAGE_MAX_VALUE_BYTES = 256 * 1024;
+export const STORAGE_MAX_KEYS_PER_MODULE = 512;
+export const STORAGE_MAX_PACK_BYTES = 5 * 1024 * 1024;
 /** Messages per second allowed from one module instance before rate limiting. */
 export const BRIDGE_RATE_LIMIT_PER_SECOND = 200;
 /** Forwarded keys (`input.keydown`) accepted per second from one instance. */
@@ -32,6 +37,7 @@ export type BridgeErrorCode =
   | 'invalid-params'
   | 'permission-denied'
   | 'rate-limited'
+  | 'quota-exceeded'
   | 'timeout'
   | 'disposed'
   | 'internal';
@@ -58,6 +64,10 @@ export const BRIDGE_HOST_METHODS = [
   'commands.register',
   'commands.unregister',
   'settings.get',
+  'storage.get',
+  'storage.set',
+  'storage.remove',
+  'storage.keys',
   'log.write',
 ] as const;
 export type BridgeHostMethod = (typeof BRIDGE_HOST_METHODS)[number];
@@ -99,6 +109,55 @@ export function isValidBridgeCommandId(value: unknown): value is string {
   );
 }
 
+const STORAGE_KEY_RE = /^[A-Za-z][A-Za-z0-9._-]*$/;
+
+/** Storage keys use the command-id character set, at most 128 chars. */
+export function isValidStorageKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= STORAGE_MAX_KEY_LENGTH &&
+    STORAGE_KEY_RE.test(value)
+  );
+}
+
+const utf8Encoder = new TextEncoder();
+
+/** UTF-8 byte length of the JSON serialization, or null when not JSON-safe. */
+export function storageValueBytes(value: unknown): number | null {
+  if (!isJsonStorageValue(value, 0)) return null;
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    return null;
+  }
+  if (text === undefined) return null;
+  return utf8Encoder.encode(text).length;
+}
+
+/**
+ * JSON-only value check for private storage: no undefined/functions/symbols/
+ * bigint, no non-finite numbers, no cycles (depth cap), plain objects only.
+ * Unlike isBoundedBridgeValue this allows one large string, bounded by the
+ * serialized-size cap the caller checks with storageValueBytes.
+ */
+export function isJsonStorageValue(value: unknown, depth = 0): boolean {
+  if (depth > 32) return false;
+  if (value === null || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string') return true; // size capped via serialized bytes
+  if (Array.isArray(value)) {
+    return value.every((item) => isJsonStorageValue(item, depth + 1));
+  }
+  if (isRecord(value)) {
+    return Object.entries(value).every(
+      ([key, item]) => key.length <= 256 && isJsonStorageValue(item, depth + 1),
+    );
+  }
+  return false;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -135,10 +194,14 @@ export type ParseBridgeMessageResult =
  * rejected so the protocol cannot silently grow unreviewed surface.
  */
 export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
-  const bad = (id: number | null, detail: string): ParseBridgeMessageResult => ({
+  const bad = (
+    id: number | null,
+    detail: string,
+    code: BridgeErrorCode = 'bad-request',
+  ): ParseBridgeMessageResult => ({
     ok: false,
     id,
-    code: 'bad-request',
+    code,
     detail,
   });
   if (!isRecord(raw)) return bad(null, 'message must be an object');
@@ -174,10 +237,29 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
     method,
   };
   if (raw['params'] !== undefined) {
-    if (!isRecord(raw['params']) || !isBoundedBridgeValue(raw['params'])) {
-      return bad(id, 'invalid params');
+    // storage.set carries one JSON value up to 256 KiB serialized, far beyond
+    // the generic bridge bounds; validate it with the storage rules instead.
+    // The host core and main re-check key, shape and quota before persisting.
+    const paramsOk =
+      method === 'storage.set' && kind === 'request'
+        ? isRecord(raw['params']) &&
+          Object.keys(raw['params']).every((key) => key === 'key' || key === 'value') &&
+          isValidStorageKey(raw['params']['key']) &&
+          'value' in raw['params'] &&
+          (storageValueBytes(raw['params']['value']) ?? Infinity) <= STORAGE_MAX_VALUE_BYTES
+        : isRecord(raw['params']) && isBoundedBridgeValue(raw['params']);
+    if (!paramsOk) {
+      const oversized =
+        method === 'storage.set' &&
+        kind === 'request' &&
+        isRecord(raw['params']) &&
+        'value' in raw['params'] &&
+        (storageValueBytes(raw['params']['value']) ?? 0) > STORAGE_MAX_VALUE_BYTES;
+      return oversized
+        ? bad(id, 'storage value exceeds 256 KiB', 'quota-exceeded')
+        : bad(id, 'invalid params', method.startsWith('storage.') ? 'invalid-params' : 'bad-request');
     }
-    message.params = raw['params'];
+    message.params = raw['params'] as Record<string, unknown>;
   }
   if (raw['result'] !== undefined) {
     if (!isBoundedBridgeValue(raw['result'])) return bad(id, 'invalid result');

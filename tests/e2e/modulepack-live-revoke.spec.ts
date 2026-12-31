@@ -273,3 +273,60 @@ test('replacing a pack stops the running old version immediately', async () => {
     removeDataDir(fixtureDir);
   }
 });
+
+test('a re-granted pack shows a restart placeholder in a new window, not an iframe (A0)', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-regrant-'));
+  installRuntimePack(dataDir);
+  const launched = await launchApp({ dataDir });
+  const { app, page } = launched;
+  try {
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '1');
+    const areaId = await selectPanel(page);
+
+    // Revoke, then re-grant in the same launch: the pack is consented again
+    // but no longer served by lmpack:// until restart.
+    const dialog = await openModulePacksSettings(page);
+    await dialog.locator('[data-modulepack-consent-revoke="acme.runtime"]').click();
+    await expectUnloaded(page, areaId, /取り消された/);
+    await dialog.locator('[data-modulepack-consent-grant="acme.runtime"]').click();
+    const confirm = page.locator('[data-modulepack-consent-confirm="true"]');
+    await expect(confirm).toBeVisible();
+    await confirm.locator('[data-consent-confirm-submit="true"]').click();
+    await expect(confirm).toHaveCount(0);
+    expect(await shellStatus(app)).toBe(404);
+    await page.keyboard.press('Escape');
+
+    // A new window must not try to execute it: restart placeholder only.
+    await page.evaluate(async () => {
+      const host = (
+        globalThis as unknown as {
+          layoutHost: {
+            save(name: string, text: string): Promise<void>;
+            openWindow(label: string, title: string): Promise<void>;
+          };
+        }
+      ).layoutHost;
+      await host.save('layout.win-regrant', '{}');
+      await host.openWindow('win-regrant', 'Layout App - win-regrant');
+    });
+    await expect.poll(() => app.windows().length).toBe(2);
+    const other = app.windows().find((window) => window !== page);
+    if (!other) throw new Error('extra window did not open');
+    await expect(other.locator('#screen [data-area-id]').first()).toBeVisible();
+    const area = other.locator('#screen .area[data-area-id]').first();
+    const otherAreaId = await area.getAttribute('data-area-id');
+    if (!otherAreaId) throw new Error('area has no id');
+    if ((await area.locator('iframe').count()) === 0) {
+      await area.locator('.editor-select').click();
+      const popup = other.locator('.ui-dropdown-popup');
+      await expect(popup).toBeVisible();
+      await popup.getByRole('option', { name: 'パネル', exact: true }).click();
+      await expect(popup).toHaveCount(0);
+    }
+    await expect(area.locator('iframe')).toHaveCount(0);
+    await expect(area).toContainText('再起動すると実行されます');
+  } finally {
+    await closeApp(app);
+    removeDataDir(dataDir);
+  }
+});

@@ -9,6 +9,8 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackDeleteDataResult,
+  ModulePackStorageResult,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
 } from '../shared/modulepack-loader';
@@ -153,6 +155,18 @@ const host: HostAPI = {
       IPC_CHANNELS.uninstallModulePack,
       packId,
     ) as Promise<ModulePackUninstallResult>,
+  modulePackStorage: (packId, moduleId, request) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackStorage,
+      packId,
+      moduleId,
+      request,
+    ) as Promise<ModulePackStorageResult>,
+  deleteModulePackData: (packId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.deleteModulePackData,
+      packId,
+    ) as Promise<ModulePackDeleteDataResult>,
 
   onModulePackUnload: (handler) => {
     modulePackUnloadHandlers.push(handler);

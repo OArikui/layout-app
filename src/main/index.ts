@@ -26,6 +26,7 @@ import {
 import type { ModulePackRegistry } from './modulepack-protocol';
 import type { ModulePackUnloadEvent } from '../shared/modulepack-loader';
 import { createModulePackController, createModulePackQueue } from './modulepack-state';
+import { createModulePackStorage } from './modulepack-storage';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -38,7 +39,7 @@ import { createSenderPolicy } from './sender';
 import { readStartupSettings, startupBoolean } from './startup-settings';
 import { createStorageController } from './storage';
 import { createTray } from './tray';
-import { createQuitMachine } from './window-logic';
+import { createQuitFlushGate, createQuitMachine } from './window-logic';
 import { createWindowManager } from './windows';
 import type { WindowManager } from './windows';
 
@@ -176,10 +177,25 @@ if (!primaryInstance) {
       queue: modulePackQueue,
       onUnload: unloadModulePack,
     });
+    const modulePackStorage = createModulePackStorage({
+      store: dataStore,
+      queue: modulePackQueue,
+      // Served this launch (registry shrinks live on revoke/disable/
+      // uninstall/replace) and `storage` currently granted. Checked in
+      // main at call time; renderer-supplied permissions are never used.
+      canAccess: (packId) =>
+        modulePackRegistry?.has(packId) === true &&
+        modulePacks.currentGrantedPermissions(packId).includes('storage'),
+    });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,
       runExclusive: modulePackQueue,
       onUnload: unloadModulePack,
+      snapshotPackData: (packId) =>
+        modulePackStorage.snapshotPackDataWithinExclusive(packId),
+      deletePackData: (packId) => modulePackStorage.deletePackDataWithinExclusive(packId),
+      restorePackData: (packId, text) =>
+        modulePackStorage.restorePackDataWithinExclusive(packId, text),
       removeDisabled: (packId) => modulePacks.removeDisabledWithinExclusive(packId),
       recordGrant: (packId, permissions, version) =>
         modulePacks.recordGrantWithinExclusive(packId, permissions, version),
@@ -366,7 +382,24 @@ if (!primaryInstance) {
       listModulePacks: async () => {
         const scan = await modulePacks.list();
         for (const warning of scan.warnings) console.warn('modulepacks:', warning);
-        return scan;
+        // Fill in live serving state (A0) and private-storage usage for the
+        // settings pane. The raw scan cannot know either.
+        const packs = await Promise.all(
+          scan.packs.map(async (pack) => {
+            const servedThisLaunch =
+              pack.manifest !== undefined &&
+              modulePackRegistry?.has(pack.manifest.id) === true;
+            if (pack.manifest !== undefined && pack.permissions.includes('storage')) {
+              return {
+                ...pack,
+                servedThisLaunch,
+                storageBytes: await modulePackStorage.usageBytes(pack.manifest.id),
+              };
+            }
+            return { ...pack, servedThisLaunch };
+          }),
+        );
+        return { packs, warnings: scan.warnings };
       },
       setModulePackEnabled: (packId, enabled) => modulePacks.setEnabled(packId, enabled),
       setModulePackConsent: (packId, granted) => modulePacks.setConsent(packId, granted),
@@ -374,6 +407,9 @@ if (!primaryInstance) {
       confirmModulePackImport: (token) => modulePackInstaller.confirm(token),
       cancelModulePackImport: (token) => modulePackInstaller.cancel(token),
       uninstallModulePack: (packId) => modulePackInstaller.uninstall(packId),
+      modulePackStorage: (packId, moduleId, request) =>
+        modulePackStorage.operate(packId, moduleId, request),
+      deleteModulePackData: (packId) => modulePackStorage.deletePackData(packId),
       e2e: e2eMode,
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),
       ackQuitFrom: windowManager.ackQuitFrom,
@@ -397,7 +433,22 @@ if (!primaryInstance) {
       showAllWindows();
     }
 
+    // Debounced private-storage writes must reach disk before exit, also
+    // on windowless quits (last window closed) where no renderer flush
+    // barrier runs. The gate holds the first before-quit while a flush is
+    // pending (bounded), then re-issues the quit; see window-logic.ts.
+    const storageFlushGate = createQuitFlushGate({
+      hasPending: () => modulePackStorage.hasPendingFlush(),
+      flush: () => modulePackStorage.flush(),
+      quit: () => app.quit(),
+      schedule: (fn, ms) => setTimeout(fn, ms),
+      cancel: (handle) => clearTimeout(handle),
+    });
     app.on('before-quit', (event) => {
+      if (storageFlushGate.handleBeforeQuit()) {
+        event.preventDefault();
+        return;
+      }
       if (quitMachine.quitting) return; // second before-quit is the real one: pass through
       if (!windowManager.beginQuit()) return; // no windows: nothing to wait for
       event.preventDefault();
