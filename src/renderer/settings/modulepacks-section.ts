@@ -13,6 +13,7 @@ import type {
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
 } from '../../shared/modulepack-loader';
+import type { PackPermission } from '../../shared/modulepack';
 import { getLang, t } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
@@ -66,6 +67,13 @@ function interpolate(template: string, vars: Record<string, string>): string {
 function failureText(failure: ModulePackImportFailure): string {
   const base = t(`settings.modulepacks.error.${failure.reason}` as Key);
   return failure.detail === undefined ? base : `${base} (${failure.detail})`;
+}
+
+function permissionsLabel(permissions: readonly PackPermission[]): string {
+  if (permissions.length === 0) return t('settings.modulepacks.permissionsNone');
+  return permissions
+    .map((permission) => t(`settings.modulepacks.permission.${permission}` as Key))
+    .join(', ');
 }
 
 export function createModulePacksSection(
@@ -442,6 +450,15 @@ export function createModulePacksSection(
           ? t('settings.modulepacks.noModules')
           : manifest.modules.map((mod) => `${mod.title[lang]} (${mod.id})`).join(', ');
       meta.append(metaRow(t('settings.modulepacks.modules'), modules));
+      meta.append(
+        metaRow(t('settings.modulepacks.permissions'), permissionsLabel(pack.permissions)),
+      );
+      meta.append(
+        metaRow(
+          t('settings.modulepacks.assets'),
+          interpolate(t('settings.modulepacks.assetsCount'), { count: String(pack.assetCount) }),
+        ),
+      );
     } else {
       meta.append(metaRow(t('settings.modulepacks.folder'), pack.dirName));
     }

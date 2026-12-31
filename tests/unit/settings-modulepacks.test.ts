@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeHost } from './fake-host';
 import type { HostAPI } from '../../src/shared/host';
 import type {
+  ModulePackImportSummary,
   ModulePackLoadResult,
   ModulePackScanResult,
 } from '../../src/shared/modulepack-loader';
@@ -23,8 +24,15 @@ import { createModulePacksSection } from '../../src/renderer/settings/modulepack
 
 function validPack(
   id: string,
-  options: { enabled?: boolean; name?: { ja: string; en: string }; shortcutWarnings?: string[] } = {},
+  options: {
+    enabled?: boolean;
+    name?: { ja: string; en: string };
+    shortcutWarnings?: string[];
+    permissions?: ('commands' | 'settings')[];
+    assetCount?: number;
+  } = {},
 ): ModulePackLoadResult {
+  const permissions = options.permissions ?? [];
   return {
     dirName: id,
     enabled: options.enabled ?? true,
@@ -48,7 +56,10 @@ function validPack(
           entry: 'modules/calendar.js',
         },
       ],
+      ...(permissions.length > 0 ? { permissions } : {}),
     },
+    permissions,
+    assetCount: options.assetCount ?? 0,
     errors: [],
     warnings: options.shortcutWarnings ?? [],
   };
@@ -58,6 +69,8 @@ const INVALID: ModulePackLoadResult = {
   dirName: 'broken.pack',
   enabled: true,
   status: 'invalid',
+  permissions: [],
+  assetCount: 0,
   errors: [
     {
       path: 'id',
@@ -300,14 +313,39 @@ describe('module packs settings section', () => {
     expect(toggle('acme.tools').getAttribute('aria-label')).toContain('Enable this module pack');
   });
 
+  it('shows declared permissions and only the asset count in ja and en', async () => {
+    const host = createFakeHost({
+      listModulePacks: async () => ({
+        packs: [validPack('acme.tools', { permissions: ['commands', 'settings'], assetCount: 3 })],
+        warnings: [],
+      }),
+    });
+    await openSettings(host);
+    const jaRow = row('acme.tools');
+    expect(jaRow.textContent).toContain('権限');
+    expect(jaRow.textContent).toContain('コマンド, 設定');
+    expect(jaRow.textContent).toContain('アセット');
+    expect(jaRow.textContent).toContain('3 件');
+
+    closeSettingsDialog();
+    setLang('en');
+    await openSettings(host);
+    const enRow = row('acme.tools');
+    expect(enRow.textContent).toContain('Permissions');
+    expect(enRow.textContent).toContain('Commands, Settings');
+    expect(enRow.textContent).toContain('Assets');
+    expect(enRow.textContent).toContain('3');
+  });
+
   it('shows import details and warnings, sends the token only after confirmation and requires restart', async () => {
-    const summary = {
+    const summary: ModulePackImportSummary = {
       token: 'secret-token-1',
       packId: 'new.pack',
       name: { ja: '新しいパック', en: 'New Pack' },
       version: '1.0.0',
       author: null,
       moduleCount: 2,
+      permissions: ['commands', 'settings'],
       replacesExisting: true,
       existingVersion: '2.0.0',
       downgrade: true,
@@ -347,6 +385,8 @@ describe('module packs settings section', () => {
     expect(modal?.textContent).toContain('2.0.0');
     expect(modal?.textContent).toContain('同じ ID の既存パックを置き換えます');
     expect(modal?.textContent).toContain('ダウングレード');
+    expect(modal?.textContent).toContain('権限');
+    expect(modal?.textContent).toContain('コマンド, 設定');
     expect(modal?.textContent).not.toContain('secret-token-1');
 
     modal?.querySelector<HTMLButtonElement>('[data-import-confirm-submit="true"]')?.click();
@@ -363,13 +403,14 @@ describe('module packs settings section', () => {
   });
 
   it('cancels a pending import without confirming and displays localized import errors', async () => {
-    const summary = {
+    const summary: ModulePackImportSummary = {
       token: 'secret-token-2',
       packId: 'new.pack',
       name: { ja: '新規パック', en: 'New Pack' },
       version: '1.0.0',
       author: 'Acme',
       moduleCount: 1,
+      permissions: [],
       replacesExisting: false,
       existingVersion: null,
       downgrade: false,

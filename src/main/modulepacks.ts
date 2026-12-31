@@ -19,7 +19,9 @@ import {
 import {
   MAX_MODULE_PACK_DEPTH,
   MAX_MODULE_PACK_ENTRIES,
+  MAX_MODULE_PACK_FILE_BYTES,
   MAX_MODULE_PACK_MANIFEST_BYTES,
+  MAX_MODULE_PACK_TOTAL_BYTES,
   MAX_MODULE_PACKS,
 } from '../shared/modulepack-loader';
 import type {
@@ -165,20 +167,24 @@ async function sha256File(file: string): Promise<string> {
 async function inspectPackFile(
   packDir: string,
   packRelative: string,
-): Promise<{ readonly abs: string; readonly problem: 'missing' | 'symlink' | 'unsafe' | null }> {
+): Promise<{
+  readonly abs: string;
+  readonly problem: 'missing' | 'symlink' | 'unsafe' | null;
+  readonly size: number;
+}> {
   const abs = resolve(packDir, ...packRelative.split('/'));
   if (abs !== packDir && !abs.startsWith(packDir + sep)) {
-    return { abs, problem: 'unsafe' };
+    return { abs, problem: 'unsafe', size: 0 };
   }
   let stats;
   try {
     stats = await lstat(abs);
   } catch {
-    return { abs, problem: 'missing' };
+    return { abs, problem: 'missing', size: 0 };
   }
-  if (stats.isSymbolicLink()) return { abs, problem: 'symlink' };
-  if (!stats.isFile()) return { abs, problem: 'missing' };
-  return { abs, problem: null };
+  if (stats.isSymbolicLink()) return { abs, problem: 'symlink', size: 0 };
+  if (!stats.isFile()) return { abs, problem: 'missing', size: 0 };
+  return { abs, problem: null, size: stats.size };
 }
 
 export async function readModulePackManifestFromDir(
@@ -299,6 +305,8 @@ async function inspectPack(
     dirName,
     enabled: !disabled,
     status: 'invalid',
+    permissions: [],
+    assetCount: 0,
     errors,
     warnings,
   });
@@ -374,6 +382,47 @@ async function inspectPack(
         code: 'missing-entry',
         message: `Entry "${mod.entry}" was not found`,
       });
+    }
+  }
+
+  const assets = manifest.assets ?? [];
+  let assetsTotal = 0;
+  for (let index = 0; index < assets.length; index += 1) {
+    const asset = assets[index];
+    if (!asset) continue;
+    const inspected = await inspectPackFile(packDir, asset);
+    if (inspected.problem === 'symlink') {
+      errors.push({
+        path: `assets[${index}]`,
+        code: 'symlink',
+        message: `Asset "${asset}" is a symbolic link or junction`,
+      });
+      continue;
+    }
+    if (inspected.problem !== null) {
+      errors.push({
+        path: `assets[${index}]`,
+        code: 'missing-asset',
+        message: `Asset "${asset}" was not found or is not a regular file`,
+      });
+      continue;
+    }
+    if (inspected.size > MAX_MODULE_PACK_FILE_BYTES) {
+      errors.push({
+        path: `assets[${index}]`,
+        code: 'asset-too-large',
+        message: `Asset "${asset}" exceeds ${MAX_MODULE_PACK_FILE_BYTES} bytes`,
+      });
+      continue;
+    }
+    assetsTotal += inspected.size;
+    if (assetsTotal > MAX_MODULE_PACK_TOTAL_BYTES) {
+      errors.push({
+        path: 'assets',
+        code: 'assets-too-large',
+        message: `Declared assets exceed ${MAX_MODULE_PACK_TOTAL_BYTES} bytes in total`,
+      });
+      break;
     }
   }
 
@@ -462,6 +511,8 @@ async function inspectPack(
     enabled: !disabled,
     status: 'ok',
     manifest: effective,
+    permissions: effective.permissions ?? [],
+    assetCount: (effective.assets ?? []).length,
     errors: [],
     warnings,
   };

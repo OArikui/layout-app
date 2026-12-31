@@ -9,7 +9,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   M2a は `<data>/modulepacks/<packId>/` の読み取り専用ローダーと宣言のみのプレースホルダー表示。
   M2b は設定画面の一覧と有効/無効化（状態は `<modulepacks>/modulepack.state.json`）。
   M2c はフォルダまたは `.lmpack`（zip）の取り込みとアンインストール（確認・置換/ダウングレード警告・
-  再起動案内つき、次回起動または再読み込みで反映）。パックのコードは実行しない（M3 以降）。
+  再起動案内つき、次回起動または再読み込みで反映）。M3a はマニフェストの `assets` / `permissions`
+  宣言（`commands` / `settings`、`files` / `network` は予約）を検証・表示する。
+  パックのコードは実行しない（M3b 以降）。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -70,8 +72,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   `layouts` `presets` `themes` `keymap` `settings` `logs` `modulepacks`。
 - 主なファイル: `layouts/layout.main.json` `layouts/layout.win-*.json` `presets/preset.<name>.json`
   `themes/theme.<name>.json` `keymap/keymap.json` `settings/settings.json`。`modulepacks/<packId>/modulepack.json`
-  （+ エントリファイル）は起動時に検証され、宣言のみ登録される（最大 64 パック、マニフェスト 256 KiB、
-  symlink 禁止、sha256 integrity 対応）。M2c の設定画面からフォルダまたは `.lmpack`（zip）を取り込み、
+  （+ エントリファイル + 宣言した `assets`）は起動時に検証され、宣言のみ登録される（最大 64 パック、
+  マニフェスト 256 KiB、symlink 禁止、sha256 integrity 対応、宣言した権限と asset 件数のみ表示）。
+  M2c の設定画面からフォルダまたは `.lmpack`（zip）を取り込み、
   同一 ID は置換（確認・ダウングレード警告・隠しバックアップ経由のロールバック）、アンインストールも可能。
   コードは実行せず、モジュールはパック名・バージョン・説明と「コード実行は未対応」のプレースホルダーになる。
   詳細は [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)「M2c 実装メモ」。
@@ -161,9 +164,9 @@ Resources（`ready` / `balanced` / `saver` / `custom` プリセット、非表�
 ハードウェアアクセラレーション、非表示時の優先度低下・キャッシュ破棄・モジュールタイマー、実験的な低メモリモード
 （起動時のみ、既定オフ）、2 秒更新のプロセス使用量モニター）、
 Keymap（既定 + `keymap.json` 上書きの解決結果、読み込み状態と警告、ファイルの場所、フォーマット説明と例、フォルダを
-開く。編集は手動）、Storage（保存先）、Module packs（組み込みと各パックの一覧・状態・警告、有効/無効トグル、
-アーカイブ/フォルダの取り込み（確認・置換/ダウングレード警告）、アンインストール、変更後の再読み込み、フォルダを開く。
-状態は `modulepack.state.json`）、
+開く。編集は手動）、Storage（保存先）、Module packs（組み込みと各パックの一覧・状態・警告・宣言権限・asset 件数、有効/無効トグル、
+アーカイブ/フォルダの取り込み（確認・置換/ダウングレード警告・権限表示）、アンインストール、変更後の再読み込み、
+フォルダを開く。状態は `modulepack.state.json`）、
 設定を持つ各モジュール種別（内蔵の時計: 24 時間表示 / 秒表示）。検索、即時適用 / 永続化、項目ごと /
 セクション単位のリセット（確認）、IME 対応。保存先は `settings.json` の `app` / `editors.<保存 ID>`（組み込みは
 `editors.clock`、外部モジュールは `editors.acme.tools/scratchpad`）。
@@ -231,7 +234,7 @@ LICENSE                アプリ本体のライセンス（GPL-3.0-or-later）
 | [docs/requirements-v0.1.0.md](docs/requirements-v0.1.0.md) | v0.1.0 完了要件（ヘッダー / 対象外を更新） |
 | [docs/DESIGN.md](docs/DESIGN.md) | アーキテクチャ・操作・UI 品質基準・永続化 |
 | [docs/adr/](docs/adr/) | 決定記録（ADR-0001…0010） |
-| [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md) | モジュール / モジュールパック（用語・レジストリ・マニフェスト・配布・M2b 有効/無効化・M2c 取り込み/アンインストール） |
+| [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md) | モジュール / モジュールパック（用語・レジストリ・マニフェスト・配布・M2b 有効/無効化・M2c 取り込み/アンインストール・M3a assets/permissions） |
 | [docs/schema/modulepack.schema.json](docs/schema/modulepack.schema.json) | `modulepack.json` の JSON Schema |
 | [docs/blender-behavior.md](docs/blender-behavior.md) | Blender 由来の挙動仕様（検証状況つき） |
 | [docs/packaging.md](docs/packaging.md) | Windows 配布・データ配置・CI packaging |
@@ -256,7 +259,9 @@ with per-pack status/warnings, enable/disable toggles persisted in `<modulepacks
 (corrupt state backed up to `.bak.json`; changes take effect after restart/reload; disabled packs keep
 files and settings and their modules show the missing placeholder with saved ids intact). M2c adds
 folder/`.lmpack` zip import (confirmation, same-id replacement with downgrade warning and rollback) and
-uninstall; pack code is still never imported or executed. Running pack code is planned for M3. Shortcuts:
+uninstall; M3a adds manifest `assets` and declared `permissions` (`commands` / `settings`; `files` / `network`
+reserved) validation and display. Pack code is still never imported or executed; running pack code is planned
+for M3b. Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`
 flip header side · `Ctrl+Alt+N` area to new window · `Ctrl+Shift+S` layouts · `Ctrl+,` settings ·

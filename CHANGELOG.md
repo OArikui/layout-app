@@ -129,6 +129,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replacement, uninstall, state cleanup, IPC and renderer flows plus E2E
   `tests/e2e/modulepack-import.spec.ts`. Single-top-level-folder archives with `modulepack.json` directly inside are auto-unwrapped before validation, while deeper or multi-root nesting stays rejected; added a real high-compression zip-bomb unit test. Updated ADR-0010 (M2c notes), DESIGN §8, README, manual
   checklist, E2E coverage, open questions and third-party notices/license check.
+- M3a: manifest `assets` and `permissions` declarations (still no pack code execution or `keymap[]`
+  registration). Added `assets?: string[]` (explicit regular files, max 256, safe paths without
+  globs/whitespace, exact and case-insensitive duplicate rejection, conflicts with `modulepack.json`
+  and `modules[].entry`, allowed as `integrity` targets) and `permissions?: string[]` (max 2:
+  `commands`, `settings`; reserved `files` / `network` rejected with `reserved-permission`, other
+  values `invalid-permission`; provisional M1 vocabulary replaced). JSON Schema and ajv parity
+  corpus updated; `apiVersion` stays `1` (additive fields). Loader verifies each asset (`lstat`
+  symlink rejection, regular file, existence, per-file/total size limits, integrity), adds
+  metadata-only `permissions` and `assetCount` to `listModulePacks()` results and `missing-asset`
+  failures. Importer accepts declared assets in archives and folders (undeclared files still
+  `unreferenced-file`, missing asset reason `missing-asset`) and adds `permissions` to the
+  confirmation summary. Settings > Module packs shows declared permissions and asset count; the
+  import confirmation shows permissions (ja/en). Updated ADR-0010 (M3a notes), DESIGN §8, README,
+  open questions, schema and unit tests (validator/schema parity, loader, importer, settings).
 
 ## [0.2.0] - Unreleased
 

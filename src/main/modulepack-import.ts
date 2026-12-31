@@ -119,6 +119,15 @@ function mapLoaderErrors(errors: readonly ModulePackLoadError[]): ModulePackImpo
     case 'missing-entry':
       reason = 'missing-entry';
       break;
+    case 'missing-asset':
+      reason = 'missing-asset';
+      break;
+    case 'asset-too-large':
+      reason = 'file-too-large';
+      break;
+    case 'assets-too-large':
+      reason = 'total-too-large';
+      break;
     case 'missing-integrity-file':
       reason = 'missing-integrity-file';
       break;
@@ -169,13 +178,16 @@ function resolveInside(root: string, relative: string): string {
 function referencedFiles(manifest: ModulePackManifest): {
   readonly all: Set<string>;
   readonly entries: string[];
+  readonly assets: string[];
   readonly integrity: string[];
 } {
   const entries = manifest.modules.map((mod) => mod.entry);
+  const assets = manifest.assets ?? [];
   const integrity = manifest.integrity ? Object.keys(manifest.integrity.files) : [];
   return {
-    all: new Set([MODULE_PACK_MANIFEST_FILE, ...entries, ...integrity]),
+    all: new Set([MODULE_PACK_MANIFEST_FILE, ...entries, ...assets, ...integrity]),
     entries,
+    assets,
     integrity,
   };
 }
@@ -634,6 +646,12 @@ async function extractArchive(
         throw new ModulePackImportError('missing-entry', entry);
       }
     }
+    for (const asset of refs.assets) {
+      const plannedAsset = planned.get(asset.toLowerCase());
+      if (!plannedAsset || plannedAsset.isDir || plannedAsset.name !== asset) {
+        throw new ModulePackImportError('missing-asset', asset);
+      }
+    }
     for (const file of refs.integrity) {
       const plannedEntry = planned.get(file.toLowerCase());
       if (!plannedEntry || plannedEntry.isDir || plannedEntry.name !== file) {
@@ -764,6 +782,9 @@ async function planFolder(
   }
   for (const entry of refs.entries) {
     if (!files.has(entry)) throw new ModulePackImportError('missing-entry', entry);
+  }
+  for (const asset of refs.assets) {
+    if (!files.has(asset)) throw new ModulePackImportError('missing-asset', asset);
   }
   for (const file of refs.integrity) {
     if (!files.has(file)) throw new ModulePackImportError('missing-integrity-file', file);
@@ -977,6 +998,7 @@ export function createModulePackInstaller(
         version: manifest.version,
         author: manifest.author ?? null,
         moduleCount: manifest.modules.length,
+        permissions: manifest.permissions ?? [],
         replacesExisting,
         existingVersion,
         downgrade,

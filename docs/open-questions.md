@@ -392,3 +392,16 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   New runtime dependency `yauzl@3.4.0` (and transitive `pend`) are MIT and listed in
   `THIRD_PARTY_NOTICES.md`; packaged-license check includes them.
 
+- 2027-01-01 (opencode, M3a): implemented `assets` / `permissions` declarations in ADR-0010/DESIGN §8.
+  `permissions` is currently pack-level; whether permissions should be per-module is unresolved.
+  `assets` currently has no extension allow-list (any regular file with a safe path and no glob
+  characters is accepted; explicit files, max 256, total/per-file size limits apply); whether an
+  extension restriction (images/fonts/data only, no `.js`) is needed is unresolved.
+  The M3a prompt listed `integrity`-declared files as asset conflicts, but also allowed assets to be
+  integrity targets; assets in `integrity.files` are therefore allowed and their sha256 is verified
+  instead of rejected. Permission vocabulary changed from the provisional M1 list to
+  `commands` / `settings`; `files` / `network` are reserved until M3c. `apiVersion` stays `1`
+  because both fields are additive and older manifests remain valid (except ones using the old
+  provisional permissions, which are rejected as unknown). Validator error codes added:
+  `reserved-permission`, `asset-conflict`; asset missing imports use `missing-asset`.
+

@@ -41,6 +41,7 @@ const SUMMARY = {
   version: '1.0.0',
   author: 'Acme',
   moduleCount: 2,
+  permissions: ['commands'] as ('commands' | 'settings')[],
   replacesExisting: false,
   existingVersion: null,
   downgrade: false,
