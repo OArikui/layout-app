@@ -75,7 +75,7 @@ test('storage persists across restart, is denied without permission, and uninsta
     let frame = page.frameLocator(
       `#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`,
     );
-    await expect(frame.locator('#fixture-storage-result')).toHaveText('count=1 keys=count');
+    await expect(frame.locator('#fixture-storage-result')).toHaveText('count=1 keys=big,count big=ok');
 
     // A pack without the storage permission is denied by the bridge.
     await selectModule(page, areaId, '制限パネル');
@@ -86,7 +86,7 @@ test('storage persists across restart, is denied without permission, and uninsta
 
     await selectModule(page, areaId, 'ストレージパネル');
     frame = page.frameLocator(`#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`);
-    await expect(frame.locator('#fixture-storage-result')).toHaveText('count=2 keys=count');
+    await expect(frame.locator('#fixture-storage-result')).toHaveText('count=2 keys=big,count big=ok');
 
     await closeApp(app);
     expect(findDataFile(dataDir)).not.toBeNull();
@@ -104,7 +104,7 @@ test('storage persists across restart, is denied without permission, and uninsta
     const frame2 = page.frameLocator(
       `#screen .area[data-area-id="${areaId2}"] iframe.ed-modulepack-frame`,
     );
-    await expect(frame2.locator('#fixture-storage-result')).toHaveText('count=3 keys=count');
+    await expect(frame2.locator('#fixture-storage-result')).toHaveText('count=3 keys=big,count big=ok');
 
     // Settings shows usage; uninstall deletes the private data file.
     const gear = page.getByRole('button', { name: /設定|Settings/ }).first();
@@ -127,6 +127,49 @@ test('storage persists across restart, is denied without permission, and uninsta
       .poll(() => findDataFile(dataDir), { timeout: 10_000 })
       .toBeNull();
     expect(existsSync(join(dataDir, 'modulepacks', 'acme.storage'))).toBe(false);
+  } finally {
+    await closeApp(launched.app);
+    removeDataDir(dataDir);
+  }
+});
+
+test('quitting inside the debounce window still flushes storage (M3c-2 review)', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-storage-quit-'));
+  installFixtures(dataDir);
+  let launched = await launchApp({ dataDir });
+  try {
+    let { app, page } = launched;
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '2');
+    const area = page.locator('#screen .area[data-area-id]').first();
+    const areaId = await area.getAttribute('data-area-id');
+    if (!areaId) throw new Error('area has no id');
+    await selectModule(page, areaId, 'ストレージパネル');
+    const frame = page.frameLocator(
+      `#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`,
+    );
+    await expect(frame.locator('#fixture-storage-result')).toHaveText(
+      'count=1 keys=big,count big=ok',
+    );
+    // Close immediately, well inside the 500 ms debounce window: the quit
+    // gate must hold exit until the debounced write reaches disk.
+    await closeApp(app);
+    expect(findDataFile(dataDir)).not.toBeNull();
+
+    launched = await launchApp({ dataDir });
+    ({ app, page } = launched);
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '2');
+    const area2 = page.locator('#screen .area[data-area-id]').first();
+    const areaId2 = await area2.getAttribute('data-area-id');
+    if (!areaId2) throw new Error('area has no id after restart');
+    if ((await area2.locator('iframe.ed-modulepack-frame').count()) === 0) {
+      await selectModule(page, areaId2, 'ストレージパネル');
+    }
+    const frame2 = page.frameLocator(
+      `#screen .area[data-area-id="${areaId2}"] iframe.ed-modulepack-frame`,
+    );
+    await expect(frame2.locator('#fixture-storage-result')).toHaveText(
+      'count=2 keys=big,count big=ok',
+    );
   } finally {
     await closeApp(launched.app);
     removeDataDir(dataDir);

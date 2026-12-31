@@ -71,7 +71,15 @@ function defineValue(target: Record<string, unknown>, key: string, value: unknow
  * oversized value, too many keys) makes the whole file corrupt, so a
  * tampered file can never smuggle values past the quotas.
  */
-export function parseModulePackData(text: string): PackData | null {
+interface ParsedPackData {
+  data: PackData;
+  /** Sum of serialized value bytes (pack quota basis), computed once. */
+  totalBytes: number;
+  /** Per-module, per-key serialized value bytes for delta updates. */
+  keyBytes: Map<string, Map<string, number>>;
+}
+
+function parseModulePackDataWithBytes(text: string): ParsedPackData | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -83,38 +91,39 @@ export function parseModulePackData(text: string): PackData | null {
   if (raw.version !== MODULEPACK_DATA_VERSION) return null;
   if (!isRecord(raw.modules)) return null;
   const modules: Record<string, ModuleData> = {};
+  const keyBytes = new Map<string, Map<string, number>>();
   let totalBytes = 0;
   for (const [moduleId, rawModule] of Object.entries(raw.modules)) {
     if (!isValidModuleId(moduleId) || !isRecord(rawModule)) return null;
     const entries = Object.entries(rawModule);
     if (entries.length > STORAGE_MAX_KEYS_PER_MODULE) return null;
     const moduleData: ModuleData = {};
+    const moduleKeyBytes = new Map<string, number>();
     for (const [key, value] of entries) {
       if (!isValidStorageKey(key)) return null;
       const bytes = storageValueBytes(value);
       if (bytes === null || bytes > STORAGE_MAX_VALUE_BYTES) return null;
       totalBytes += bytes;
       if (totalBytes > STORAGE_MAX_PACK_BYTES) return null;
+      moduleKeyBytes.set(key, bytes);
       defineValue(moduleData, key, value);
     }
+    keyBytes.set(moduleId, moduleKeyBytes);
     defineValue(modules, moduleId, moduleData);
   }
-  return { version: MODULEPACK_DATA_VERSION, modules };
+  return {
+    data: { version: MODULEPACK_DATA_VERSION, modules },
+    totalBytes,
+    keyBytes,
+  };
+}
+
+export function parseModulePackData(text: string): PackData | null {
+  return parseModulePackDataWithBytes(text)?.data ?? null;
 }
 
 export function serializeModulePackData(data: PackData): string {
   return `${JSON.stringify(data, null, 2)}\n`;
-}
-
-/** Sum of serialized value bytes across all modules (the pack quota basis). */
-export function modulePackDataBytes(data: PackData): number {
-  let total = 0;
-  for (const moduleData of Object.values(data.modules)) {
-    for (const value of Object.values(moduleData)) {
-      total += storageValueBytes(value) ?? 0;
-    }
-  }
-  return total;
 }
 
 export interface ModulePackStorageOptions {
@@ -140,7 +149,10 @@ export interface ModulePackStorage {
     moduleId: string,
     request: ModulePackStorageRequest,
   ): Promise<ModulePackStorageResult>;
-  /** Bytes of private data on disk (settings pane); 0 when none/corrupt. */
+  /**
+   * Private-storage usage in serialized value bytes, the same basis as the
+   * pack quota (settings pane); 0 when none/corrupt/unreadable.
+   */
   usageBytes(packId: string): Promise<number>;
   /** User-initiated deletion from settings; no pack consent required. */
   deletePackData(packId: string): Promise<ModulePackDeleteDataResult>;
@@ -155,12 +167,19 @@ export interface ModulePackStorage {
   ): Promise<ModulePackDeleteDataResult>;
   /** Writes every debounced pack now (quit path). */
   flush(): Promise<void>;
+  /** True while a debounced write has not reached disk yet (quit gate). */
+  hasPendingFlush(): boolean;
 }
 
 interface PackCacheEntry {
   data: PackData;
-  /** Serialized form last known on disk, for usage reporting. */
-  diskBytes: number;
+  /**
+   * Running sum of serialized value bytes, maintained by delta on
+   * set/remove/load so a set never re-serializes every value to check the
+   * pack quota (at the 5 MiB cap that was ~5 MB of stringify per set).
+   */
+  totalBytes: number;
+  keyBytes: Map<string, Map<string, number>>;
   dirty: boolean;
   timer: unknown;
   warnedCorrupt: boolean;
@@ -177,46 +196,56 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
   const warn = options.warn ?? ((message: string) => console.warn(message));
   const cache = new Map<string, PackCacheEntry>();
 
+  const warnedLoadFailure = new Set<string>();
+
+  /**
+   * Loads and caches one pack. A missing file is empty storage; a corrupt
+   * file is backed up and treated as empty. Any other read failure (the
+   * store only throws for non-ENOENT errors) propagates WITHOUT caching:
+   * caching an empty entry would let the next set overwrite a file we
+   * merely failed to read. The next operation retries the load.
+   */
   async function loadPack(packId: string): Promise<PackCacheEntry> {
     const cached = cache.get(packId);
     if (cached !== undefined) return cached;
-    const entry: PackCacheEntry = {
-      data: { version: MODULEPACK_DATA_VERSION, modules: {} },
-      diskBytes: 0,
-      dirty: false,
-      timer: null,
-      warnedCorrupt: false,
-    };
-    cache.set(packId, entry);
     let text: string | null;
     try {
       text = await store.load(modulePackDataName(packId));
     } catch (error) {
-      if (!entry.warnedCorrupt) {
-        entry.warnedCorrupt = true;
+      if (!warnedLoadFailure.has(packId)) {
+        warnedLoadFailure.add(packId);
         warn(
-          `modulepacks: could not read ${modulePackDataName(packId)}.json (${error instanceof Error ? error.message : String(error)}); treating storage as empty`,
+          `modulepacks: could not read ${modulePackDataName(packId)}.json (${error instanceof Error ? error.message : String(error)}); storage operations will fail until it can be read`,
         );
       }
-      return entry;
+      throw error;
     }
-    if (text === null) return entry;
-    const parsed = parseModulePackData(text);
-    if (parsed === null) {
-      // Keep the corrupt bytes for diagnosis; never overwrite the primary
-      // until the pack itself writes new data.
-      await store.save(modulePackDataBackupName(packId), text).catch(() => undefined);
-      if (!entry.warnedCorrupt) {
+    warnedLoadFailure.delete(packId);
+    const entry: PackCacheEntry = {
+      data: { version: MODULEPACK_DATA_VERSION, modules: {} },
+      totalBytes: 0,
+      keyBytes: new Map(),
+      dirty: false,
+      timer: null,
+      warnedCorrupt: false,
+    };
+    if (text !== null) {
+      const parsed = parseModulePackDataWithBytes(text);
+      if (parsed === null) {
+        // Keep the corrupt bytes for diagnosis; never overwrite the primary
+        // until the pack itself writes new data.
+        await store.save(modulePackDataBackupName(packId), text).catch(() => undefined);
         entry.warnedCorrupt = true;
         warn(
           `modulepacks: ${modulePackDataName(packId)}.json is invalid; backed up and treating storage as empty`,
         );
+      } else {
+        entry.data = parsed.data;
+        entry.totalBytes = parsed.totalBytes;
+        entry.keyBytes = parsed.keyBytes;
       }
-      entry.diskBytes = new TextEncoder().encode(text).length;
-      return entry;
     }
-    entry.data = parsed;
-    entry.diskBytes = new TextEncoder().encode(text).length;
+    cache.set(packId, entry);
     return entry;
   }
 
@@ -230,7 +259,6 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
       );
       return false;
     }
-    entry.diskBytes = new TextEncoder().encode(text).length;
     entry.dirty = false;
     return true;
   }
@@ -257,7 +285,9 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     return writePack(packId, entry);
   }
 
-  function fail(reason: 'permission-denied' | 'quota-exceeded' | 'invalid-params' | 'write-failed'): ModulePackStorageResult {
+  function fail(
+    reason: 'permission-denied' | 'quota-exceeded' | 'invalid-params' | 'write-failed' | 'internal',
+  ): ModulePackStorageResult {
     return { ok: false, reason };
   }
 
@@ -268,7 +298,14 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
   ): Promise<ModulePackStorageResult> {
     if (!isValidPackId(packId) || !isValidModuleId(moduleId)) return fail('invalid-params');
     if (!options.canAccess(packId)) return fail('permission-denied');
-    const entry = await loadPack(packId);
+    let entry: PackCacheEntry;
+    try {
+      entry = await loadPack(packId);
+    } catch {
+      // Unreadable existing data must not be treated as empty (the next set
+      // would overwrite it); fail this operation and retry on the next.
+      return fail('internal');
+    }
     // Access may have been revoked while the file was loading only if a
     // revoke bypassed the queue; it cannot, but re-check cheaply anyway.
     if (!options.canAccess(packId)) return fail('permission-denied');
@@ -287,7 +324,13 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
         if (!isValidStorageKey(request.key)) return fail('invalid-params');
         if (Object.hasOwn(moduleData, request.key)) {
           delete moduleData[request.key];
-          if (Object.keys(moduleData).length === 0) delete modules[moduleId];
+          const moduleKeyBytes = entry.keyBytes.get(moduleId);
+          entry.totalBytes -= moduleKeyBytes?.get(request.key) ?? 0;
+          moduleKeyBytes?.delete(request.key);
+          if (Object.keys(moduleData).length === 0) {
+            delete modules[moduleId];
+            entry.keyBytes.delete(moduleId);
+          }
           scheduleWrite(packId, entry);
         }
         return { ok: true, value: null };
@@ -301,12 +344,18 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
         if (isNewKey && Object.keys(moduleData).length >= STORAGE_MAX_KEYS_PER_MODULE) {
           return fail('quota-exceeded');
         }
-        const previousBytes =
-          Object.hasOwn(moduleData, request.key) ? (storageValueBytes(moduleData[request.key]) ?? 0) : 0;
-        const nextTotal = modulePackDataBytes(entry.data) - previousBytes + valueBytes;
+        const previousBytes = entry.keyBytes.get(moduleId)?.get(request.key) ?? 0;
+        const nextTotal = entry.totalBytes - previousBytes + valueBytes;
         if (nextTotal > STORAGE_MAX_PACK_BYTES) return fail('quota-exceeded');
         defineValue(moduleData, request.key, structuredClone(request.value));
         if (!Object.hasOwn(modules, moduleId)) defineValue(modules, moduleId, moduleData);
+        let moduleKeyBytes = entry.keyBytes.get(moduleId);
+        if (moduleKeyBytes === undefined) {
+          moduleKeyBytes = new Map();
+          entry.keyBytes.set(moduleId, moduleKeyBytes);
+        }
+        moduleKeyBytes.set(request.key, valueBytes);
+        entry.totalBytes = nextTotal;
         scheduleWrite(packId, entry);
         return { ok: true, value: null };
       }
@@ -338,18 +387,23 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     usageBytes: (packId) =>
       queue(async () => {
         if (!isValidPackId(packId)) return 0;
-        const entry = await loadPack(packId);
-        // Report what is (or will be) on disk: pending debounced writes
-        // count at their serialized size.
-        return entry.dirty
-          ? new TextEncoder().encode(serializeModulePackData(entry.data)).length
-          : entry.diskBytes;
+        try {
+          const entry = await loadPack(packId);
+          // Same basis as the pack quota (serialized value bytes), so the
+          // settings pane can show "usage / 5 MiB" honestly. Pending
+          // debounced writes are already reflected in the running total.
+          return entry.totalBytes;
+        } catch {
+          // Unreadable file: report 0 rather than failing the whole pack
+          // list; operations themselves fail with 'internal'.
+          return 0;
+        }
       }),
     deletePackData: (packId) => queue(() => deleteUnlocked(packId)),
     snapshotPackDataWithinExclusive: async (packId) => {
       if (!isValidPackId(packId)) return null;
-      const entry = await loadPack(packId);
-      await flushPack(packId, entry);
+      const cached = cache.get(packId);
+      if (cached !== undefined) await flushPack(packId, cached);
       try {
         return await store.load(modulePackDataName(packId));
       } catch {
@@ -382,6 +436,12 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
           await flushPack(packId, entry);
         }
       }),
+    hasPendingFlush: () => {
+      for (const entry of cache.values()) {
+        if (entry.dirty) return true;
+      }
+      return false;
+    },
   };
 }
 

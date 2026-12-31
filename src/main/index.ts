@@ -39,7 +39,7 @@ import { createSenderPolicy } from './sender';
 import { readStartupSettings, startupBoolean } from './startup-settings';
 import { createStorageController } from './storage';
 import { createTray } from './tray';
-import { createQuitMachine } from './window-logic';
+import { createQuitFlushGate, createQuitMachine } from './window-logic';
 import { createWindowManager } from './windows';
 import type { WindowManager } from './windows';
 
@@ -433,12 +433,22 @@ if (!primaryInstance) {
       showAllWindows();
     }
 
+    // Debounced private-storage writes must reach disk before exit, also
+    // on windowless quits (last window closed) where no renderer flush
+    // barrier runs. The gate holds the first before-quit while a flush is
+    // pending (bounded), then re-issues the quit; see window-logic.ts.
+    const storageFlushGate = createQuitFlushGate({
+      hasPending: () => modulePackStorage.hasPendingFlush(),
+      flush: () => modulePackStorage.flush(),
+      quit: () => app.quit(),
+      schedule: (fn, ms) => setTimeout(fn, ms),
+      cancel: (handle) => clearTimeout(handle),
+    });
     app.on('before-quit', (event) => {
-      // Flush debounced private-storage writes while windows still exist;
-      // the renderer flush barrier below gives this time to finish.
-      void modulePackStorage.flush().catch((error: unknown) =>
-        console.warn('could not flush module pack storage', error),
-      );
+      if (storageFlushGate.handleBeforeQuit()) {
+        event.preventDefault();
+        return;
+      }
       if (quitMachine.quitting) return; // second before-quit is the real one: pass through
       if (!windowManager.beginQuit()) return; // no windows: nothing to wait for
       event.preventDefault();

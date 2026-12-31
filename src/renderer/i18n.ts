@@ -370,7 +370,7 @@ const ja = {
   'settings.modulepacks.permission.settings': '設定',
   'settings.modulepacks.permission.storage': '専用ストレージ',
   'settings.modulepacks.storageUsage': 'ストレージ使用量',
-  'settings.modulepacks.storageBytes': '{bytes} バイト',
+  'settings.modulepacks.storageBytes': '{bytes} / {limit} バイト',
   'settings.modulepacks.deleteData': 'データを削除',
   'settings.modulepacks.deleteDataTitle': 'パックのデータを削除',
   'settings.modulepacks.deleteDataConfirm':
@@ -786,7 +786,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.permission.settings': 'Settings',
   'settings.modulepacks.permission.storage': 'Private storage',
   'settings.modulepacks.storageUsage': 'Storage usage',
-  'settings.modulepacks.storageBytes': '{bytes} bytes',
+  'settings.modulepacks.storageBytes': '{bytes} / {limit} bytes',
   'settings.modulepacks.deleteData': 'Delete data',
   'settings.modulepacks.deleteDataTitle': 'Delete pack data',
   'settings.modulepacks.deleteDataConfirm':

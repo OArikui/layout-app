@@ -274,4 +274,94 @@ describe('module pack private storage (M3c-2)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await store.load(modulePackDataName('acme.tools'))).toBeNull();
   });
+
+  it('pack quota boundary is exact and the running total tracks overwrite/remove', async () => {
+    const storage = makeStorage();
+    // Each value serializes to exactly STORAGE_MAX_VALUE_BYTES (quotes incl.).
+    const chunk = 'y'.repeat(STORAGE_MAX_VALUE_BYTES - 2);
+    const chunks = STORAGE_MAX_PACK_BYTES / STORAGE_MAX_VALUE_BYTES;
+    for (let i = 0; i < chunks; i += 1) {
+      await expect(
+        storage.operate('acme.tools', 'bulk', { op: 'set', key: `c${i}`, value: chunk }),
+      ).resolves.toEqual({ ok: true, value: null });
+    }
+    expect(await storage.usageBytes('acme.tools')).toBe(STORAGE_MAX_PACK_BYTES);
+    // One more byte anywhere exceeds the pack quota.
+    await expect(
+      storage.operate('acme.tools', 'bulk', { op: 'set', key: 'extra', value: 1 }),
+    ).resolves.toEqual({ ok: false, reason: 'quota-exceeded' });
+    // Overwriting with the same size still fits (delta, not double count).
+    await expect(
+      storage.operate('acme.tools', 'bulk', { op: 'set', key: 'c0', value: chunk }),
+    ).resolves.toEqual({ ok: true, value: null });
+    // Shrinking frees exactly the difference; removing frees the rest.
+    await storage.operate('acme.tools', 'bulk', { op: 'set', key: 'c0', value: 's' });
+    expect(await storage.usageBytes('acme.tools')).toBe(
+      STORAGE_MAX_PACK_BYTES - STORAGE_MAX_VALUE_BYTES + 3,
+    );
+    await storage.operate('acme.tools', 'bulk', { op: 'remove', key: 'c1' });
+    expect(await storage.usageBytes('acme.tools')).toBe(
+      STORAGE_MAX_PACK_BYTES - 2 * STORAGE_MAX_VALUE_BYTES + 3,
+    );
+    await expect(
+      storage.operate('acme.tools', 'bulk', { op: 'set', key: 'extra', value: chunk }),
+    ).resolves.toEqual({ ok: true, value: null });
+  });
+
+  it('usageBytes counts serialized value bytes, not the formatted file size', async () => {
+    const storage = makeStorage();
+    await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 'hi' });
+    await storage.operate('acme.tools', 'panel', { op: 'set', key: 'n', value: 42 });
+    // '"hi"' = 4 bytes, '42' = 2 bytes; keys/formatting do not count.
+    expect(await storage.usageBytes('acme.tools')).toBe(6);
+    await storage.flush();
+    expect(await storage.usageBytes('acme.tools')).toBe(6);
+  });
+
+  it('a non-ENOENT load failure fails the operation and never overwrites the file', async () => {
+    await store.save(
+      modulePackDataName('acme.tools'),
+      JSON.stringify({ version: 1, modules: { panel: { a: 'keep' } } }),
+    );
+    let failuresLeft = 1;
+    const flakyStore = {
+      load: async (name: string) => {
+        if (failuresLeft > 0) {
+          failuresLeft -= 1;
+          throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+        }
+        return store.load(name);
+      },
+      save: (name: string, text: string) => store.save(name, text),
+      remove: (name: string) => store.remove(name),
+    };
+    const storage = createModulePackStorage({
+      store: flakyStore,
+      queue: createModulePackQueue(),
+      canAccess: () => true,
+      setTimer: (fn) => {
+        timers.push(fn);
+        return timers.length;
+      },
+      clearTimer: () => undefined,
+      warn: (message) => warnings.push(message),
+    });
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 'clobber' }),
+    ).resolves.toEqual({ ok: false, reason: 'internal' });
+    // The unread file is untouched, and the next operation retries the load.
+    expect(await store.load(modulePackDataName('acme.tools'))).toContain('keep');
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'get', key: 'a' }),
+    ).resolves.toEqual({ ok: true, value: 'keep' });
+  });
+
+  it('hasPendingFlush tracks debounced writes for the quit gate', async () => {
+    const storage = makeStorage();
+    expect(storage.hasPendingFlush()).toBe(false);
+    await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 1 });
+    expect(storage.hasPendingFlush()).toBe(true);
+    await storage.flush();
+    expect(storage.hasPendingFlush()).toBe(false);
+  });
 });

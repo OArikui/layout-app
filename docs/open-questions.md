@@ -463,3 +463,8 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   old code in the brief swap window could write with the newly recorded
   grant if it declares `storage`; closing it needs registry swap ordering
   work. Open: file/network APIs, bridge message size bound.
+  Orphaned data: if a pack folder is deleted outside the app, its
+  `modulepack.data.<packId>.json` remains (no cleanup sweep yet). If a new
+  version drops the `storage` declaration, the settings delete button
+  disappears with it, so old data can only be removed by uninstalling the
+  pack; both wait for a concrete need.

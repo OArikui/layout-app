@@ -716,6 +716,17 @@ subset of granted). `files` / `network` stay reserved.
   still-running module can recreate data on its next `set`). Uninstall
   deletes the data file (confirmation text says so) with snapshot
   rollback matching the grant handling; replace/disable/revoke keep data.
+- **Review fixes:** quit is gated on the storage flush
+  (`createQuitFlushGate` in `window-logic.ts`): the first `before-quit`
+  with debounced writes pending is held (max 2.5 s, inside the 3 s hard
+  exit) until the flush settles, then the quit is re-issued — this covers
+  windowless quits where no renderer flush barrier runs. The pack quota
+  uses a running total with per-key byte cache, updated by delta on
+  set/remove/load, so a `set` never re-serializes every value. A
+  non-ENOENT read failure fails the operation (`internal`) without
+  caching an empty entry, so an unreadable file is never overwritten by
+  the next `set`; the next operation retries. Settings usage shows
+  serialized value bytes against the 5 MiB quota (same basis).
 - **Next:** files (user-picked opaque handles), then network
   (main-proxied, declared-host allowlist). Per-module permission
   granularity stays deferred.

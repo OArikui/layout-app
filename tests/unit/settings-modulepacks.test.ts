@@ -707,7 +707,7 @@ describe('module packs settings section', () => {
     await flush();
     await flush();
     expect(row('acme.tools').textContent).toContain('ストレージ使用量');
-    expect(row('acme.tools').textContent).toContain('1234 バイト');
+    expect(row('acme.tools').textContent).toContain('1234 / 5242880 バイト');
     expect(row('example.notes').querySelector('[data-modulepack-delete-data]')).toBeNull();
     const button = row('acme.tools').querySelector<HTMLButtonElement>(
       '[data-modulepack-delete-data="acme.tools"]',
@@ -727,7 +727,7 @@ describe('module packs settings section', () => {
     await flush();
     await flush();
     expect(deleteModulePackData).toHaveBeenCalledWith('acme.tools');
-    expect(row('acme.tools').textContent).toContain('0 バイト');
+    expect(row('acme.tools').textContent).toContain('0 / 5242880 バイト');
     section.dispose();
   });
 });

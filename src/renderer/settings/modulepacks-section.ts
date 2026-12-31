@@ -16,6 +16,7 @@ import type {
 } from '../../shared/modulepack-loader';
 import type { ModulePackConsent } from '../../shared/modulepack-consent';
 import type { PackPermission } from '../../shared/modulepack';
+import { STORAGE_MAX_PACK_BYTES } from '../../shared/modulepack-bridge';
 import { getLang, t } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
@@ -622,6 +623,7 @@ export function createModulePacksSection(
           t('settings.modulepacks.storageUsage'),
           interpolate(t('settings.modulepacks.storageBytes'), {
             bytes: String(pack.storageBytes ?? 0),
+            limit: String(STORAGE_MAX_PACK_BYTES),
           }),
         );
         usageRow.dataset.modulepackStorageUsage = id;

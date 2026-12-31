@@ -86,7 +86,10 @@ export interface ModulePackLoadResult {
    * after launch) must not execute until restart.
    */
   servedThisLaunch: boolean;
-  /** Private-storage bytes on disk; present only for `storage`-declaring packs. */
+  /**
+   * Private-storage usage in serialized value bytes (the pack-quota basis,
+   * not the formatted file size); present only for `storage`-declaring packs.
+   */
   storageBytes?: number;
   status: 'ok' | 'invalid';
   /** Present only when `status` is `ok`; colliding shortcuts are already removed. */
@@ -230,6 +233,7 @@ export type ModulePackStorageErrorReason =
   | 'quota-exceeded'
   | 'invalid-params'
   | 'write-failed'
+  | 'internal'
   | 'unsupported';
 
 export type ModulePackStorageResult =
