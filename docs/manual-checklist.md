@@ -146,6 +146,11 @@ module layout and an invalid pack folder if checking diagnostics.
       placeholder and never runs. A key that collides with a global binding is listed in
       Settings > Module packs diagnostics and does not fire. A module that hangs shows the
       unresponsive overlay with reload/disable after ~15 s.
+- [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
+      Chromium; after every Electron upgrade, re-run the infinite-loop probe
+      (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)
+      on Windows and Linux and record `PROBE-RESULT` in `docs/open-questions.md`. If the host
+      stops responding, stronger isolation is required before widening the API.
 - [ ] **Asset extension allow-list.** Declare an asset with an uppercase or disallowed extension
       (`.PNG`, `.html`, `.wasm`, no extension): import/reload rejects it as `unsupported-asset-type`
       with a localized message; allow-listed assets (png/css/json/js etc.) still import.

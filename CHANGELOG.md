@@ -178,7 +178,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Manifest `keymap[]` registers as host commands `module:<storedId>:<command>` in scope
   `editor:<storedId>`; unregistered commands warn and do nothing, keys already bound globally are
   disabled individually with Settings diagnostics, and `keymap.json` overrides win over editor
-  defaults. Unhandled non-IME keydowns inside the iframe are forwarded to the host. Cross-pack
+  defaults. Unhandled non-IME keydowns inside the iframe are forwarded to the host, contained as
+  untrusted input (pack code can forge bridge messages): accepted only after `lifecycle.ready`,
+  only Ctrl/Alt/Meta chords or F1-F24, at most 20/s, pinned to the sending module's own area and
+  to an allowlist of harmless host commands (maximize, fullscreen, module switch, header,
+  menus, settings/layout dialogs); split/join/swap, area-to-window, undo/redo, workspace
+  switching and quit do not fire while a module iframe has focus. The protocol also gates on
+  `Sec-Fetch-Dest` when present (shell iframe-only; assets never documents/frames; Electron
+  sends none for custom schemes, measured), iframe load initializes
+  the bridge once, and the SDK accepts only pack-relative entry paths. Cross-pack
   asset reads are refused by a per-launch per-pack token in asset URLs
   (`lmpack://<host>/<token>/<path>`, embedded in the shell; `api.assetUrl()` builds them) plus a
   Referer host check, because CSP host-source matching does not pin custom schemes to one host and

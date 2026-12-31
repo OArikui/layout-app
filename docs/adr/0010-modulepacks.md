@@ -613,6 +613,28 @@ API reference: `docs/module-api.md` / `docs/module-api.d.ts`.
   responsiveness; results are recorded in `docs/open-questions.md`. If the
   host freezes on some platform, that is the justification for stronger
   isolation; it is not fixed inside M3b-2.
+- **Review hardening (PR #39):** forwarded keys are untrusted input — pack
+  code can forge bridge messages (e.g. by patching
+  `MessagePort.prototype.postMessage`), so `input.keydown` is contained:
+  accepted only after `lifecycle.ready`, only Ctrl/Alt/Meta chords or
+  F1-F24, at most 20/s; the re-dispatched event is marked
+  (`isForwardedModuleKeyEvent`) and the Screen handler pins it to the
+  sending module's own area (never the hovered area), resolving only that
+  module's keymap plus the `FORWARDED_KEY_COMMANDS` allowlist (maximize,
+  area/window fullscreen, module switch, header toggle/flip, area/context
+  menu, settings, layout dialog). Split/join/swap, area-to-window,
+  undo/redo, workspace switching, theme/UI-size, tab commands and quit are
+  excluded — those keys do nothing while a module iframe has focus, even
+  for real key presses (accepted trade-off). Also: iframe `load` is
+  `{once:true}` (reload/navigation cannot re-initialize the bridge); the
+  SDK no longer accepts `data:` entries; the protocol additionally gates on
+  `Sec-Fetch-Dest` (shell only as `iframe`, assets never as
+  document/iframe/frame; measured absent on Electron custom-scheme
+  requests, so missing is allowed and only a mismatching value is refused)
+  as token-independent defense, with the Referer
+  check kept as auxiliary; flood detection runs before message parsing;
+  the unresponsive overlay shows once and clears on pong; `deactivate` is
+  documented as best-effort.
 - **Next:** M3c candidates are file/network APIs with the reserved
   permissions, per-module dedicated storage, and stronger isolation if the
   probe demands it.

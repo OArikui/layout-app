@@ -32,6 +32,19 @@ export const MODULEPACK_UNRESPONSIVE_MS = 15_000;
 /** A module that never reports ready within this window is treated as hung. */
 export const MODULEPACK_READY_TIMEOUT_MS = 15_000;
 
+/**
+ * KeyboardEvents re-dispatched from a module iframe's `input.keydown`.
+ * The Screen key handler treats these as untrusted: they only target the
+ * sending module's area and only run allowlisted host commands, because
+ * pack code can forge bridge messages (e.g. by replacing
+ * `MessagePort.prototype.postMessage` inside the iframe).
+ */
+const forwardedKeyEvents = new WeakSet<KeyboardEvent>();
+
+export function isForwardedModuleKeyEvent(event: KeyboardEvent): boolean {
+  return forwardedKeyEvents.has(event);
+}
+
 const THEME_TOKEN_VARS: ReadonlyArray<readonly [string, string]> = [
   ['bg', '--c-bg'],
   ['surface', '--c-surface'],
@@ -135,6 +148,7 @@ export function createExecutableModuleEditor(
     let pingTimer: number | undefined;
     let readyTimer: number | undefined;
     let overlay: HTMLElement | null = null;
+    let overlayKind: OverlayKind | null = null;
     let overlayButtons: ButtonWidget[] = [];
     let themeObserver: MutationObserver | null = null;
 
@@ -151,10 +165,15 @@ export function createExecutableModuleEditor(
       overlayButtons = [];
       overlay?.remove();
       overlay = null;
+      overlayKind = null;
     };
 
     const showOverlay = (kind: OverlayKind, detail?: string): void => {
+      // The watchdog re-reports unresponsiveness every ping; rebuilding the
+      // overlay would destroy its buttons mid-click. Show it once.
+      if (kind === 'unresponsive' && overlayKind === 'unresponsive') return;
       clearOverlay();
+      overlayKind = kind;
       const box = document.createElement('div');
       box.className = 'ed-modulepack-overlay';
       box.dataset.modulepackState = kind;
@@ -241,7 +260,9 @@ export function createExecutableModuleEditor(
         void core
           .ping(post)
           .then(() => {
-            if (gen === generation) lastPongAt = Date.now();
+            if (gen !== generation) return;
+            lastPongAt = Date.now();
+            if (overlayKind === 'unresponsive') clearOverlay();
           })
           .catch(() => undefined);
       }, MODULEPACK_PING_INTERVAL_MS);
@@ -297,6 +318,8 @@ export function createExecutableModuleEditor(
       });
       core = bridge;
 
+      // Once only: pack code calling location.reload() (or navigating to
+      // another pack's shell) must not re-initialize the bridge.
       frame.addEventListener('load', () => {
         if (disposed || gen !== generation) return;
         const target = frame.contentWindow;
@@ -331,7 +354,7 @@ export function createExecutableModuleEditor(
         readyTimer = window.setTimeout(() => {
           if (!disposed && gen === generation && !ready) showOverlay('unresponsive');
         }, MODULEPACK_READY_TIMEOUT_MS);
-      });
+      }, { once: true });
 
       root.append(frame);
     };
@@ -342,19 +365,21 @@ export function createExecutableModuleEditor(
       if (typeof code !== 'string' || code.length > 32) return;
       if (typeof key !== 'string' || key.length > 32) return;
       // Re-dispatch on the iframe element so the Screen key handler resolves
-      // the owning area from the event target, exactly like a local key.
-      frame.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          code,
-          key,
-          ctrlKey: params['ctrlKey'] === true,
-          altKey: params['altKey'] === true,
-          shiftKey: params['shiftKey'] === true,
-          metaKey: params['metaKey'] === true,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+      // the owning area from the event target. Marked as forwarded so the
+      // handler applies the untrusted-input rules (own area only,
+      // allowlisted host commands only).
+      const event = new KeyboardEvent('keydown', {
+        code,
+        key,
+        ctrlKey: params['ctrlKey'] === true,
+        altKey: params['altKey'] === true,
+        shiftKey: params['shiftKey'] === true,
+        metaKey: params['metaKey'] === true,
+        bubbles: true,
+        cancelable: true,
+      });
+      forwardedKeyEvents.add(event);
+      frame.dispatchEvent(event);
     };
 
     const offSettings = ctx.settings.onChange(() => {

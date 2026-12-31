@@ -6,6 +6,7 @@
 import {
   BRIDGE_ABUSE_LIMIT_PER_SECOND,
   BRIDGE_HOST_METHODS,
+  BRIDGE_KEYDOWN_LIMIT_PER_SECOND,
   BRIDGE_LOG_LEVELS,
   BRIDGE_MAX_LOG_MESSAGE_LENGTH,
   BRIDGE_MAX_REGISTERED_COMMANDS,
@@ -63,6 +64,8 @@ export class ModulePackBridgeCore {
   private readonly pending = new Map<number, PendingRequest>();
   private nextRequestId = 1;
   private messageTimes: number[] = [];
+  private keydownTimes: number[] = [];
+  private ready = false;
   private disposed = false;
   private abuseNotified = false;
 
@@ -89,12 +92,13 @@ export class ModulePackBridgeCore {
    */
   handleMessage(raw: unknown): BridgeMessage | null {
     if (this.disposed) return null;
+    // Flood check first: while flooding, do not spend time parsing.
     const rate = this.checkRate();
-    const parsed = parseBridgeMessage(raw);
     if (rate === 'abuse') {
       this.disconnectForAbuse();
       return null;
     }
+    const parsed = parseBridgeMessage(raw);
     if (!parsed.ok) {
       if (parsed.id === null) return null;
       return bridgeErrorResponse(parsed.id, 'unknown', parsed.code, parsed.detail);
@@ -112,6 +116,10 @@ export class ModulePackBridgeCore {
     }
     if (message.kind === 'event') {
       if ((BRIDGE_MODULE_EVENTS as readonly string[]).includes(message.method)) {
+        if (message.method === 'lifecycle.ready') this.ready = true;
+        if (message.method === 'input.keydown' && !this.acceptKeydown(message.params ?? {})) {
+          return null;
+        }
         this.options.onEvent(message.method, message.params ?? {});
       }
       return null;
@@ -129,6 +137,28 @@ export class ModulePackBridgeCore {
       const text = error instanceof Error ? error.message : String(error);
       return bridgeErrorResponse(id, message.method, code, text.slice(0, 512));
     }
+  }
+
+  /**
+   * Forwarded keys are untrusted (pack code can forge bridge messages):
+   * only after lifecycle.ready, only Ctrl/Alt/Meta chords or F1-F24, and at
+   * most BRIDGE_KEYDOWN_LIMIT_PER_SECOND. Excess/invalid keys are dropped.
+   */
+  private acceptKeydown(params: Record<string, unknown>): boolean {
+    if (!this.ready) return false;
+    const code = params['code'];
+    const key = params['key'];
+    if (typeof code !== 'string' || code.length === 0 || code.length > 32) return false;
+    if (typeof key !== 'string' || key.length === 0 || key.length > 32) return false;
+    const modified =
+      params['ctrlKey'] === true || params['altKey'] === true || params['metaKey'] === true;
+    if (!modified && !/^F(?:[1-9]|1\d|2[0-4])$/.test(code)) return false;
+    const now = (this.options.now ?? Date.now)();
+    const cutoff = now - 1000;
+    this.keydownTimes = this.keydownTimes.filter((time) => time > cutoff);
+    if (this.keydownTimes.length >= BRIDGE_KEYDOWN_LIMIT_PER_SECOND) return false;
+    this.keydownTimes.push(now);
+    return true;
   }
 
   private dispatch(method: string, params: Record<string, unknown>): unknown {

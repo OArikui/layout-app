@@ -10,7 +10,7 @@ const FIXTURES = join(__dirname, '..', 'fixtures', 'modulepacks');
 function installFixtures(dataDir: string): void {
   const packsDir = join(dataDir, 'modulepacks');
   mkdirSync(packsDir, { recursive: true });
-  for (const id of ['acme.runtime', 'acme.limited', 'acme.unconsented']) {
+  for (const id of ['acme.runtime', 'acme.limited', 'acme.unconsented', 'acme.forged']) {
     cpSync(join(FIXTURES, id), join(packsDir, id), { recursive: true });
   }
   // Consent grants bound to version 1.0.0. acme.unconsented deliberately has
@@ -28,6 +28,11 @@ function installFixtures(dataDir: string): void {
           },
           'acme.limited': {
             permissions: ['commands'],
+            version: '1.0.0',
+            grantedAt: '2027-01-01T00:00:00.000Z',
+          },
+          'acme.forged': {
+            permissions: [],
             version: '1.0.0',
             grantedAt: '2027-01-01T00:00:00.000Z',
           },
@@ -55,7 +60,7 @@ test('runs a consented pack in a sandboxed iframe with bridge, keymap and settin
   const launched = await launchApp({ dataDir });
   const { app, page } = launched;
   try {
-    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '3');
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '4');
     const area = page.locator('#screen .area[data-area-id]').first();
     const areaId = await area.getAttribute('data-area-id');
     if (!areaId) throw new Error('area has no id');
@@ -128,6 +133,48 @@ test('runs a consented pack in a sandboxed iframe with bridge, keymap and settin
     await expect(placeholder).toContainText('未許可');
     await expect(area.locator('iframe')).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText('unconsented-ran');
+  } finally {
+    await closeApp(app);
+    removeDataDir(dataDir);
+  }
+});
+
+test('contains forged input.keydown from a permission-less pack', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-forged-'));
+  installFixtures(dataDir);
+  const launched = await launchApp({ dataDir });
+  const { app, page } = launched;
+  try {
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '4');
+    const areas = page.locator('#screen .area[data-area-id]');
+    const firstId = await areas.nth(0).getAttribute('data-area-id');
+    const secondId = await areas.nth(1).getAttribute('data-area-id');
+    if (!firstId || !secondId) throw new Error('areas have no ids');
+
+    // Victim module (Ctrl+Alt+R keymap) in the first area, forger in second.
+    await selectModule(page, firstId, 'パネル');
+    const runtimeFrame = page.frameLocator(
+      `#screen .area[data-area-id="${firstId}"] iframe.ed-modulepack-frame`,
+    );
+    await expect(runtimeFrame.locator('#fixture-count')).toHaveText('0');
+    await selectModule(page, secondId, '偽造パネル');
+    const forgedFrame = page.frameLocator(
+      `#screen .area[data-area-id="${secondId}"] iframe.ed-modulepack-frame`,
+    );
+    // Hover the victim area so a hover-based resolution would hit it.
+    await areas.nth(0).hover();
+    await expect(forgedFrame.locator('#fixture-forged')).toHaveText('forged=sent', {
+      timeout: 10_000,
+    });
+    // Give any (mis)handled forged key time to take effect.
+    await page.waitForTimeout(500);
+    expect(app.windows()).toHaveLength(1);
+    await expect(runtimeFrame.locator('#fixture-count')).toHaveText('0');
+
+    // The victim keymap still works from a real key press.
+    await runtimeFrame.locator('#fixture-title').click();
+    await page.keyboard.press('Control+Alt+r');
+    await expect(runtimeFrame.locator('#fixture-count')).toHaveText('1');
   } finally {
     await closeApp(app);
     removeDataDir(dataDir);

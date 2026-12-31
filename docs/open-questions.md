@@ -429,3 +429,10 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   follow-up, not an M3b-2 fix. Open: per-module dedicated storage and file/network APIs
   (M3c), immediate consent revocation, per-module permission granularity.
 
+- 2027-01-01 (M3b-2 review): forged `input.keydown` containment implemented
+  (forwarded keys pin to the sending module's area, allowlisted host commands
+  only, ready-gated, chord/F-key only, 20/s; see ADR-0010 M3b-2 notes).
+  Open: bridge message size — structured clone happens on the receiving
+  side, so the host cannot bound the receive cost of a huge message before
+  it is cloned; `parseBridgeMessage` bounds only after receipt. A transport
+  level cap (or chunking) is unresolved.

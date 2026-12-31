@@ -19,6 +19,8 @@ export const BRIDGE_MAX_COMMAND_ID_LENGTH = 128;
 export const BRIDGE_MAX_REGISTERED_COMMANDS = 256;
 /** Messages per second allowed from one module instance before rate limiting. */
 export const BRIDGE_RATE_LIMIT_PER_SECOND = 200;
+/** Forwarded keys (`input.keydown`) accepted per second from one instance. */
+export const BRIDGE_KEYDOWN_LIMIT_PER_SECOND = 20;
 /** Sustained flooding beyond this many messages per second disconnects. */
 export const BRIDGE_ABUSE_LIMIT_PER_SECOND = 1000;
 /** Host -> iframe request timeout. */

@@ -340,8 +340,10 @@ export async function handleModulePackRequest(
   if (parsed === null) return errorResponse(400, 'Bad Request');
   // Cross-pack reads: CSP host-source matching does not reliably pin custom
   // schemes to one host, so a request referred from another pack's shell or
-  // entry is refused here as well. The host renderer (file://) loading the
-  // shell itself is not a pack referer and stays allowed.
+  // entry is refused here as well. Opaque-origin requests normally carry no
+  // Referer, so this rarely fires; it is auxiliary defense behind the token.
+  // The host renderer (file://) loading the shell itself is not a pack
+  // referer and stays allowed.
   const referer = request.headers?.['referer'];
   if (referer !== undefined && referer.startsWith(PACK_FILES_PREFIX)) {
     const refererHost = referer.slice(PACK_FILES_PREFIX.length).split('/')[0] ?? '';
@@ -350,7 +352,16 @@ export async function handleModulePackRequest(
   const pack = registry.packs.get(parsed.host);
   if (pack === undefined) return errorResponse(404, 'Not Found');
 
+  // Second, token-independent defense: the shell is only ever an iframe
+  // navigation, and assets are never documents/frames. Measured on
+  // Electron's protocol.handle: Sec-Fetch-Dest is not sent for this custom
+  // scheme at all, so a missing header must be allowed; when present, a
+  // mismatching destination is refused.
+  const fetchDest = request.headers?.['sec-fetch-dest'];
   if (parsed.kind === 'shell') {
+    if (fetchDest !== undefined && fetchDest !== 'iframe') {
+      return errorResponse(403, 'Forbidden');
+    }
     const module = pack.modules.get(parsed.moduleId);
     if (module === undefined) return errorResponse(404, 'Not Found');
     const inspected = await inspectServedFile(pack.packDir, module.file.split('/'));
@@ -377,6 +388,9 @@ export async function handleModulePackRequest(
     };
   }
 
+  if (fetchDest === 'document' || fetchDest === 'iframe' || fetchDest === 'frame') {
+    return errorResponse(403, 'Forbidden');
+  }
   // Asset URLs carry the pack's per-launch token as the first segment;
   // without it (including another pack guessing the path) nothing is served.
   if (parsed.segments[0] !== pack.token) return errorResponse(404, 'Not Found');

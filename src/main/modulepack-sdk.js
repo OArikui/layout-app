@@ -287,13 +287,8 @@
     if (data.type !== 'lm:init' || data.protocol !== 1) return;
     if (!event.ports || event.ports.length !== 1) return;
     if (typeof data.packId !== 'string' || typeof data.moduleId !== 'string') return;
-    // The host sends a manifest entry path. A data: entry is accepted only
-    // because init itself is parent-only; it grants the pack nothing.
-    const isDataEntry =
-      typeof data.entry === 'string' &&
-      data.entry.startsWith('data:text/javascript,') &&
-      data.entry.length <= 65536;
-    if (!isSafeEntryPath(data.entry) && !isDataEntry) return;
+    // The host sends a manifest entry path (pack-relative, no scheme).
+    if (!isSafeEntryPath(data.entry)) return;
     initialized = true;
     port = event.ports[0];
     port.addEventListener('message', onPortMessage);
@@ -307,9 +302,7 @@
     api.root = document.getElementById('lm-root');
     applyTheme(data.theme || {});
 
-    const entryUrl = isDataEntry
-      ? data.entry
-      : new URL(`/${packToken}/${data.entry}`, window.location.href).href;
+    const entryUrl = new URL(`/${packToken}/${data.entry}`, window.location.href).href;
     import(entryUrl)
       .then(async (mod) => {
         if (!mod || typeof mod.activate !== 'function') {

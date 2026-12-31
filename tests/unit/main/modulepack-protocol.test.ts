@@ -78,7 +78,7 @@ describe('lmpack protocol', () => {
     const registry = makeRegistry(loadResult('acme.tools'));
     const response = await handleModulePackRequest(
       registry,
-      { url: `lmpack://acme.tools/?module=scratchpad`, method: 'GET' },
+      { url: `lmpack://acme.tools/?module=scratchpad`, method: 'GET', headers: { 'sec-fetch-dest': 'iframe' } },
       { nonce: () => 'TESTNONCE' },
     );
     expect(response.status).toBe(200);
@@ -223,7 +223,15 @@ describe('lmpack protocol', () => {
     }
     expect((await handle(`lmpack://acme.tools/${TOKEN}/assets/missing.css`)).status).toBe(404);
     expect((await handle(`lmpack://acme.tools/${TOKEN}/assets/ICON.png`)).status).toBe(404);
-    expect((await handle('lmpack://acme.tools/?module=missing')).status).toBe(404);
+    expect(
+      (
+        await handleModulePackRequest(registry, {
+          url: 'lmpack://acme.tools/?module=missing',
+          method: 'GET',
+          headers: { 'sec-fetch-dest': 'iframe' },
+        })
+      ).status,
+    ).toBe(404);
     expect((await handle('lmpack://acme.tools/?module=scratchpad&extra=1')).status).toBe(400);
     expect((await handle('lmpack://acme.tools/')).status).toBe(400);
   });
@@ -262,6 +270,30 @@ describe('lmpack protocol', () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it('gates shell and assets on Sec-Fetch-Dest', async () => {
+    await writePack('acme.tools');
+    const registry = makeRegistry(loadResult('acme.tools'));
+    const get = (url: string, dest?: string) =>
+      handleModulePackRequest(registry, {
+        url,
+        method: 'GET',
+        ...(dest === undefined ? {} : { headers: { 'sec-fetch-dest': dest } }),
+      });
+    const shell = 'lmpack://acme.tools/?module=scratchpad';
+    expect((await get(shell, 'iframe')).status).toBe(200);
+    // Electron sends no Sec-Fetch-Dest for custom schemes (measured in E2E).
+    expect((await get(shell)).status).toBe(200);
+    expect((await get(shell, 'document')).status).toBe(403);
+    expect((await get(shell, 'empty')).status).toBe(403);
+    const asset = `lmpack://acme.tools/${TOKEN}/modules/scratchpad.js`;
+    for (const dest of ['script', 'style', 'image', 'font', 'empty', undefined]) {
+      expect({ dest, status: (await get(asset, dest)).status }).toEqual({ dest, status: 200 });
+    }
+    for (const dest of ['document', 'iframe', 'frame']) {
+      expect({ dest, status: (await get(asset, dest)).status }).toEqual({ dest, status: 403 });
+    }
   });
 
   it('rejects a symlinked asset per request', async () => {

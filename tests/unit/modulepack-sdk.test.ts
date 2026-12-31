@@ -3,26 +3,29 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import sdkSource from '../../src/main/modulepack-sdk.js?raw';
 
 /**
  * Runs the embedded SDK in a plain Node child process (so its dynamic
  * import() behaves like a browser's) against a fake window/document and a
- * real MessageChannel, with the module entry as a data: URL. This pins the
+ * real MessageChannel, with the module entry as a real file resolved
+ * through the SDK's token URL against a file: base. This pins the
  * wire format the host bridge expects without needing Electron; the real
  * sandboxed-iframe behavior is covered by the runtime e2e.
  */
 const HARNESS = `
 import { readFileSync } from 'node:fs';
 const sdkSource = readFileSync(process.argv[2], 'utf8');
+const entryDir = process.argv[3];
 const root = { dataset: {} };
 const listeners = new Map();
 const parent = { name: 'host' };
 const styleProps = new Map();
 globalThis.window = {
   parent,
-  location: { href: 'lmpack://acme.tools/?module=panel' },
+  location: { href: 'file:///' },
   setTimeout,
   clearTimeout,
   addEventListener: (type, fn) => {
@@ -32,7 +35,9 @@ globalThis.window = {
   },
 };
 globalThis.document = {
-  querySelector: () => ({ getAttribute: () => 'tok123' }),
+  // The token slot carries the temp dir path (no leading slash) so the
+  // SDK's /<token>/<entry> URL resolves to the real entry file on disk.
+  querySelector: () => ({ getAttribute: () => entryDir.replace(/^\\//, '') }),
   getElementById: () => root,
   documentElement: {
     lang: '',
@@ -56,19 +61,7 @@ channel.port1.addEventListener('message', (event) => {
   }
 });
 channel.port1.start();
-const entry =
-  'data:text/javascript,' +
-  encodeURIComponent(
-    \`export async function activate(api) {
-       api.root.dataset.pack = api.packId;
-       api.root.dataset.asset = api.assetUrl('assets/icon.png');
-       await api.commands.register('toggle', () => {
-         api.root.dataset.toggled = 'yes';
-       });
-       const values = await api.settings.get();
-       api.root.dataset.wrap = String(values.wrap);
-     }\`,
-  );
+const entry = 'panel.js';
 const init = {
   data: {
     type: 'lm:init',
@@ -123,7 +116,23 @@ describe('module pack SDK', () => {
     const harnessPath = join(dir, 'harness.mjs');
     writeFileSync(sdkPath, sdkSource, 'utf8');
     writeFileSync(harnessPath, HARNESS, 'utf8');
-    const stdout = execFileSync(process.execPath, [harnessPath, sdkPath], {
+    writeFileSync(
+      join(dir, 'panel.js'),
+      [
+        'export async function activate(api) {',
+        '  api.root.dataset.pack = api.packId;',
+        "  api.root.dataset.asset = api.assetUrl('assets/icon.png');",
+        "  await api.commands.register('toggle', () => {",
+        "    api.root.dataset.toggled = 'yes';",
+        '  });',
+        '  const values = await api.settings.get();',
+        '  api.root.dataset.wrap = String(values.wrap);',
+        '}',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const stdout = execFileSync(process.execPath, [harnessPath, sdkPath, dir], {
       encoding: 'utf8',
       timeout: 20_000,
     });
@@ -140,7 +149,9 @@ describe('module pack SDK', () => {
     expect(result.ready).toBe(true);
     expect(result.dataset['pack']).toBe('acme.tools');
     expect(result.dataset['wrap']).toBe('true');
-    expect(result.dataset['asset']).toBe('lmpack://acme.tools/tok123/assets/icon.png');
+    expect(decodeURIComponent(result.dataset['asset'] ?? '')).toBe(
+      decodeURIComponent(pathToFileURL(join(dir, 'assets', 'icon.png')).href),
+    );
     expect(result.dataset['toggled']).toBe('yes');
     expect(result.themeBg).toBe('#111111');
     expect(

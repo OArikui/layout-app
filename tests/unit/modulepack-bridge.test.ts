@@ -118,21 +118,45 @@ describe('ModulePackBridgeCore', () => {
 
   it('forwards only known module events', () => {
     const { core, events } = makeCore();
-    core.handleMessage({
-      v: 1,
-      id: null,
-      kind: 'event',
-      method: 'input.keydown',
-      params: { code: 'KeyR', key: 'r' },
-    });
-    core.handleMessage({
-      v: 1,
-      id: null,
-      kind: 'event',
-      method: 'evil.event',
-      params: {},
-    });
-    expect(events).toEqual([['input.keydown', { code: 'KeyR', key: 'r' }]]);
+    const event = (method: string, params: Record<string, unknown>) =>
+      core.handleMessage({ v: 1, id: null, kind: 'event', method, params });
+    event('lifecycle.ready', {});
+    event('input.keydown', { code: 'KeyR', key: 'r', ctrlKey: true });
+    event('evil.event', {});
+    expect(events).toEqual([
+      ['lifecycle.ready', {}],
+      ['input.keydown', { code: 'KeyR', key: 'r', ctrlKey: true }],
+    ]);
+  });
+
+  it('contains forged forwarded keys: ready gate, chord/F-key only, 20/s cap', () => {
+    let now = 1_000_000;
+    const { core, events } = makeCore(['commands', 'settings'], { now: () => now });
+    const key = (params: Record<string, unknown>) =>
+      core.handleMessage({ v: 1, id: null, kind: 'event', method: 'input.keydown', params });
+    const forwarded = () => events.filter(([method]) => method === 'input.keydown').length;
+    // Before lifecycle.ready everything is dropped, even valid chords.
+    key({ code: 'KeyN', key: 'n', ctrlKey: true, altKey: true });
+    expect(forwarded()).toBe(0);
+    core.handleMessage({ v: 1, id: null, kind: 'event', method: 'lifecycle.ready', params: {} });
+    // Plain keys, shift-only, Escape and malformed params are dropped.
+    key({ code: 'KeyR', key: 'r' });
+    key({ code: 'KeyR', key: 'R', shiftKey: true });
+    key({ code: 'Escape', key: 'Escape' });
+    key({ code: 42, key: 'x', ctrlKey: true });
+    key({ code: 'F25', key: 'F25' });
+    expect(forwarded()).toBe(0);
+    // Chords and F-keys pass.
+    key({ code: 'KeyN', key: 'n', ctrlKey: true, altKey: true });
+    key({ code: 'F11', key: 'F11' });
+    key({ code: 'F24', key: 'F24' });
+    expect(forwarded()).toBe(3);
+    // Cap: 20 per second, excess dropped, window resets.
+    for (let i = 0; i < 30; i += 1) key({ code: 'KeyR', key: 'r', ctrlKey: true });
+    expect(forwarded()).toBe(20);
+    now += 1_001;
+    key({ code: 'KeyR', key: 'r', ctrlKey: true });
+    expect(forwarded()).toBe(21);
   });
 
   it('rate-limits beyond the per-second budget and disconnects on abuse', () => {
