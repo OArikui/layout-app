@@ -1,4 +1,5 @@
 import type { HostAPI } from '../../src/shared/host';
+import type { ModulePackUnloadEvent } from '../../src/shared/modulepack-loader';
 import { STORAGE_CATEGORIES } from '../../src/shared/storage';
 import type { StorageCategory, StorageCategoryInfo, StorageInfo } from '../../src/shared/storage';
 
@@ -40,6 +41,7 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     confirmModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
     cancelModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
     uninstallModulePack: async () => ({ ok: false, reason: 'unsupported' }),
+    onModulePackUnload: () => undefined,
     storageInfo: async () => fakeStorageInfo(),
     previewStorage: async () => ({
       ok: true,
@@ -81,4 +83,22 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     quit: async () => undefined,
   };
   return { ...base, ...overrides };
+}
+
+/** Captures onModulePackUnload handlers so tests can emit live-unload events. */
+export function createFakeModulePackUnload(): {
+  onModulePackUnload: HostAPI['onModulePackUnload'];
+  emit: (event: ModulePackUnloadEvent) => void;
+  handlerCount: () => number;
+} {
+  const handlers: Array<(event: ModulePackUnloadEvent) => void> = [];
+  return {
+    onModulePackUnload: (handler) => {
+      handlers.push(handler);
+    },
+    emit: (event) => {
+      for (const handler of handlers) handler(event);
+    },
+    handlerCount: () => handlers.length,
+  };
 }

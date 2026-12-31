@@ -22,6 +22,8 @@ export const IPC_CHANNELS = {
   confirmModulePackImport: 'host:modulepacks-import-confirm',
   cancelModulePackImport: 'host:modulepacks-import-cancel',
   uninstallModulePack: 'host:modulepacks-uninstall',
+  /** Main -> renderer: stop running instances of a pack now (M3c-1). */
+  modulePackUnload: 'host:modulepacks-unload',
   setFullscreen: 'host:set-fullscreen',
   isFullscreen: 'host:is-fullscreen',
   beforeQuit: 'host:before-quit',

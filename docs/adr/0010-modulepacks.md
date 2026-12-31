@@ -639,6 +639,42 @@ API reference: `docs/module-api.md` / `docs/module-api.d.ts`.
   permissions, per-module dedicated storage, and stronger isolation if the
   probe demands it.
 
+### M3c-1 実装メモ (2027-01-01)
+
+M3c-1 makes removal live: revoking consent, disabling, uninstalling, or
+replacing a pack stops its running modules immediately, in every window,
+and stops `lmpack://` serving for it. Granting consent, enabling, and
+fresh imports still apply on the next launch (module registration happens
+at boot). This is the prerequisite for side-effecting capabilities
+(storage/files/network): they must be usable only while granted.
+
+- **Registry:** `ModulePackRegistry` gained `has(packId)` / `revoke(packId)`.
+  It still starts as the startup snapshot; there is deliberately no live
+  re-add. After `revoke`, shell and asset requests for the pack are 404.
+- **Trigger points:** the state controller and installer take an `onUnload`
+  callback invoked inside the shared queue only after the change has been
+  persisted/committed (`disabled` / `revoked` from the controller,
+  `replaced` / `uninstalled` from the installer). Failed writes and
+  rollbacks never unload. Main wires it to `registry.revoke` plus a
+  broadcast to all windows (`host:modulepacks-unload`, validated in the
+  preload; `HostAPI.onModulePackUnload`, no-op in BrowserHost).
+- **Renderer:** the runtime keeps a packId -> live-instance registry.
+  `unloadPack` tears down bridge/port/timers/iframe and shows a
+  reason-specific restart placeholder (ja/en, no reload button — restart
+  applies the new state). The window that made the change takes the same
+  broadcast path as every other window, so nothing double-handles. Saved
+  layout module ids are untouched.
+- **Current permissions:** the controller caches the latest grants it read
+  or wrote and exposes `currentGrantedPermissions(packId)` (synchronous,
+  queue-free, empty after revoke) for future main-side capability checks.
+  Renderer-supplied permissions are never trusted.
+- **Settings UI:** the restart notice distinguishes "running modules were
+  stopped; restart to enable again" (revoke/disable/uninstall/replace)
+  from "restart to apply" (grant/enable/fresh import).
+- **Next:** M3c-2 per-module dedicated storage (permission `storage`),
+  then files (user-picked opaque handles) and network (main-proxied,
+  declared-host allowlist). Per-module permission granularity stays
+  deferred until a concrete need appears.
 
 ## Example manifest (two modules)
 

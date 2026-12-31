@@ -22,6 +22,7 @@ import {
 import {
   createExecutableModuleEditor,
   filterModuleKeymap,
+  unloadModulePack,
 } from './modulepack-runtime';
 import {
   clearModulePackCatalog,
@@ -120,9 +121,25 @@ export function registerExecutablePack(
   return diagnostics;
 }
 
+const unloadSubscribedHosts = new WeakSet<HostAPI>();
+
+/**
+ * Subscribes this window to live pack unloads (M3c-1) exactly once per host.
+ * Main broadcasts to every window, including the one that made the change,
+ * so all windows take the same path and none double-handles locally.
+ */
+export function subscribeModulePackUnload(host: HostAPI): void {
+  if (unloadSubscribedHosts.has(host)) return;
+  unloadSubscribedHosts.add(host);
+  host.onModulePackUnload((event) => {
+    unloadModulePack(event.packId, event.reason);
+  });
+}
+
 export async function loadDeclarativeModulePacks(
   host: HostAPI,
 ): Promise<ModulePackBootSummary> {
+  subscribeModulePackUnload(host);
   let results: ModulePackLoadResult[];
   let scanWarnings: string[];
   try {

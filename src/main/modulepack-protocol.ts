@@ -3,7 +3,9 @@
  * (M3b-1, shell runtime in M3b-2). Pack code is never imported or evaluated
  * in the main process: the shell is a generated HTML document carrying the
  * bridge SDK, and assets are served with fixed MIME types from an extension
- * allowlist. Registry changes apply on the next launch.
+ * allowlist. The registry starts as a startup snapshot; revoking consent,
+ * disabling, uninstalling, or replacing a pack removes it live (M3c-1),
+ * while grants/enables/fresh imports still apply on the next launch.
  */
 import { randomBytes } from 'node:crypto';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
@@ -46,6 +48,14 @@ export interface ModulePackRegistryPack {
 
 export interface ModulePackRegistry {
   readonly packs: ReadonlyMap<string, ModulePackRegistryPack>;
+  /** True while the pack's shell/assets are being served. */
+  has(packId: string): boolean;
+  /**
+   * Stops serving a pack immediately (consent revoked, disabled,
+   * uninstalled, or replaced). Returns true when it was present. There is
+   * deliberately no live re-add: grants/enables apply on the next launch.
+   */
+  revoke(packId: string): boolean;
 }
 
 function addFile(
@@ -102,7 +112,11 @@ export function createModulePackRegistry(
       files,
     });
   }
-  return { packs: registry };
+  return {
+    packs: registry,
+    has: (packId) => registry.has(packId),
+    revoke: (packId) => registry.delete(packId),
+  };
 }
 
 export interface ModulePackProtocolRequest {

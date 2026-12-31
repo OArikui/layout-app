@@ -124,7 +124,7 @@ test('disables a real pack via settings, keeps the saved layout through restart,
     await expect(acmeToggle).toHaveAttribute('aria-checked', 'false');
     await expect(acme).toContainText(/無効|Disabled/);
     const restartNotice = dialog.locator('[data-modulepacks-restart]');
-    await expect(restartNotice).toContainText(/再起動が必要|Restart required/);
+    await expect(restartNotice).toContainText(/再起動が必要|Restart to enable/);
     await expect
       .poll(() => readState(dataDir))
       .toEqual({ version: 1, disabled: ['acme.tools'] });
@@ -162,7 +162,7 @@ test('disables a real pack via settings, keeps the saved layout through restart,
     await restoredToggle.click();
     await expect(restoredToggle).toHaveAttribute('aria-checked', 'true');
     await expect(dialog.locator('[data-modulepacks-restart]')).toContainText(
-      /再起動が必要|Restart required/,
+      /再起動が必要|Restart to enable/,
     );
     await expect.poll(() => readState(dataDir)).toEqual({ version: 1, disabled: [] });
     await restoredToggle.focus();

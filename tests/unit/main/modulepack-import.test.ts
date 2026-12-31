@@ -175,6 +175,7 @@ interface Harness {
   clearGrant: ReturnType<typeof vi.fn>;
   snapshotGrant: ReturnType<typeof vi.fn>;
   restoreGrant: ReturnType<typeof vi.fn>;
+  onUnload: ReturnType<typeof vi.fn>;
 }
 
 function makeHarness(
@@ -195,6 +196,7 @@ function makeHarness(
       packId: string,
       grant: ModulePackGrant | null,
     ) => Promise<ModulePackSetEnabledResult>;
+    onUnload?: (event: { packId: string; reason: string }) => void;
   } = {},
 ): Harness {
   const packsDir = options.packsDir ?? join(root, 'packs');
@@ -219,8 +221,12 @@ function makeHarness(
     async (packId: string, grant: ModulePackGrant | null): Promise<ModulePackSetEnabledResult> =>
       options.restoreGrant ? options.restoreGrant(packId, grant) : { ok: true },
   );
+  const onUnload = vi.fn((event: { packId: string; reason: string }) => {
+    options.onUnload?.(event);
+  });
   const installer = createModulePackInstaller({
     packsDir,
+    onUnload,
     removeDisabled,
     recordGrant,
     clearGrant,
@@ -230,7 +236,7 @@ function makeHarness(
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, onUnload };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {
@@ -1458,5 +1464,66 @@ describe('module pack execution consent (M3b-1)', () => {
       expect(await readdir(packsDir)).toEqual(['acme.tools']);
       expect(await readFile(join(dir, 'modules', 'scratchpad.js'), 'utf8')).toBe(ENTRY);
     }
+  });
+});
+
+describe('module pack live unload (M3c-1)', () => {
+  it('does not unload on a fresh import, unloads on replacement and uninstall', async () => {
+    const harness = makeHarness();
+    const first = await writeArchive(zipEntriesFor('acme.tools', { version: '1.0.0' }), 'v1.lmpack');
+    const prepared1 = await harness.installer.prepare(first);
+    if (!prepared1.ok) throw new Error('prepare failed');
+    await expect(harness.installer.confirm(prepared1.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: false,
+    });
+    expect(harness.onUnload).not.toHaveBeenCalled();
+
+    const second = await writeArchive(zipEntriesFor('acme.tools', { version: '2.0.0' }), 'v2.lmpack');
+    const prepared2 = await harness.installer.prepare(second);
+    if (!prepared2.ok) throw new Error('prepare failed');
+    expect(prepared2.summary.replacesExisting).toBe(true);
+    await expect(harness.installer.confirm(prepared2.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: true,
+    });
+    expect(harness.onUnload).toHaveBeenCalledTimes(1);
+    expect(harness.onUnload).toHaveBeenCalledWith({ packId: 'acme.tools', reason: 'replaced' });
+
+    await expect(harness.installer.uninstall('acme.tools')).resolves.toMatchObject({ ok: true });
+    expect(harness.onUnload).toHaveBeenCalledTimes(2);
+    expect(harness.onUnload).toHaveBeenLastCalledWith({
+      packId: 'acme.tools',
+      reason: 'uninstalled',
+    });
+  });
+
+  it('does not unload when a replacement or uninstall rolls back', async () => {
+    // Replacement whose consent write fails restores the old folder.
+    const replaceHarness = makeHarness({
+      recordGrant: async () => ({ ok: false, reason: 'write-failed' }),
+    });
+    await writeFolderPack(replaceHarness.packsDir, 'acme.tools', { version: '1.0.0' });
+    const archive = await writeArchive(zipEntriesFor('acme.tools', { version: '2.0.0' }), 'v2.lmpack');
+    const prepared = await replaceHarness.installer.prepare(archive);
+    if (!prepared.ok) throw new Error('prepare failed');
+    await expect(
+      replaceHarness.installer.confirm(prepared.summary.token),
+    ).resolves.toMatchObject({ ok: false, reason: 'state-write-failed' });
+    expect(replaceHarness.onUnload).not.toHaveBeenCalled();
+    expect(await readdir(replaceHarness.packsDir)).toEqual(['acme.tools']);
+
+    // Uninstall whose consent removal fails restores the folder.
+    const uninstallHarness = makeHarness({
+      packsDir: join(root, 'packs-rollback'),
+      clearGrant: async () => ({ ok: false, reason: 'write-failed' }),
+    });
+    await writeFolderPack(uninstallHarness.packsDir, 'acme.tools');
+    await expect(uninstallHarness.installer.uninstall('acme.tools')).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(uninstallHarness.onUnload).not.toHaveBeenCalled();
+    expect(await readdir(uninstallHarness.packsDir)).toEqual(['acme.tools']);
   });
 });

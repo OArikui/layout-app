@@ -15,6 +15,7 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
@@ -144,6 +145,10 @@ export class BrowserHost implements HostAPI {
 
   async uninstallModulePack(_packId: string): Promise<ModulePackUninstallResult> {
     return { ok: false, reason: 'unsupported' };
+  }
+
+  onModulePackUnload(_handler: (event: ModulePackUnloadEvent) => void): void {
+    /* No main process and no running packs in a plain browser. */
   }
 
   async storageInfo(): Promise<StorageInfo> {

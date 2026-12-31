@@ -23,6 +23,7 @@ import type {
   ModulePackScanResult,
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
+  ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import {
   isValidPackId,
@@ -233,10 +234,24 @@ export function createModulePackQueue(): ModulePackQueue {
 export interface ModulePackController {
   /** Scans packs with saved enable/disable state and consent metadata. */
   list(): Promise<ModulePackScanResult>;
-  /** Persists a toggle for an existing valid pack; effects apply after restart. */
+  /**
+   * Persists a toggle for an existing valid pack. Disabling stops running
+   * instances immediately (M3c-1); enabling applies after restart.
+   */
   setEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
-  /** Persists execution consent for an existing valid pack; effects after restart. */
+  /**
+   * Persists execution consent for an existing valid pack. Revoking stops
+   * running instances immediately (M3c-1); granting applies after restart.
+   */
   setConsent(packId: string, granted: boolean): Promise<ModulePackSetConsentResult>;
+  /**
+   * Permissions currently granted to a pack, from the latest grants state
+   * this controller has read or written. Synchronous and queue-free so
+   * future side-effecting capabilities (files/network/storage) can check
+   * at call time; empty after consent is revoked. Never trust permissions
+   * supplied by the renderer instead of this.
+   */
+  currentGrantedPermissions(packId: string): readonly PackPermission[];
   /** Removes a pack id from the disabled list (uninstall / fresh import). */
   removeDisabled(packId: string): Promise<ModulePackSetEnabledResult>;
   /**
@@ -269,6 +284,12 @@ export interface ModulePackControllerOptions {
   readonly queue?: ModulePackQueue;
   /** Injectable clock for deterministic grant timestamps. */
   readonly now?: () => number;
+  /**
+   * Called inside the queue after a disable/revoke has been persisted, so
+   * the caller can stop serving and unload running instances live (M3c-1).
+   * Never called for a failed/rolled-back change, a grant, or an enable.
+   */
+  readonly onUnload?: (event: ModulePackUnloadEvent) => void;
 }
 
 async function readState(
@@ -346,6 +367,16 @@ export function createModulePackController(options: ModulePackControllerOptions)
   const { store, packsDir } = options;
   const serialized = options.queue ?? createModulePackQueue();
   const now = options.now ?? (() => Date.now());
+  // Latest grants this controller has read or successfully written, for
+  // synchronous currentGrantedPermissions checks outside the queue. The
+  // startup list() populates it before any window exists.
+  let grantsCache: Record<string, ModulePackGrant> = {};
+
+  async function readGrantsCached(): Promise<Awaited<ReturnType<typeof readGrants>>> {
+    const result = await readGrants(store);
+    grantsCache = copyGrantMap(result.state.grants);
+    return result;
+  }
 
   async function writeGrants(grants: Record<string, ModulePackGrant>): Promise<ModulePackSetEnabledResult> {
     try {
@@ -353,6 +384,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
         MODULEPACK_GRANTS_DATA_NAME,
         serializeModulePackGrants({ version: MODULEPACK_GRANTS_VERSION, grants }),
       );
+      grantsCache = copyGrantMap(grants);
       return { ok: true };
     } catch {
       return { ok: false, reason: 'write-failed' };
@@ -361,7 +393,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
 
   async function listUnlocked(): Promise<ModulePackScanResult> {
     const { state, warning: stateWarning } = await readState(store);
-    const grantsRead = await readGrants(store);
+    const grantsRead = await readGrantsCached();
     const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
     const warnings: string[] = [];
     if (stateWarning !== null) warnings.push(stateWarning);
@@ -427,7 +459,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
   ): Promise<ModulePackSetEnabledResult> {
     if (packId === 'builtin') return { ok: false, reason: 'builtin' };
     if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
-    const { state } = await readGrants(store);
+    const { state } = await readGrantsCached();
     const grants = copyGrantMap(state.grants);
     if (!(packId in grants) && Object.keys(grants).length >= MAX_MODULE_PACK_GRANTS) {
       return { ok: false, reason: 'too-many' };
@@ -447,7 +479,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
 
   async function snapshotGrantUnlocked(packId: string): Promise<ModulePackGrant | null> {
     if (!isValidPackId(packId)) return null;
-    const { state } = await readGrants(store);
+    const { state } = await readGrantsCached();
     const grant = state.grants[packId];
     return grant === undefined
       ? null
@@ -463,7 +495,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
     if (grant !== null && parseGrant(grant) === null) {
       return { ok: false, reason: 'invalid-pack-id' };
     }
-    const { state } = await readGrants(store);
+    const { state } = await readGrantsCached();
     const grants = copyGrantMap(state.grants);
     if (grant === null) {
       if (!(packId in grants)) return { ok: true };
@@ -489,7 +521,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
   async function clearGrantUnlocked(packId: string): Promise<ModulePackSetEnabledResult> {
     if (packId === 'builtin') return { ok: false, reason: 'builtin' };
     if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
-    const { state } = await readGrants(store);
+    const { state } = await readGrantsCached();
     if (!(packId in state.grants)) return { ok: true };
     const grants = copyGrantMap(state.grants);
     delete grants[packId];
@@ -528,6 +560,9 @@ export function createModulePackController(options: ModulePackControllerOptions)
         } catch {
           return { ok: false, reason: 'write-failed' };
         }
+        // Persisted: stop running instances now (M3c-1). Enabling stays a
+        // next-launch change because module registration happens at boot.
+        if (!enabled) options.onUnload?.({ packId, reason: 'disabled' });
         return { ok: true };
       }),
     setConsent: (packId, granted) =>
@@ -546,9 +581,20 @@ export function createModulePackController(options: ModulePackControllerOptions)
         if (pack === undefined || pack.manifest === undefined) {
           return { ok: false, reason: 'unknown-pack' };
         }
-        if (!granted) return clearGrantUnlocked(packId);
+        if (!granted) {
+          const result = await clearGrantUnlocked(packId);
+          // Persisted: stop running instances now (M3c-1). Granting stays a
+          // next-launch change because module registration happens at boot.
+          if (result.ok) options.onUnload?.({ packId, reason: 'revoked' });
+          return result;
+        }
         return recordGrantUnlocked(packId, pack.permissions, pack.manifest.version);
       }),
+    currentGrantedPermissions: (packId) => {
+      if (!isValidPackId(packId)) return [];
+      const grant = grantsCache[packId];
+      return grant === undefined ? [] : [...grant.permissions];
+    },
     removeDisabled: (packId) => serialized(() => removeDisabledUnlocked(packId)),
     removeDisabledWithinExclusive: (packId) => removeDisabledUnlocked(packId),
     recordGrantWithinExclusive: (packId, permissions, version) =>

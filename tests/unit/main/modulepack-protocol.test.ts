@@ -309,4 +309,32 @@ describe('lmpack protocol', () => {
     });
     expect(response.status).toBe(403);
   });
+
+  it('stops serving shell and assets after a live revoke (M3c-1)', async () => {
+    await writePack('acme.tools');
+    await writePack('other.pack');
+    const registry = makeRegistry(loadResult('acme.tools'), loadResult('other.pack'));
+    const shell = 'lmpack://acme.tools/?module=scratchpad';
+    const asset = `lmpack://acme.tools/${TOKEN}/assets/style.css`;
+    expect(registry.has('acme.tools')).toBe(true);
+    expect((await handleModulePackRequest(registry, { url: shell, method: 'GET' })).status).toBe(200);
+    expect((await handleModulePackRequest(registry, { url: asset, method: 'GET' })).status).toBe(200);
+
+    expect(registry.revoke('acme.tools')).toBe(true);
+    expect(registry.revoke('acme.tools')).toBe(false);
+    expect(registry.has('acme.tools')).toBe(false);
+    expect((await handleModulePackRequest(registry, { url: shell, method: 'GET' })).status).toBe(404);
+    expect((await handleModulePackRequest(registry, { url: asset, method: 'GET' })).status).toBe(404);
+
+    // Other packs keep being served.
+    expect(registry.has('other.pack')).toBe(true);
+    expect(
+      (
+        await handleModulePackRequest(registry, {
+          url: 'lmpack://other.pack/?module=scratchpad',
+          method: 'GET',
+        })
+      ).status,
+    ).toBe(200);
+  });
 });
