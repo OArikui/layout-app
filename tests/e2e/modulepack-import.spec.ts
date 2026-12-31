@@ -175,7 +175,7 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
       /インポートしました|Imported/,
     );
     await expect(dialog.locator('[data-modulepacks-restart]')).toContainText(
-      /再起動が必要|Restart required/,
+      /再起動が必要|Restart to enable/,
     );
     await expect
       .poll(() => existsSync(join(dataDir, 'modulepacks', 'acme.tools', 'modulepack.json')))
@@ -241,7 +241,7 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
       /アンインストールしました|Uninstalled/,
     );
     await expect(dialog.locator('[data-modulepacks-restart]')).toContainText(
-      /再起動が必要|Restart required/,
+      /再起動が必要|Restart to enable/,
     );
     await expect.poll(() => existsSync(join(dataDir, 'modulepacks', 'acme.tools'))).toBe(false);
     expect(readdirSync(join(dataDir, 'modulepacks'))).toEqual(['modulepack.grants.json']);

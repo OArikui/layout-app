@@ -146,6 +146,12 @@ module layout and an invalid pack folder if checking diagnostics.
       placeholder and never runs. A key that collides with a global binding is listed in
       Settings > Module packs diagnostics and does not fire. A module that hangs shows the
       unresponsive overlay with reload/disable after ~15 s.
+- [ ] **Live revocation (M3c-1).** With a consented pack running (ideally in two windows),
+  revoke its execution consent in Settings: every instance stops immediately with the
+  revoked placeholder (no reload button) and the Settings notice says running modules were
+  stopped. Repeat for disable, uninstall, and same-id replacement import (old version stops;
+  new version applies after restart). Granting/enabling/fresh import still need a restart.
+  After restart the saved layout shows the correct state for each case.
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)

@@ -164,7 +164,9 @@ export function createModulePacksSection(
   let importInProgress = false;
   let uninstallInProgress = false;
   let consentInProgress = false;
-  let pendingRestart = false;
+  // 'stopped': a running pack was unloaded live; 'apply': grant/enable/import
+  // waiting for restart. 'stopped' is sticky within the pane session.
+  let pendingRestart: 'stopped' | 'apply' | null = null;
 
   openFolder.el.disabled = host.kind === 'browser';
 
@@ -224,8 +226,19 @@ export function createModulePacksSection(
     notice.textContent = '';
     restartButton?.destroy();
     restartButton = null;
-    if (!pendingRestart && !hasPending()) return;
-    notice.append(h('span', 'dlg-notice-text', t('settings.modulepacks.restartRequired')));
+    const kind = pendingRestart ?? (hasPending() ? 'apply' : null);
+    if (kind === null) return;
+    notice.append(
+      h(
+        'span',
+        'dlg-notice-text',
+        t(
+          kind === 'stopped'
+            ? 'settings.modulepacks.restartRequired'
+            : 'settings.modulepacks.restartRequiredApply',
+        ),
+      ),
+    );
     const restart = createButton({
       label: t('settings.modulepacks.restartNow'),
       variant: 'primary',
@@ -288,7 +301,8 @@ export function createModulePacksSection(
         const consent: ModulePackConsent = grant ? 'granted' : 'required';
         localConsent.set(id, consent);
         updateConsentState(id, consent);
-        pendingRestart = true;
+        if (!grant) pendingRestart = 'stopped';
+        else if (pendingRestart === null) pendingRestart = 'apply';
         await reloadPacks(false, true);
       } else {
         showMessage(reasonText(result.reason), true);
@@ -320,6 +334,8 @@ export function createModulePacksSection(
     }
     if (disposed) return;
     if (result.ok) {
+      if (!next) pendingRestart = 'stopped';
+      else if (pendingRestart === null) pendingRestart = 'apply';
       syncBusyControls();
       updateRestartNotice();
       return;
@@ -382,7 +398,8 @@ export function createModulePacksSection(
         showMessage(failureText(confirmResult), true);
         return;
       }
-      pendingRestart = true;
+      if (confirmResult.replacesExisting) pendingRestart = 'stopped';
+      else if (pendingRestart === null) pendingRestart = 'apply';
       showMessage(
         interpolate(t('settings.modulepacks.importSuccess'), {
           name: summary.name[getLang()],
@@ -436,7 +453,7 @@ export function createModulePacksSection(
           settingsRemoved = false;
         }
         if (disposed) return;
-        pendingRestart = true;
+        pendingRestart = 'stopped';
         showMessage(
           settingsRemoved
             ? interpolate(t('settings.modulepacks.uninstallSuccess'), { name })

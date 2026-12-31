@@ -193,4 +193,17 @@ export type ModulePackImportCancelResult = { ok: true } | ModulePackImportFailur
 
 export type ModulePackUninstallResult = { ok: true; packId: string } | ModulePackImportFailure;
 
+/**
+ * Why a running pack was stopped live (M3c-1). Granting consent, enabling,
+ * and fresh imports still apply on the next launch; only these removals act
+ * immediately, so side-effecting capabilities are usable only while granted.
+ */
+export type ModulePackUnloadReason = 'revoked' | 'disabled' | 'uninstalled' | 'replaced';
+
+/** Main -> renderer event: destroy every running instance of this pack now. */
+export interface ModulePackUnloadEvent {
+  packId: string;
+  reason: ModulePackUnloadReason;
+}
+
 export type { ModulePackValidationError };

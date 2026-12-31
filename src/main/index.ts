@@ -23,6 +23,8 @@ import {
   handleModulePackRequest,
   MODULEPACK_PROTOCOL_SCHEME,
 } from './modulepack-protocol';
+import type { ModulePackRegistry } from './modulepack-protocol';
+import type { ModulePackUnloadEvent } from '../shared/modulepack-loader';
 import { createModulePackController, createModulePackQueue } from './modulepack-state';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
@@ -154,14 +156,23 @@ if (!primaryInstance) {
     // One queue for state and installer: import/uninstall must not race a
     // toggle or list scan over the same folders and state file.
     const modulePackQueue = createModulePackQueue();
+    // Filled in once the startup scan builds the registry; the unload hook
+    // only fires from IPC-driven changes after windows exist (M3c-1).
+    let modulePackRegistry: ModulePackRegistry | null = null;
+    const unloadModulePack = (event: ModulePackUnloadEvent): void => {
+      modulePackRegistry?.revoke(event.packId);
+      appWindows?.broadcastModulePackUnload(event);
+    };
     const modulePacks = createModulePackController({
       store: dataStore,
       packsDir: categoryDirs.modulepacks,
       queue: modulePackQueue,
+      onUnload: unloadModulePack,
     });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,
       runExclusive: modulePackQueue,
+      onUnload: unloadModulePack,
       removeDisabled: (packId) => modulePacks.removeDisabledWithinExclusive(packId),
       recordGrant: (packId, permissions, version) =>
         modulePacks.recordGrantWithinExclusive(packId, permissions, version),
@@ -187,17 +198,19 @@ if (!primaryInstance) {
     }
 
     try {
-      // Snapshot valid + enabled + consented packs once; changes take effect
-      // on the next launch (M3b-1).
+      // Snapshot valid + enabled + consented packs once. Grants/enables/
+      // fresh imports apply on the next launch; revoke/disable/uninstall/
+      // replace remove a pack from this registry live (M3c-1).
       const startupScan = await modulePacks.list();
       for (const warning of startupScan.warnings) console.warn('modulepacks:', warning);
-      const modulePackRegistry = createModulePackRegistry(
+      modulePackRegistry = createModulePackRegistry(
         startupScan.packs,
         categoryDirs.modulepacks,
       );
+      const registry = modulePackRegistry;
       await protocol.handle(MODULEPACK_PROTOCOL_SCHEME, async (request) => {
         try {
-          const response = await handleModulePackRequest(modulePackRegistry, {
+          const response = await handleModulePackRequest(registry, {
             url: request.url,
             method: request.method,
             headers: Object.fromEntries(request.headers.entries()),

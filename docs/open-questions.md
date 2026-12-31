@@ -436,3 +436,12 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   side, so the host cannot bound the receive cost of a huge message before
   it is cloned; `parseBridgeMessage` bounds only after receipt. A transport
   level cap (or chunking) is unresolved.
+
+- 2027-01-01 (M3c-1): immediate revocation implemented (ADR-0010 M3c-1
+  notes): revoke/disable/uninstall/replace stop running modules in every
+  window and stop `lmpack://` serving at once; the registry is revocable
+  but never re-added live. Grant/enable/fresh-import immediate effect is
+  **not** implemented (module registration is boot-time) and remains open
+  if a concrete need appears. Open: per-module dedicated storage (M3c-2),
+  file/network APIs, per-module permission granularity, bridge message
+  size bound.

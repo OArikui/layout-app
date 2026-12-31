@@ -38,6 +38,7 @@ import type {
   ModulePackImportSummary,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import {
   compareSemver,
@@ -233,6 +234,12 @@ export interface ModulePackInstallerOptions {
     packId: string,
     grant: ModulePackGrant | null,
   ) => Promise<ModulePackSetEnabledResult>;
+  /**
+   * Called inside the queue after a replacement or uninstall has committed,
+   * so the caller can stop serving and unload running instances live
+   * (M3c-1). Never called for a fresh import or a rolled-back change.
+   */
+  readonly onUnload?: (event: ModulePackUnloadEvent) => void;
   readonly now?: () => number;
   readonly randomBytes?: (size: number) => Buffer;
   readonly tokenTtlMs?: number;
@@ -1210,6 +1217,9 @@ export function createModulePackInstaller(
         console.warn('could not remove old module pack backup', error);
       });
       await cleanupStaging(item.stagingRoot);
+      // Committed: the running old version stops now; the new version is
+      // registered on the next launch (M3c-1).
+      options.onUnload?.({ packId: item.packId, reason: 'replaced' });
       return { ok: true, packId: item.packId, replacesExisting: true };
     } catch (error) {
       if (!moved) await cleanupStaging(item.stagingRoot);
@@ -1303,6 +1313,8 @@ export function createModulePackInstaller(
       // The pack is uninstalled; only the hidden backup remains.
       console.warn('could not remove uninstalled module pack backup', error);
     }
+    // Committed: stop running instances now (M3c-1).
+    options.onUnload?.({ packId, reason: 'uninstalled' });
     return { ok: true, packId };
   }
 

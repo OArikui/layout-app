@@ -15,7 +15,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   `lmpack://` 配信プロトコル、アセット拡張子の許可リストを追加する。
   M3b-2 は同意済みパックをサンドボックス iframe（`allow-same-origin` なし）で実行し、
   MessageChannel 経由の API v1（UI 描画・コマンド・設定の読み取り、[docs/module-api.md](docs/module-api.md)）と
-  `keymap[]` 実登録を提供する。ファイル/ネットワーク API は無い（M3c 候補）。
+  `keymap[]` 実登録を提供する。M3c-1 は許可の取り消し・無効化・アンインストール・置換を
+  実行中のモジュールへ即時反映する（全ウィンドウで停止＋配信停止。許可・有効化・新規
+  インポートは再起動後）。ファイル/ネットワーク API は無い（M3c 候補）。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -267,7 +269,10 @@ uninstall; M3a adds manifest `assets` and declared `permissions` (`commands` / `
 reserved) validation and display. M3b-1 adds execution consent grants (import confirmation counts as consent;
 allow/revoke in Settings), the `lmpack://` delivery protocol and an asset extension allow-list. M3b-2 runs
 consented packs in a sandboxed iframe (no `allow-same-origin`) with bridge API v1 (free-form UI, commands,
-read-only settings; see docs/module-api.md) and real `keymap[]` registration; no file/network APIs yet.
+read-only settings; see docs/module-api.md) and real `keymap[]` registration. M3c-1 makes
+revoking consent, disabling, uninstalling, or replacing a pack stop its running modules immediately
+in every window and stop `lmpack://` serving (granting/enabling/fresh imports still apply after
+restart); no file/network APIs yet.
 Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`

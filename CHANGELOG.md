@@ -198,6 +198,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   block, cross-pack fetch/import block, unconsented pack never runs) and an opt-in `@probe`
   isolation spec (infinite-loop module; not in normal CI). Updated ADR-0010 (M3b-2 notes),
   DESIGN §8, design-module-runtime §9, README, manual checklist, E2E coverage and open questions.
+- M3c-1: live revocation. Revoking execution consent, disabling, uninstalling, or replacing a
+  pack now stops its running modules immediately in every window (iframe/bridge/timers destroyed,
+  reason-specific restart placeholder without a reload button; saved layout ids untouched) and
+  stops `lmpack://` serving for it (shell/assets 404). The protocol registry is revocable
+  (`has`/`revoke`, no live re-add); unload triggers fire inside the shared queue only after the
+  change persists/commits, so failed writes and rollbacks never stop a pack. Main broadcasts
+  `host:modulepacks-unload` to all windows (`HostAPI.onModulePackUnload`, validated in preload,
+  no-op in BrowserHost); the window that made the change takes the same path. Granting consent,
+  enabling, and fresh imports still apply after restart. Main also exposes
+  `currentGrantedPermissions(packId)` (latest grants, empty after revoke) for future
+  side-effecting capability checks. Settings restart notice distinguishes "running modules were
+  stopped" from "restart to apply". Unit tests (registry revoke, trigger/rollback rules, current
+  permissions, runtime unload of multiple instances, boot subscription) and
+  `tests/e2e/modulepack-live-revoke.spec.ts` (revoke across two windows, disable, uninstall,
+  replacement; shell 200 -> 404). Updated ADR-0010 (M3c-1 notes), DESIGN §8, module-api,
+  README, manual checklist, E2E coverage and open questions.
 
 ## [0.2.0] - Unreleased
 

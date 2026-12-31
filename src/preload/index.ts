@@ -9,6 +9,8 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackUnloadEvent,
+  ModulePackUnloadReason,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
@@ -28,6 +30,14 @@ function readWindowLabel(): string {
 const beforeQuitHandlers: Array<() => Promise<void> | void> = [];
 const flushHandlers: Array<() => Promise<void> | void> = [];
 const noticeHandlers: Array<(message: string) => void> = [];
+const modulePackUnloadHandlers: Array<(event: ModulePackUnloadEvent) => void> = [];
+
+const MODULEPACK_UNLOAD_REASONS: readonly ModulePackUnloadReason[] = [
+  'revoked',
+  'disabled',
+  'uninstalled',
+  'replaced',
+];
 
 // One listener for all registrations: main waits for a single acknowledgement
 // after every handler has settled, not one acknowledgement per handler.
@@ -69,6 +79,31 @@ ipcRenderer.on(IPC_CHANNELS.notice, (_event, message: unknown) => {
       handler(message);
     } catch (error) {
       console.error('notice handler failed', error);
+    }
+  }
+});
+
+ipcRenderer.on(IPC_CHANNELS.modulePackUnload, (_event, payload: unknown) => {
+  if (typeof payload !== 'object' || payload === null) return;
+  const record = payload as Record<string, unknown>;
+  const packId = record['packId'];
+  const reason = record['reason'];
+  if (typeof packId !== 'string' || packId.length === 0 || packId.length > 128) return;
+  if (
+    typeof reason !== 'string' ||
+    !(MODULEPACK_UNLOAD_REASONS as readonly string[]).includes(reason)
+  ) {
+    return;
+  }
+  const unloadEvent: ModulePackUnloadEvent = {
+    packId,
+    reason: reason as ModulePackUnloadReason,
+  };
+  for (const handler of modulePackUnloadHandlers) {
+    try {
+      handler(unloadEvent);
+    } catch (error) {
+      console.error('module pack unload handler failed', error);
     }
   }
 });
@@ -118,6 +153,10 @@ const host: HostAPI = {
       IPC_CHANNELS.uninstallModulePack,
       packId,
     ) as Promise<ModulePackUninstallResult>,
+
+  onModulePackUnload: (handler) => {
+    modulePackUnloadHandlers.push(handler);
+  },
 
   storageInfo: () => ipcRenderer.invoke(IPC_CHANNELS.storageInfo) as Promise<StorageInfo>,
   previewStorage: (request) =>

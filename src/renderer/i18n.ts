@@ -42,6 +42,14 @@ const ja = {
   'editor.packReload': '再読み込み',
   'editor.packDisable': 'パックを無効化',
   'editor.packDisableRestart': '無効化しました。次回起動から反映されます',
+  'editor.packUnloaded.revoked':
+    '実行の許可が取り消されたため、モジュールを停止しました。再度許可するには再起動が必要です',
+  'editor.packUnloaded.disabled':
+    'パックが無効化されたため、モジュールを停止しました。再度有効にするには再起動が必要です',
+  'editor.packUnloaded.uninstalled':
+    'パックがアンインストールされたため、モジュールを停止しました',
+  'editor.packUnloaded.replaced':
+    'パックが更新されたため、旧バージョンのモジュールを停止しました。新しいバージョンは再起動後に反映されます',
   'editor.packLabel': 'モジュールパック',
   'editor.packVersionLabel': 'バージョン',
   'editor.packModuleIdLabel': 'モジュール ID',
@@ -268,7 +276,7 @@ const ja = {
   'editor.packInvalidSuffix': '」は不正なため読み込めません',
   'settings.modulepacks': 'モジュールパック',
   'settings.modulepacks.note':
-    'パックのコードを実行するには許可が必要です。有効/無効や実行の許可の変更は再起動後に反映されます。',
+    'パックのコードを実行するには許可が必要です。許可の取り消し・無効化・アンインストール・置換は実行中のモジュールに即時反映され、許可・有効化・新規インポートは再起動後に反映されます。',
   'settings.modulepacks.reload': '再読込',
   'settings.modulepacks.openFolder': 'フォルダを開く',
   'settings.modulepacks.importArchive': 'アーカイブからインポート…',
@@ -385,7 +393,9 @@ const ja = {
   'settings.modulepacks.warnings': '警告',
   'settings.modulepacks.diagnostics': '診断',
   'settings.modulepacks.restartRequired':
-    '変更を反映するには再起動が必要です（有効/無効・実行の許可）。',
+    '実行中のモジュールは停止しました。再度有効にするには再起動が必要です。',
+  'settings.modulepacks.restartRequiredApply':
+    '変更を反映するには再起動が必要です（実行の許可・有効化・新規インポート）。',
   'settings.modulepacks.restartNow': '今すぐ再起動',
   'settings.modulepacks.reloadNote':
     '一覧と状態を再読み込みしました(モジュールは再登録されません)。',
@@ -440,6 +450,13 @@ const en: Record<Key, string> = {
   'editor.packReload': 'Reload',
   'editor.packDisable': 'Disable pack',
   'editor.packDisableRestart': 'Disabled. This takes effect on the next launch',
+  'editor.packUnloaded.revoked':
+    'Execution consent was revoked, so the module was stopped. Restart to allow it again',
+  'editor.packUnloaded.disabled':
+    'The pack was disabled, so the module was stopped. Restart to enable it again',
+  'editor.packUnloaded.uninstalled': 'The pack was uninstalled, so the module was stopped',
+  'editor.packUnloaded.replaced':
+    'The pack was updated, so the old module was stopped. The new version applies after restart',
   'editor.packLabel': 'Module pack',
   'editor.packVersionLabel': 'Version',
   'editor.packModuleIdLabel': 'Module ID',
@@ -665,7 +682,7 @@ const en: Record<Key, string> = {
   'editor.packInvalidSuffix': '" is invalid and was not loaded',
   'settings.modulepacks': 'Module packs',
   'settings.modulepacks.note':
-    'Running pack code requires explicit consent. Changes to enabled state or consent take effect after restart.',
+    'Running pack code requires explicit consent. Revoking consent, disabling, uninstalling, or replacing a pack stops running modules immediately; granting, enabling, and fresh imports take effect after restart.',
   'settings.modulepacks.reload': 'Reload',
   'settings.modulepacks.openFolder': 'Open folder',
   'settings.modulepacks.importArchive': 'Import archive…',
@@ -781,7 +798,9 @@ const en: Record<Key, string> = {
   'settings.modulepacks.warnings': 'Warnings',
   'settings.modulepacks.diagnostics': 'Diagnostics',
   'settings.modulepacks.restartRequired':
-    'Restart required to apply changes (enabled state and execution consent).',
+    'Running modules were stopped. Restart to enable them again.',
+  'settings.modulepacks.restartRequiredApply':
+    'Restart required to apply changes (granting consent, enabling, fresh imports).',
   'settings.modulepacks.restartNow': 'Restart now',
   'settings.modulepacks.reloadNote':
     'Reloaded the list and state (modules are not re-registered).',

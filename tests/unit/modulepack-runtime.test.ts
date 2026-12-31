@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFakeHost } from './fake-host';
+import { createFakeHost, createFakeModulePackUnload } from './fake-host';
 import type { ModulePackLoadResult } from '../../src/shared/modulepack-loader';
 import type { ModulePackManifest } from '../../src/shared/modulepack';
 import {
@@ -14,7 +14,7 @@ import {
   isExecutablePackResult,
   loadDeclarativeModulePacks,
 } from '../../src/renderer/modulepack-boot';
-import { filterModuleKeymap } from '../../src/renderer/modulepack-runtime';
+import { filterModuleKeymap, unloadModulePack } from '../../src/renderer/modulepack-runtime';
 import {
   clearModulePackCatalog,
   getModulePackKeymapDiagnostics,
@@ -198,5 +198,70 @@ describe('executable pack registration (M3b-2)', () => {
     await keymap.load(host);
     expect(keymap.lookup('editor:acme.tools/scratchpad', 'ctrl+alt+r')).toBeUndefined();
     expect(keymap.lookup('global', 'ctrl+alt+r')?.command).toBe('app.settings');
+  });
+});
+
+describe('live unload (M3c-1)', () => {
+  it('destroys every instance of the pack and shows a restart placeholder', async () => {
+    const host = createFakeHost({
+      listModulePacks: async () => ({ packs: [result()], warnings: [] }),
+    });
+    await loadDeclarativeModulePacks(host);
+    const def = getEditor('acme.tools/scratchpad');
+    const first = def?.create(fakeCtx);
+    const second = def?.create(fakeCtx);
+    if (!first || !second) throw new Error('no instance');
+    document.body.append(first.el, second.el);
+    expect(first.el.querySelector('iframe')).not.toBeNull();
+    expect(second.el.querySelector('iframe')).not.toBeNull();
+
+    expect(unloadModulePack('acme.tools', 'revoked')).toBe(2);
+    for (const inst of [first, second]) {
+      expect(inst.el.querySelector('iframe')).toBeNull();
+      const overlay = inst.el.querySelector('[data-modulepack-state="unloaded"]');
+      expect(overlay).not.toBeNull();
+      expect(overlay?.textContent).toContain('取り消された');
+      // No reload button: restart applies the new state.
+      expect(overlay?.querySelector('button')).toBeNull();
+    }
+    // Idempotent: a second unload finds nothing running.
+    expect(unloadModulePack('acme.tools', 'revoked')).toBe(0);
+    expect(unloadModulePack('unknown.pack', 'disabled')).toBe(0);
+    first.dispose?.();
+    second.dispose?.();
+  });
+
+  it('unregisters on dispose so later unloads skip the instance', async () => {
+    const host = createFakeHost({
+      listModulePacks: async () => ({ packs: [result()], warnings: [] }),
+    });
+    await loadDeclarativeModulePacks(host);
+    const def = getEditor('acme.tools/scratchpad');
+    const inst = def?.create(fakeCtx);
+    if (!inst) throw new Error('no instance');
+    inst.dispose?.();
+    expect(unloadModulePack('acme.tools', 'uninstalled')).toBe(0);
+  });
+
+  it('boot subscribes once per host and routes events to the runtime', async () => {
+    const unload = createFakeModulePackUnload();
+    const host = createFakeHost({
+      listModulePacks: async () => ({ packs: [result()], warnings: [] }),
+      onModulePackUnload: unload.onModulePackUnload,
+    });
+    await loadDeclarativeModulePacks(host);
+    await loadDeclarativeModulePacks(host);
+    expect(unload.handlerCount()).toBe(1);
+
+    const def = getEditor('acme.tools/scratchpad');
+    const inst = def?.create(fakeCtx);
+    if (!inst) throw new Error('no instance');
+    document.body.append(inst.el);
+    expect(inst.el.querySelector('iframe')).not.toBeNull();
+
+    unload.emit({ packId: 'acme.tools', reason: 'disabled' });
+    expect(inst.el.querySelector('iframe')).toBeNull();
+    expect(inst.el.textContent).toContain('無効化された');
+    inst.dispose?.();
   });
 });

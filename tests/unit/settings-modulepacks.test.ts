@@ -211,7 +211,7 @@ describe('module packs settings section', () => {
     );
   });
 
-  it('persists toggles, shows the restart notice only while changed, and restores on failure', async () => {
+  it('persists toggles, keeps the stopped notice after re-enable, and restores on failure', async () => {
     const setModulePackEnabled = vi.fn(async () => ({ ok: true }) as const);
     const restart = vi.fn(async () => undefined);
     const host = createFakeHost({
@@ -229,7 +229,9 @@ describe('module packs settings section', () => {
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('acme.tools', false);
     expect(row('acme.tools').dataset.modulepackEnabled).toBe('false');
     expect(row('acme.tools').textContent).toContain('無効');
-    expect(notice?.textContent).toContain('変更を反映するには再起動が必要です');
+    expect(notice?.textContent).toContain(
+      '実行中のモジュールは停止しました。再度有効にするには再起動が必要です',
+    );
     const restartButton = notice?.querySelector<HTMLButtonElement>('button');
     restartButton?.click();
     expect(restart).toHaveBeenCalledTimes(1);
@@ -237,7 +239,11 @@ describe('module packs settings section', () => {
     toggle('acme.tools').click();
     await flush();
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('acme.tools', true);
-    expect(notice?.textContent ?? '').toBe('');
+    // M3c-1: disabling stopped the running module live, so re-enabling does
+    // not clear the notice — a restart is still needed to run it again.
+    expect(notice?.textContent).toContain(
+      '実行中のモジュールは停止しました。再度有効にするには再起動が必要です',
+    );
 
     // Keyboard (Space on role=switch) toggles without native click duplication.
     const exampleToggle = toggle('example.notes');

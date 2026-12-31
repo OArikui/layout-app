@@ -18,12 +18,49 @@ import type {
   ModulePackModule,
   PackPermission,
 } from '../shared/modulepack';
+import type { ModulePackUnloadReason } from '../shared/modulepack-loader';
 
 export interface ExecutablePackOptions {
   /** Permissions actually granted to the pack (declared and consented). */
   permissions: readonly PackPermission[];
-  /** Disables the pack (takes effect next launch); shown on failure overlays. */
+  /** Disables the pack (stops it live, M3c-1); shown on failure overlays. */
   onDisable?: (packId: string) => Promise<boolean>;
+}
+
+/**
+ * Live instances by pack id (M3c-1). When main revokes consent, disables,
+ * uninstalls, or replaces a pack, every instance in every window is torn
+ * down and replaced by a restart placeholder; the saved layout keeps the
+ * module id so the next launch restores the right state.
+ */
+const liveInstances = new Map<string, Set<(reason: ModulePackUnloadReason) => void>>();
+
+function registerLiveInstance(
+  packId: string,
+  unload: (reason: ModulePackUnloadReason) => void,
+): () => void {
+  let instances = liveInstances.get(packId);
+  if (instances === undefined) {
+    instances = new Set();
+    liveInstances.set(packId, instances);
+  }
+  instances.add(unload);
+  return () => {
+    instances.delete(unload);
+    if (instances.size === 0) liveInstances.delete(packId);
+  };
+}
+
+/** Stops every running instance of a pack in this window. Returns the count. */
+export function unloadModulePack(packId: string, reason: ModulePackUnloadReason): number {
+  const instances = liveInstances.get(packId);
+  if (instances === undefined) return 0;
+  let count = 0;
+  for (const unload of [...instances]) {
+    unload(reason);
+    count += 1;
+  }
+  return count;
 }
 
 /** Watchdog: ping every 5s; 15s without a pong shows the unresponsive state. */
@@ -112,7 +149,13 @@ export function filterModuleKeymap(
   return { bindings, conflicts };
 }
 
-type OverlayKind = 'loading' | 'error' | 'unresponsive' | 'disconnected' | 'disabled';
+type OverlayKind =
+  | 'loading'
+  | 'error'
+  | 'unresponsive'
+  | 'disconnected'
+  | 'disabled'
+  | 'unloaded';
 
 export function createExecutableModuleEditor(
   manifest: ModulePackManifest,
@@ -138,6 +181,9 @@ export function createExecutableModuleEditor(
     };
 
     let disposed = false;
+    // Set by unloadModulePack: the frame is gone for this launch and the
+    // reload button must not resurrect it (restart applies the new state).
+    let unloaded = false;
     let generation = 0;
     let iframe: HTMLIFrameElement | null = null;
     let port: MessagePort | null = null;
@@ -188,9 +234,17 @@ export function createExecutableModuleEditor(
               ? t('editor.packUnresponsive')
               : kind === 'disconnected'
                 ? t('editor.packDisconnected')
-                : t('editor.packDisableRestart');
+                : kind === 'unloaded'
+                  ? detail === 'disabled'
+                    ? t('editor.packUnloaded.disabled')
+                    : detail === 'uninstalled'
+                      ? t('editor.packUnloaded.uninstalled')
+                      : detail === 'replaced'
+                        ? t('editor.packUnloaded.replaced')
+                        : t('editor.packUnloaded.revoked')
+                  : t('editor.packDisableRestart');
       box.append(text);
-      if (kind !== 'loading' && kind !== 'disabled') {
+      if (kind !== 'loading' && kind !== 'disabled' && kind !== 'unloaded') {
         const actions = document.createElement('div');
         actions.className = 'ed-modulepack-overlay-actions';
         const reload = createButton({
@@ -207,7 +261,9 @@ export function createExecutableModuleEditor(
               void options
                 .onDisable?.(manifest.id)
                 .then((ok) => {
-                  if (ok && !disposed) {
+                  // Main also broadcasts the live unload; only fall back to
+                  // the local overlay when that event did not already run.
+                  if (ok && !disposed && !unloaded) {
                     teardownFrame();
                     showOverlay('disabled');
                   }
@@ -269,7 +325,7 @@ export function createExecutableModuleEditor(
     };
 
     const start = (): void => {
-      if (disposed) return;
+      if (disposed || unloaded) return;
       generation += 1;
       const gen = generation;
       teardownFrame();
@@ -409,6 +465,16 @@ export function createExecutableModuleEditor(
       });
     }
 
+    let unregisterLive: () => void = () => undefined;
+    unregisterLive = registerLiveInstance(manifest.id, (reason) => {
+      if (disposed || unloaded) return;
+      unloaded = true;
+      unregisterLive();
+      generation += 1;
+      teardownFrame();
+      showOverlay('unloaded', reason);
+    });
+
     start();
 
     const commands: Record<string, () => void> = {};
@@ -433,6 +499,7 @@ export function createExecutableModuleEditor(
       dispose: () => {
         disposed = true;
         generation += 1;
+        unregisterLive();
         offSettings();
         offLang();
         themeObserver?.disconnect();

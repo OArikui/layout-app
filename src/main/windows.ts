@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 import type { WebContents } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
+import type { ModulePackUnloadEvent } from '../shared/modulepack-loader';
 import type { DataStore } from './data';
 import {
   createFlushBarrier,
@@ -88,6 +89,8 @@ export interface WindowManager {
   flushGeometry(): Promise<void>;
   /** Renderer acknowledgement for the release flush. */
   ackFlushFrom(sender: WebContents, success: boolean): void;
+  /** Tells every window to stop running instances of a pack now (M3c-1). */
+  broadcastModulePackUnload(event: ModulePackUnloadEvent): void;
 }
 
 export function createWindowManager(options: WindowManagerOptions): WindowManager {
@@ -513,6 +516,14 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     ackFlushFrom(sender: WebContents, success: boolean): void {
       const label = labelByContents.get(sender);
       if (label !== undefined) flushBarrier?.ack(label, success);
+    },
+
+    broadcastModulePackUnload(event: ModulePackUnloadEvent): void {
+      for (const window of registry.values()) {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send(IPC_CHANNELS.modulePackUnload, event);
+        }
+      }
     },
   };
 }

@@ -516,4 +516,76 @@ describe('createModulePackController', () => {
     const saved = (await readGrants())['acme.tools'] as { version: string };
     expect(saved.version).toBe('2.0.0');
   });
+
+  it('unloads live only on disable/revoke, not on enable/grant (M3c-1)', async () => {
+    await writePack('acme.tools', 'shift+f5', ['commands', 'settings']);
+    const events: unknown[] = [];
+    const controller = createModulePackController({
+      store,
+      packsDir: root,
+      onUnload: (event) => events.push(event),
+    });
+    await controller.list();
+    expect(controller.currentGrantedPermissions('acme.tools')).toEqual([]);
+
+    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    expect(events).toEqual([]);
+    expect(controller.currentGrantedPermissions('acme.tools')).toEqual([
+      'commands',
+      'settings',
+    ]);
+
+    await expect(controller.setEnabled('acme.tools', true)).resolves.toEqual({ ok: true });
+    expect(events).toEqual([]);
+
+    await expect(controller.setEnabled('acme.tools', false)).resolves.toEqual({ ok: true });
+    expect(events).toEqual([{ packId: 'acme.tools', reason: 'disabled' }]);
+    // Disabling does not revoke the grant itself.
+    expect(controller.currentGrantedPermissions('acme.tools')).toEqual([
+      'commands',
+      'settings',
+    ]);
+
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
+    expect(events).toEqual([
+      { packId: 'acme.tools', reason: 'disabled' },
+      { packId: 'acme.tools', reason: 'revoked' },
+    ]);
+    expect(controller.currentGrantedPermissions('acme.tools')).toEqual([]);
+    expect(controller.currentGrantedPermissions('unknown.pack')).toEqual([]);
+    expect(controller.currentGrantedPermissions('../escape')).toEqual([]);
+  });
+
+  it('does not unload when the disable/revoke write fails (M3c-1)', async () => {
+    await writePack('acme.tools', 'shift+f5', ['commands']);
+    const events: unknown[] = [];
+    let failWrites = false;
+    const flakyStore = {
+      load: (name: string) => store.load(name),
+      save: async (name: string, text: string) => {
+        if (failWrites) throw new Error('injected write failure');
+        return store.save(name, text);
+      },
+    };
+    const controller = createModulePackController({
+      store: flakyStore,
+      packsDir: root,
+      onUnload: (event) => events.push(event),
+    });
+    await controller.list();
+    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+
+    failWrites = true;
+    await expect(controller.setEnabled('acme.tools', false)).resolves.toEqual({
+      ok: false,
+      reason: 'write-failed',
+    });
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({
+      ok: false,
+      reason: 'write-failed',
+    });
+    expect(events).toEqual([]);
+    // The grant is still in force because the revoke never persisted.
+    expect(controller.currentGrantedPermissions('acme.tools')).toEqual(['commands']);
+  });
 });

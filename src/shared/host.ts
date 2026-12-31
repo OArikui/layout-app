@@ -14,6 +14,7 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackUnloadEvent,
 } from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
@@ -50,15 +51,24 @@ export interface HostAPI {
    */
   listModulePacks(): Promise<ModulePackScanResult>;
   /**
-   * Persists a pack toggle in `modulepack.state`; no code runs and the change
-   * takes effect after restart.
+   * Persists a pack toggle in `modulepack.state`. Disabling stops running
+   * instances immediately (via onModulePackUnload); enabling applies after
+   * restart.
    */
   setModulePackEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
   /**
    * Persists execution consent for a pack. The renderer sends only the id and
    * the boolean; main derives permissions/version from its own scan.
+   * Revoking stops running instances immediately; granting applies after
+   * restart.
    */
   setModulePackConsent(packId: string, granted: boolean): Promise<ModulePackSetConsentResult>;
+  /**
+   * Runs when main stops a pack live (consent revoked, disabled,
+   * uninstalled, or replaced). Every window receives it, including the one
+   * that made the change.
+   */
+  onModulePackUnload(handler: (event: ModulePackUnloadEvent) => void): void;
   /**
    * Opens the native file or folder picker in main and validates/copies the
    * selection into hidden staging. The selected path never reaches the renderer.
