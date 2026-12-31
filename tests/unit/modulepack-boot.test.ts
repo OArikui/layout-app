@@ -37,6 +37,7 @@ function ok(id: string, warnings: string[] = [], enabled = true): ModulePackLoad
   return {
     dirName: id,
     enabled,
+    consent: 'granted',
     status: 'ok',
     manifest: manifest(id),
     permissions: [],
@@ -49,6 +50,7 @@ function ok(id: string, warnings: string[] = [], enabled = true): ModulePackLoad
 const invalid: ModulePackLoadResult = {
   dirName: 'broken.pack',
   enabled: true,
+  consent: 'required',
   status: 'invalid',
   permissions: [],
   assetCount: 0,
@@ -151,6 +153,7 @@ describe('loadDeclarativeModulePacks', () => {
           {
             dirName: 'bad.pack',
             enabled: true,
+            consent: 'granted',
             status: 'ok',
             manifest: breaking,
             permissions: [],

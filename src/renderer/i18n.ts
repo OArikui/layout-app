@@ -260,7 +260,7 @@ const ja = {
   'editor.packInvalidSuffix': '」は不正なため読み込めません',
   'settings.modulepacks': 'モジュールパック',
   'settings.modulepacks.note':
-    'パックのコードは実行されません。有効/無効の切り替えは再起動後に反映されます。',
+    'パックのコードを実行するには許可が必要です。有効/無効や実行の許可の変更は再起動後に反映されます。',
   'settings.modulepacks.reload': '再読込',
   'settings.modulepacks.openFolder': 'フォルダを開く',
   'settings.modulepacks.importArchive': 'アーカイブからインポート…',
@@ -274,6 +274,9 @@ const ja = {
   'settings.modulepacks.uninstallSuccess': '「{name}」をアンインストールしました。反映には再起動が必要です。',
   'settings.modulepacks.import.confirmTitle': 'モジュールパックをインポート',
   'settings.modulepacks.import.confirmIntro': '次の内容でインポートします。内容を確認してください。',
+  'settings.modulepacks.import.executionWarning':
+    'インポートすると、このパックのコードを実行する許可が記録されます。権限と提供元を確認してください。',
+  'settings.modulepacks.import.addedPermissions': '新たに追加される権限',
   'settings.modulepacks.import.fieldName': '名前',
   'settings.modulepacks.import.existingVersion': '既存のバージョン',
   'settings.modulepacks.import.noAuthor': '(作者の記載なし)',
@@ -303,6 +306,7 @@ const ja = {
   'settings.modulepacks.error.case-collision': '大文字と小文字だけが異なるパスが競合しています',
   'settings.modulepacks.error.encrypted': '暗号化されたアーカイブには対応していません',
   'settings.modulepacks.error.unsupported-compression': '対応していない圧縮方式が使われています',
+  'settings.modulepacks.error.unsupported-asset-type': 'アセットの拡張子が許可された種類ではありません',
   'settings.modulepacks.error.missing-manifest': 'マニフェスト (modulepack.json) が見つかりません',
   'settings.modulepacks.error.nested-root-folder': 'マニフェストがアーカイブ直下にありません',
   'settings.modulepacks.error.manifest-invalid': 'マニフェストまたはパックの内容が不正です',
@@ -351,6 +355,19 @@ const ja = {
   'settings.modulepacks.toggleAria': 'このモジュールパックを有効にする',
   'settings.modulepacks.invalidCannotToggle':
     '不正なパックは切り替えできません。修正してから再読込してください。',
+  'settings.modulepacks.consent': '実行の許可',
+  'settings.modulepacks.consent.granted': '許可済み',
+  'settings.modulepacks.consent.grantedDisabled': '許可済み(無効)',
+  'settings.modulepacks.consent.required': '許可が必要',
+  'settings.modulepacks.consent.grant': '実行を許可…',
+  'settings.modulepacks.consent.revoke': '実行を取り消す',
+  'settings.modulepacks.consent.confirmTitle': 'モジュールパックの実行を許可',
+  'settings.modulepacks.consent.confirmIntro':
+    '「{name}」のコードを実行する許可を記録します。内容を確認してください。',
+  'settings.modulepacks.consent.executeWarning':
+    'このパックのコードを実行します。信頼できる提供元のパックのみ許可してください。',
+  'settings.modulepacks.consent.requestedPermissions': 'このパックが要求する権限',
+  'settings.modulepacks.consent.confirmLabel': '実行を許可',
   'settings.modulepacks.status.enabled': '有効',
   'settings.modulepacks.status.disabled': '無効',
   'settings.modulepacks.status.invalid': '不正',
@@ -359,7 +376,8 @@ const ja = {
   'settings.modulepacks.errors': 'エラー',
   'settings.modulepacks.warnings': '警告',
   'settings.modulepacks.diagnostics': '診断',
-  'settings.modulepacks.restartRequired': '変更を反映するには再起動が必要です。',
+  'settings.modulepacks.restartRequired':
+    '変更を反映するには再起動が必要です（有効/無効・実行の許可）。',
   'settings.modulepacks.restartNow': '今すぐ再起動',
   'settings.modulepacks.reloadNote':
     '一覧と状態を再読み込みしました(モジュールは再登録されません)。',
@@ -631,7 +649,7 @@ const en: Record<Key, string> = {
   'editor.packInvalidSuffix': '" is invalid and was not loaded',
   'settings.modulepacks': 'Module packs',
   'settings.modulepacks.note':
-    'Pack code is never executed. Enable/disable takes effect after restart.',
+    'Running pack code requires explicit consent. Changes to enabled state or consent take effect after restart.',
   'settings.modulepacks.reload': 'Reload',
   'settings.modulepacks.openFolder': 'Open folder',
   'settings.modulepacks.importArchive': 'Import archive…',
@@ -645,6 +663,9 @@ const en: Record<Key, string> = {
   'settings.modulepacks.uninstallSuccess': 'Uninstalled "{name}". Restart required to apply.',
   'settings.modulepacks.import.confirmTitle': 'Import Module Pack',
   'settings.modulepacks.import.confirmIntro': 'Review the pack details before importing.',
+  'settings.modulepacks.import.executionWarning':
+    'Importing records permission to run this pack’s code. Review its permissions and source.',
+  'settings.modulepacks.import.addedPermissions': 'Newly added permissions',
   'settings.modulepacks.import.fieldName': 'Name',
   'settings.modulepacks.import.existingVersion': 'Existing version',
   'settings.modulepacks.import.noAuthor': '(no author listed)',
@@ -673,6 +694,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.error.case-collision': 'Paths differ only by letter case',
   'settings.modulepacks.error.encrypted': 'Encrypted archives are not supported',
   'settings.modulepacks.error.unsupported-compression': 'The archive uses an unsupported compression method',
+  'settings.modulepacks.error.unsupported-asset-type': 'An asset uses an extension that is not allowed',
   'settings.modulepacks.error.missing-manifest': 'Manifest (modulepack.json) not found',
   'settings.modulepacks.error.nested-root-folder': 'The manifest is not at the archive root',
   'settings.modulepacks.error.manifest-invalid': 'The manifest or pack contents are invalid',
@@ -721,6 +743,19 @@ const en: Record<Key, string> = {
   'settings.modulepacks.toggleAria': 'Enable this module pack',
   'settings.modulepacks.invalidCannotToggle':
     'Invalid packs cannot be toggled. Fix the pack, then reload.',
+  'settings.modulepacks.consent': 'Execution consent',
+  'settings.modulepacks.consent.granted': 'Granted',
+  'settings.modulepacks.consent.grantedDisabled': 'Granted (disabled)',
+  'settings.modulepacks.consent.required': 'Consent required',
+  'settings.modulepacks.consent.grant': 'Allow execution…',
+  'settings.modulepacks.consent.revoke': 'Revoke execution',
+  'settings.modulepacks.consent.confirmTitle': 'Allow Module Pack to Run',
+  'settings.modulepacks.consent.confirmIntro':
+    'This records permission to run the code in "{name}". Review the details.',
+  'settings.modulepacks.consent.executeWarning':
+    'This will run the pack’s code. Only allow packs from a source you trust.',
+  'settings.modulepacks.consent.requestedPermissions': 'Permissions this pack requests',
+  'settings.modulepacks.consent.confirmLabel': 'Allow execution',
   'settings.modulepacks.status.enabled': 'Enabled',
   'settings.modulepacks.status.disabled': 'Disabled',
   'settings.modulepacks.status.invalid': 'Invalid',
@@ -729,7 +764,8 @@ const en: Record<Key, string> = {
   'settings.modulepacks.errors': 'Errors',
   'settings.modulepacks.warnings': 'Warnings',
   'settings.modulepacks.diagnostics': 'Diagnostics',
-  'settings.modulepacks.restartRequired': 'Restart required to apply changes.',
+  'settings.modulepacks.restartRequired':
+    'Restart required to apply changes (enabled state and execution consent).',
   'settings.modulepacks.restartNow': 'Restart now',
   'settings.modulepacks.reloadNote':
     'Reloaded the list and state (modules are not re-registered).',

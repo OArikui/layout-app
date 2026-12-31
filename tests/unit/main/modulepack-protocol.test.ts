@@ -1,0 +1,237 @@
+// @vitest-environment node
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  buildModulePackCsp,
+  createModulePackRegistry,
+  handleModulePackRequest,
+  MODULEPACK_PROTOCOL_SCHEME,
+} from '../../../src/main/modulepack-protocol';
+import type { ModulePackLoadResult } from '../../../src/shared/modulepack-loader';
+import type { ModulePackManifest } from '../../../src/shared/modulepack';
+
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'layoutapp-modulepack-protocol-'));
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true, maxRetries: 5 });
+});
+
+function manifestFor(id: string): ModulePackManifest {
+  return {
+    id,
+    name: { ja: `${id} 日本語`, en: `${id} English` },
+    version: '1.0.0',
+    apiVersion: 1,
+    modules: [
+      {
+        id: 'scratchpad',
+        title: { ja: 'スクラッチパッド', en: 'Scratchpad' },
+        entry: 'modules/scratchpad.js',
+      },
+    ],
+    assets: ['assets/icon.png', 'assets/style.css'],
+  };
+}
+
+async function writePack(id: string): Promise<void> {
+  const dir = join(root, id);
+  await mkdir(join(dir, 'modules'), { recursive: true });
+  await mkdir(join(dir, 'assets'), { recursive: true });
+  await writeFile(join(dir, 'modules', 'scratchpad.js'), 'export const fixture = true;\n', 'utf8');
+  await writeFile(join(dir, 'assets', 'icon.png'), 'fixture-png');
+  await writeFile(join(dir, 'assets', 'style.css'), 'body { color: red; }\n', 'utf8');
+}
+
+function loadResult(
+  id: string,
+  overrides: Partial<ModulePackLoadResult> = {},
+): ModulePackLoadResult {
+  return {
+    dirName: id,
+    enabled: true,
+    consent: 'granted',
+    status: 'ok',
+    manifest: manifestFor(id),
+    permissions: [],
+    assetCount: 2,
+    errors: [],
+    warnings: [],
+    ...overrides,
+  };
+}
+
+function makeRegistry(...packs: ModulePackLoadResult[]) {
+  return createModulePackRegistry(packs, root);
+}
+
+describe('lmpack protocol', () => {
+  it('serves the empty shell with a per-response nonce CSP', async () => {
+    await writePack('acme.tools');
+    const registry = makeRegistry(loadResult('acme.tools'));
+    const response = await handleModulePackRequest(
+      registry,
+      { url: `lmpack://acme.tools/?module=scratchpad`, method: 'GET' },
+      { nonce: () => 'TESTNONCE' },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers['Content-Type']).toBe('text/html; charset=utf-8');
+    expect(response.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(response.headers['Cache-Control']).toBe('no-store');
+    expect(response.headers['Access-Control-Allow-Origin']).toBe('*');
+    expect(response.headers['Content-Security-Policy']).toBe(
+      "default-src 'none'; script-src 'nonce-TESTNONCE' lmpack://acme.tools; style-src 'nonce-TESTNONCE' lmpack://acme.tools; style-src-attr 'unsafe-inline'; img-src lmpack://acme.tools data:; font-src lmpack://acme.tools; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'",
+    );
+    expect(response.body?.toString('utf8')).toContain('<body></body>');
+    expect(response.body?.toString('utf8')).not.toContain('script');
+  });
+
+  it('generates distinct CSP nonces when none is injected', () => {
+    expect(buildModulePackCsp('acme.tools', 'a')).not.toBe(buildModulePackCsp('acme.tools', 'b'));
+  });
+
+  it('serves declared entries/assets with fixed MIME and supports HEAD', async () => {
+    await writePack('acme.tools');
+    const registry = makeRegistry(loadResult('acme.tools'));
+
+    const css = await handleModulePackRequest(registry, {
+      url: `${MODULEPACK_PROTOCOL_SCHEME}://acme.tools/assets/style.css`,
+      method: 'GET',
+    });
+    expect(css.status).toBe(200);
+    expect(css.headers['Content-Type']).toBe('text/css; charset=utf-8');
+    expect(css.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(css.headers['Cache-Control']).toBe('no-store');
+    expect(css.headers['Access-Control-Allow-Origin']).toBe('*');
+    expect(css.body?.toString('utf8')).toContain('body');
+    expect(css.headers['Content-Length']).toBe(String(css.body?.length));
+
+    const png = await handleModulePackRequest(registry, {
+      url: `lmpack://acme.tools/assets/icon.png`,
+      method: 'HEAD',
+    });
+    expect(png.status).toBe(200);
+    expect(png.headers['Content-Type']).toBe('image/png');
+    expect(png.body).toBeNull();
+    expect(png.headers['Content-Length']).toBe('11');
+
+    const entry = await handleModulePackRequest(registry, {
+      url: `lmpack://acme.tools/modules/scratchpad.js`,
+      method: 'GET',
+    });
+    expect(entry.status).toBe(200);
+    expect(entry.headers['Content-Type']).toBe('text/javascript; charset=utf-8');
+    expect(entry.body?.toString('utf8')).toContain('fixture');
+  });
+
+  it('only registers valid, enabled and consented packs', async () => {
+    await writePack('acme.tools');
+    await writePack('disabled.pack');
+    await writePack('unconsented.pack');
+    const registry = makeRegistry(
+      loadResult('acme.tools'),
+      loadResult('disabled.pack', { enabled: false }),
+      loadResult('unconsented.pack', { consent: 'required' }),
+      {
+        dirName: 'invalid.pack',
+        enabled: true,
+        consent: 'required',
+        status: 'invalid',
+        permissions: [],
+        assetCount: 0,
+        errors: [],
+        warnings: [],
+      },
+      loadResult('wrong.id', { consent: 'granted' }),
+    );
+    const get = (host: string) =>
+      handleModulePackRequest(registry, {
+        url: `lmpack://${host}/assets/icon.png`,
+        method: 'GET',
+      });
+    expect((await get('acme.tools')).status).toBe(200);
+    expect((await get('disabled.pack')).status).toBe(404);
+    expect((await get('unconsented.pack')).status).toBe(404);
+    expect((await get('invalid.pack')).status).toBe(404);
+    expect((await get('unknown.pack')).status).toBe(404);
+  });
+
+  it('re-checks grant version and permissions when grants are supplied', async () => {
+    await writePack('acme.tools');
+    const grant = (version: string, permissions: Array<'commands' | 'settings'> = []) => ({
+      permissions,
+      version,
+      grantedAt: '2027-01-01T00:00:00.000Z',
+    });
+    const get = (registry: ReturnType<typeof createModulePackRegistry>) =>
+      handleModulePackRequest(registry, {
+        url: 'lmpack://acme.tools/assets/icon.png',
+        method: 'GET',
+      });
+    // consent metadata says granted, but the grant is for another version.
+    const stale = createModulePackRegistry([loadResult('acme.tools')], root, {
+      'acme.tools': grant('0.9.0'),
+    });
+    expect((await get(stale)).status).toBe(404);
+    const current = createModulePackRegistry([loadResult('acme.tools')], root, {
+      'acme.tools': grant('1.0.0'),
+    });
+    expect((await get(current)).status).toBe(200);
+    const missing = createModulePackRegistry([loadResult('acme.tools')], root, {});
+    expect((await get(missing)).status).toBe(404);
+  });
+
+  it('rejects invalid methods and malformed/traversal/encoded URLs', async () => {
+    await writePack('acme.tools');
+    const registry = makeRegistry(loadResult('acme.tools'));
+    const handle = (url: string, method = 'GET') =>
+      handleModulePackRequest(registry, { url, method });
+
+    expect((await handle('lmpack://acme.tools/assets/icon.png', 'POST')).status).toBe(405);
+    for (const url of [
+      'lmpack://Acme.Tools/assets/icon.png',
+      'lmpack://acme.tools/assets/../icon.png',
+      'lmpack://acme.tools/assets/%2e%2e/icon.png',
+      'lmpack://acme.tools/assets%2ficon.png',
+      'lmpack://acme.tools/assets%5cicon.png',
+      'lmpack://acme.tools/assets%00icon.png',
+      'lmpack://acme.tools/assets%252e%252e/icon.png',
+      'lmpack://acme.tools/assets\\icon.png',
+      'lmpack://acme.tools/assets/icon.png?x=1',
+      'lmpack://acme.tools/assets/icon.png#frag',
+      'lmpack://acme.tools//assets/icon.png',
+      'lmpack://acme.tools/assets//icon.png',
+      'lmpack://acme.tools/assets/icon.png/',
+      'lmpack://acme.tools/assets/%E0%A4%A.png',
+      'lmpack://user@acme.tools/assets/icon.png',
+      'lmpack://acme.tools:1234/assets/icon.png',
+      'http://acme.tools/assets/icon.png',
+    ]) {
+      expect({ url, status: (await handle(url)).status }).toEqual({ url, status: 400 });
+    }
+    expect((await handle('lmpack://acme.tools/assets/missing.css')).status).toBe(404);
+    expect((await handle('lmpack://acme.tools/assets/ICON.png')).status).toBe(404);
+    expect((await handle('lmpack://acme.tools/?module=missing')).status).toBe(404);
+    expect((await handle('lmpack://acme.tools/?module=scratchpad&extra=1')).status).toBe(400);
+    expect((await handle('lmpack://acme.tools/')).status).toBe(400);
+  });
+
+  it('rejects a symlinked asset per request', async () => {
+    await writePack('acme.tools');
+    const registry = makeRegistry(loadResult('acme.tools'));
+    const outside = join(root, 'outside.css');
+    await writeFile(outside, 'outside', 'utf8');
+    await rm(join(root, 'acme.tools', 'assets', 'style.css'));
+    await symlink(outside, join(root, 'acme.tools', 'assets', 'style.css'));
+    const response = await handleModulePackRequest(registry, {
+      url: 'lmpack://acme.tools/assets/style.css',
+      method: 'GET',
+    });
+    expect(response.status).toBe(403);
+  });
+});

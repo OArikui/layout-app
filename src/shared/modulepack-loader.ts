@@ -9,6 +9,9 @@ import type {
   ModulePackValidationError,
   PackPermission,
 } from './modulepack';
+import type { ModulePackConsent, ModulePackGrant } from './modulepack-consent';
+
+export type { ModulePackConsent, ModulePackGrant };
 
 /** Hard cap for `modulepack.json` bytes, checked before the file is read/parsed. */
 export const MAX_MODULE_PACK_MANIFEST_BYTES = 256 * 1024;
@@ -34,6 +37,11 @@ export const MAX_DISABLED_MODULE_PACKS = 64;
 export const MODULEPACK_STATE_DATA_NAME = 'modulepack.state';
 export const MODULEPACK_STATE_BACKUP_DATA_NAME = 'modulepack.state.bak';
 export const MODULEPACK_STATE_VERSION = 1;
+/** Routed data names for execution consent grants (M3b-1). */
+export const MAX_MODULE_PACK_GRANTS = 64;
+export const MODULEPACK_GRANTS_DATA_NAME = 'modulepack.grants';
+export const MODULEPACK_GRANTS_BACKUP_DATA_NAME = 'modulepack.grants.bak';
+export const MODULEPACK_GRANTS_VERSION = 1;
 
 export type ModulePackLoadErrorCode =
   | ModulePackErrorCode
@@ -65,6 +73,11 @@ export interface ModulePackLoadResult {
   dirName: string;
   /** User enable/disable state from `modulepack.state` (independent of `status`). */
   enabled: boolean;
+  /**
+   * Recorded-grant metadata. Provisional (`'required'`) in raw scan results;
+   * only the state controller fills in the real value from the grants file.
+   */
+  consent: ModulePackConsent;
   status: 'ok' | 'invalid';
   /** Present only when `status` is `ok`; colliding shortcuts are already removed. */
   manifest?: ModulePackManifest;
@@ -96,6 +109,8 @@ export type ModulePackSetEnabledErrorReason =
 export type ModulePackSetEnabledResult =
   | { ok: true }
   | { ok: false; reason: ModulePackSetEnabledErrorReason };
+
+export type ModulePackSetConsentResult = ModulePackSetEnabledResult;
 
 export type ModulePackImportErrorReason =
   | 'cancelled'
@@ -164,6 +179,8 @@ export interface ModulePackImportSummary {
   permissions: PackPermission[];
   replacesExisting: boolean;
   existingVersion: string | null;
+  /** Permissions of the replaced pack, when readable (M3b-1). */
+  existingPermissions?: PackPermission[];
   downgrade: boolean;
 }
 

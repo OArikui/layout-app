@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { setPriority, constants as osConstants } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { app, Notification, session } from 'electron';
+import { app, Notification, protocol, session } from 'electron';
 import {
   readResourceValues,
   RESOURCE_DEFAULTS,
@@ -18,6 +18,11 @@ import {
 import { createRoutedDataStore } from './data';
 import { registerIpcHandlers } from './ipc';
 import { createModulePackInstaller } from './modulepack-import';
+import {
+  createModulePackRegistry,
+  handleModulePackRequest,
+  MODULEPACK_PROTOCOL_SCHEME,
+} from './modulepack-protocol';
 import { createModulePackController, createModulePackQueue } from './modulepack-state';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
@@ -46,6 +51,14 @@ const e2eModulePacks = e2eMode && process.env['LAYOUTAPP_E2E_MODULEPACKS'] === '
 const rendererFileUrl = pathToFileURL(rendererIndexPath);
 if (e2eMode) rendererFileUrl.searchParams.set('e2e', '1');
 if (e2eModulePacks) rendererFileUrl.searchParams.set('e2eModulePacks', '1');
+
+// Custom scheme privileges must be registered before the app is ready.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: MODULEPACK_PROTOCOL_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true },
+  },
+]);
 
 // GPU switches must be applied before `app.whenReady()`. Reading the settings file
 // synchronously here is the only way to honor them at startup; the renderer remains
@@ -147,6 +160,12 @@ if (!primaryInstance) {
       packsDir: categoryDirs.modulepacks,
       runExclusive: modulePackQueue,
       removeDisabled: (packId) => modulePacks.removeDisabledWithinExclusive(packId),
+      recordGrant: (packId, permissions, version) =>
+        modulePacks.recordGrantWithinExclusive(packId, permissions, version),
+      clearGrant: (packId) => modulePacks.clearGrantWithinExclusive(packId),
+      snapshotGrant: (packId) => modulePacks.snapshotGrantWithinExclusive(packId),
+      restoreGrant: (packId, grant) =>
+        modulePacks.restoreGrantWithinExclusive(packId, grant),
     });
     try {
       await dataStore.ensure();
@@ -162,6 +181,41 @@ if (!primaryInstance) {
       }
     } catch (error) {
       console.warn('modulepacks: could not clean import leftovers', error);
+    }
+
+    try {
+      // Snapshot valid + enabled + consented packs once; changes take effect
+      // on the next launch (M3b-1).
+      const startupScan = await modulePacks.list();
+      for (const warning of startupScan.warnings) console.warn('modulepacks:', warning);
+      const modulePackRegistry = createModulePackRegistry(
+        startupScan.packs,
+        categoryDirs.modulepacks,
+      );
+      await protocol.handle(MODULEPACK_PROTOCOL_SCHEME, async (request) => {
+        try {
+          const response = await handleModulePackRequest(modulePackRegistry, {
+            url: request.url,
+            method: request.method,
+          });
+          return new Response(
+            response.body === null ? null : new Uint8Array(response.body),
+            { status: response.status, headers: response.headers },
+          );
+        } catch (error) {
+          console.warn('modulepacks: protocol request failed', error);
+          return new Response('Internal Server Error\n', {
+            status: 500,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+            },
+          });
+        }
+      });
+    } catch (error) {
+      console.warn('modulepacks: could not register lmpack protocol', error);
     }
 
     const hardExit = createQuitFallback({
@@ -291,6 +345,7 @@ if (!primaryInstance) {
         return scan;
       },
       setModulePackEnabled: (packId, enabled) => modulePacks.setEnabled(packId, enabled),
+      setModulePackConsent: (packId, granted) => modulePacks.setConsent(packId, granted),
       prepareModulePackImport: (sourcePath) => modulePackInstaller.prepare(sourcePath),
       confirmModulePackImport: (token) => modulePackInstaller.confirm(token),
       cancelModulePackImport: (token) => modulePackInstaller.cancel(token),

@@ -126,6 +126,21 @@ module layout and an invalid pack folder if checking diagnostics.
       the pack detail and import confirmation show the declared permissions and only the asset count in
       ja/en. Remove the asset file to see the invalid `missing-asset` diagnostic; undeclared files are still
       rejected on import. `files` / `network` appear as reserved errors, and no code runs.
+- [ ] **Execution consent.** Hand-place a valid pack folder and open Settings > モジュールパック: it shows
+      許可が必要 / Consent required. Choose 実行を許可… / Allow execution…, confirm the dialog lists the
+      declared permissions and states the pack's code will run (ja/en), and check
+      `<data>/modulepacks/modulepack.grants.json` records the grant; the row then shows 許可済み / Granted
+      and offers 実行を取り消す / Revoke execution, including while the pack is disabled (shown as
+      許可済み(無効) / Granted (disabled)). Importing a pack records consent without the extra dialog,
+      replacement with added permissions highlights them, and uninstall removes the grant.
+      Hand-swap the folder for a different version of the same pack id: consent is required again
+      (grants are version-bound). Delete the folder by hand, reload, and check the grant is gone from
+      `modulepack.grants.json`. Corrupt `modulepack.grants.json` (or one malformed entry): every pack
+      shows consent required with one warning and the raw file is kept as `modulepack.grants.bak.json`.
+      No pack code runs yet (placeholder only).
+- [ ] **Asset extension allow-list.** Declare an asset with an uppercase or disallowed extension
+      (`.PNG`, `.html`, `.wasm`, no extension): import/reload rejects it as `unsupported-asset-type`
+      with a localized message; allow-listed assets (png/css/json/js etc.) still import.
 - [ ] **Unsafe input rejection.** Try an invalid archive/folder (path traversal, symlink/junction, encrypted
       or oversized entry, missing manifest/entry/asset, integrity mismatch): it is rejected with a localized error
       and no partial pack appears in `modulepacks`.

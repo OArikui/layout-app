@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1〜M3a 実装済み。コード実行は M3b 以降で未実装）
+## 8. モジュール / モジュールパック設計（M1〜M3b-1 実装済み。コード実行は M3b-2 以降で未実装）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -336,13 +336,36 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - M3b で iframe サンドボックス（`allow-same-origin` なし）と `keymap[]` 実登録、M3c でファイル/ネットワーク
   API と予約権限の有効化を予定。詳細は ADR-0010「M3a 実装メモ」。
 
+**M3b-1 実装済み: 実行同意・`lmpack://` プロトコル・アセット拡張子許可リスト（コード実行なし）**:
+
+- `assets` の拡張子は小文字の許可リスト（画像/フォント/json/txt/md/csv/css/js/mjs）のみ。
+  それ以外は `unsupported-asset-type`。許可リストは shared の単一表（拡張子→固定 MIME）で、
+  JSON Schema とプロトコル配信が同じものを使う。ローダーはエントリ/assets の実名の大文字小文字
+  完全一致を確認し、エラー済み asset の integrity ハッシュ計算をスキップする。
+- 実行同意 grants は main 所有の `modulepack.grants.json`（`{version:1, grants:{...}}`）。
+  破損時は全パック未同意＋`.bak` 退避。実行可否は「valid・有効・宣言権限 ⊆ 付与権限・
+  grant のバージョンがマニフェストと完全一致」（権限が空でも grant 必須）の純粋関数で
+  判定し、一覧には `consent` メタデータのみ返す。フォルダが消えたパックの grant は
+  一覧走査時に掃除する（grants 破損時・走査打ち切り時は掃除しない。invalid パックは
+  フォルダ名で存在扱い）。IPC は `(packId, granted)` のみで renderer は権限を渡せない。
+  インポート確認で grant を記録し、アンインストールで消す（ロールバックは正確な
+  スナップショット復元、復元失敗は `console.warn`）。
+  設定画面で同意状態の表示（無効時は「許可済み(無効)」）・許可（確認ダイアログ）・
+  取り消しができ、反映は再起動後。
+- `lmpack://<packId>/...` は起動時スナップショット（valid・有効・同意済み）の宣言ファイル
+  だけを配信する。シェルは空の枠＋nonce CSP（SDK 埋め込みは M3b-2）。traversal・
+  エンコード悪用・大文字小文字不一致・未同意/無効/未知パック・GET/HEAD 以外は拒否し、
+  毎回 `lstat` で symlink・通常ファイル・サイズ上限を確認する。ホスト CSP には
+  `frame-src lmpack:` のみ追加。iframe 作成・コード実行・`keymap[]` 登録は M3b-2。
+  詳細は ADR-0010「M3b-1 実装メモ」と `docs/design-module-runtime.md` §9。
+
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
 自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
 代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装（M3b 以降 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
-モジュール `keymap[]` の登録、モジュール用サンドボックス、権限の許可・強制。M2a で読み取り専用
+**未実装（M3b-2 以降 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、
+モジュール `keymap[]` の登録、モジュール用サンドボックス（iframe）の生成、MessageChannel API。M2a で読み取り専用
 ローダーと宣言のみのプレースホルダー、M2b で設定画面の一覧と有効/無効化、M2c でフォルダ/zip の
 インストールとアンインストールを追加したが、**コードは依然として実行しない。ランタイムとしては将来の方針のまま。**
 

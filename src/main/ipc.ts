@@ -12,6 +12,7 @@ import type {
   ModulePackImportConfirmResult,
   ModulePackImportPrepareResult,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
@@ -96,6 +97,10 @@ export interface IpcDependencies {
     packId: string,
     enabled: boolean,
   ) => Promise<ModulePackSetEnabledResult>;
+  readonly setModulePackConsent: (
+    packId: string,
+    granted: boolean,
+  ) => Promise<ModulePackSetConsentResult>;
   readonly prepareModulePackImport?: (sourcePath: string) => Promise<ModulePackImportPrepareResult>;
   readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
   readonly cancelModulePackImport?: (token: string) => Promise<ModulePackImportCancelResult>;
@@ -203,6 +208,15 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const id = requireString(packId, 'packId');
     const on = requireBoolean(enabled, 'enabled');
     return deps.setModulePackEnabled(id, on);
+  });
+
+  handle(IPC_CHANNELS.setModulePackConsent, (_event, packId, granted, ...extra) => {
+    // Permission lists are never accepted from the renderer: main derives them
+    // from its own scan of the manifest.
+    if (extra.length > 0) throw new TypeError('setModulePackConsent takes two arguments');
+    const id = requireString(packId, 'packId');
+    const on = requireBoolean(granted, 'granted');
+    return deps.setModulePackConsent(id, on);
   });
 
   function requireImportKind(value: unknown): 'archive' | 'folder' {

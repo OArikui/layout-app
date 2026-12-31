@@ -30,12 +30,14 @@ function validPack(
     shortcutWarnings?: string[];
     permissions?: ('commands' | 'settings')[];
     assetCount?: number;
+    consent?: 'granted' | 'required';
   } = {},
 ): ModulePackLoadResult {
   const permissions = options.permissions ?? [];
   return {
     dirName: id,
     enabled: options.enabled ?? true,
+    consent: options.consent ?? 'required',
     status: 'ok',
     manifest: {
       id,
@@ -68,6 +70,7 @@ function validPack(
 const INVALID: ModulePackLoadResult = {
   dirName: 'broken.pack',
   enabled: true,
+  consent: 'required',
   status: 'invalid',
   permissions: [],
   assetCount: 0,
@@ -591,5 +594,85 @@ describe('module packs settings section', () => {
     await flush();
     await flush();
     expect(removeModulePackEntries).toHaveBeenCalledWith('acme.tools');
+  });
+
+  it('shows consent state, confirms grant in ja, and can revoke a disabled pack', async () => {
+    let acmeConsent: 'granted' | 'required' = 'required';
+    const setModulePackConsent = vi.fn(async (packId: string, granted: boolean) => {
+      if (packId === 'acme.tools') acmeConsent = granted ? 'granted' : 'required';
+      return { ok: true } as const;
+    });
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', { permissions: ['commands'], consent: acmeConsent }),
+          validPack('example.notes', { enabled: false, consent: 'granted' }),
+        ],
+        warnings: [],
+      }),
+      setModulePackConsent,
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+
+    expect(row('acme.tools').textContent).toContain('許可が必要');
+    // A disabled but consented pack shows granted (disabled), not plain
+    // granted, and still offers revoke.
+    expect(row('example.notes').textContent).toContain('許可済み(無効)');
+    expect(
+      row('example.notes').querySelector('[data-modulepack-consent-revoke="example.notes"]'),
+    ).not.toBeNull();
+
+    row('acme.tools')
+      .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
+      ?.click();
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
+    expect(dialog?.textContent).toContain('このパックのコードを実行します');
+    expect(dialog?.querySelector('[data-consent-permission="commands"]')).not.toBeNull();
+    dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-submit]')?.click();
+    await flush();
+    await flush();
+    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true);
+    expect(row('acme.tools').dataset.modulepackConsent).toBe('granted');
+    expect(row('acme.tools').textContent).toContain('許可済み');
+    section.dispose();
+  });
+
+  it('shows consent state and the grant dialog in English', async () => {
+    setLang('en');
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', { permissions: ['settings'] }),
+          validPack('example.notes', { enabled: false, consent: 'granted' }),
+        ],
+        warnings: [],
+      }),
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    expect(row('acme.tools').textContent).toContain('Consent required');
+    expect(row('example.notes').textContent).toContain('Granted (disabled)');
+    row('acme.tools')
+      .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
+      ?.click();
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
+    expect(dialog?.textContent).toContain('This will run the pack');
+    expect(dialog?.querySelector('[data-consent-permission="settings"]')).not.toBeNull();
+    dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
+    await flush();
+    section.dispose();
   });
 });

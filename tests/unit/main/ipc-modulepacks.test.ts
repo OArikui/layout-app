@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type {
   ModulePackLoadResult,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
 } from '../../../src/shared/modulepack-loader';
 
@@ -34,6 +35,7 @@ const FILE_URL = 'file:///C:/apps/layout-app/resources/renderer/index.html';
 const SAMPLE_RESULT: ModulePackLoadResult = {
   dirName: 'acme.tools',
   enabled: true,
+  consent: 'granted',
   status: 'ok',
   manifest: {
     id: 'acme.tools',
@@ -66,6 +68,10 @@ describe('IPC listModulePacks handler', () => {
     async (packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult> =>
       packId === 'acme.tools' && enabled ? { ok: true } : { ok: false, reason: 'unknown-pack' },
   );
+  const setModulePackConsent = vi.fn(
+    async (packId: string, granted: boolean): Promise<ModulePackSetConsentResult> =>
+      packId === 'acme.tools' && granted ? { ok: true } : { ok: false, reason: 'unknown-pack' },
+  );
   registerIpcHandlers({
     store: {} as never,
     storage: {} as never,
@@ -78,6 +84,7 @@ describe('IPC listModulePacks handler', () => {
     applyResources: () => undefined,
     listModulePacks,
     setModulePackEnabled,
+    setModulePackConsent,
     getAppMetrics: () => ({
       available: false,
       at: 0,
@@ -93,6 +100,7 @@ describe('IPC listModulePacks handler', () => {
 
   const handler = harness.handlers.get(IPC_CHANNELS.listModulePacks);
   const setEnabledHandler = harness.handlers.get(IPC_CHANNELS.setModulePackEnabled);
+  const setConsentHandler = harness.handlers.get(IPC_CHANNELS.setModulePackConsent);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
@@ -104,6 +112,7 @@ describe('IPC listModulePacks handler', () => {
     expect(listModulePacks).toHaveBeenCalledWith();
     expect(Object.keys(SAMPLE_RESULT).sort()).toEqual([
       'assetCount',
+      'consent',
       'dirName',
       'enabled',
       'errors',
@@ -128,6 +137,26 @@ describe('IPC listModulePacks handler', () => {
       'IPC sender is not the app page',
     );
     expect(setModulePackEnabled).toHaveBeenCalledTimes(2);
+  });
+
+  it('validates setModulePackConsent and never accepts permissions or extra arguments', async () => {
+    expect(setConsentHandler).toBeTypeOf('function');
+    await expect(setConsentHandler?.(trusted, 'acme.tools', true)).resolves.toEqual({ ok: true });
+    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true);
+    await expect(setConsentHandler?.(trusted, 'missing.pack', false)).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-pack',
+    });
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', 'yes')).toThrow(TypeError);
+    expect(() => setConsentHandler?.(trusted, 42, true)).toThrow(TypeError);
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', true, ['commands'])).toThrow(TypeError);
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', true, { permissions: [] })).toThrow(
+      TypeError,
+    );
+    expect(() => setConsentHandler?.(untrusted, 'acme.tools', true)).toThrow(
+      'IPC sender is not the app page',
+    );
+    expect(setModulePackConsent).toHaveBeenCalledTimes(2);
   });
 
   it('rejects untrusted senders before calling the loader', async () => {

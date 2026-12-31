@@ -1,23 +1,36 @@
 /**
- * Module pack enable/disable state (M2b).
+ * Module pack enable/disable state and execution consent grants.
  *
- * `modulepack.state.json` lives in the routed `modulepacks` category and only
- * stores disabled pack ids. Packs are enabled by default and no pack code is
+ * `modulepack.state.json` stores disabled pack ids; `modulepack.grants.json`
+ * stores explicit execution consent with the granted permissions and pack
+ * version. Both live in the routed `modulepacks` category and no pack code is
  * imported or executed. A corrupt or unknown-version file is backed up to
- * `modulepack.state.bak.json` as raw text, all packs stay enabled, and one
- * warning is reported; the next successful write replaces the primary file.
+ * `<name>.bak.json` as raw text, conservative defaults apply (all packs
+ * enabled, all packs unconsented), and one warning is reported.
  */
 import {
   MAX_DISABLED_MODULE_PACKS,
+  MAX_MODULE_PACK_GRANTS,
+  MODULEPACK_GRANTS_BACKUP_DATA_NAME,
+  MODULEPACK_GRANTS_DATA_NAME,
+  MODULEPACK_GRANTS_VERSION,
   MODULEPACK_STATE_BACKUP_DATA_NAME,
   MODULEPACK_STATE_DATA_NAME,
   MODULEPACK_STATE_VERSION,
 } from '../shared/modulepack-loader';
 import type {
+  ModulePackGrant,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
 } from '../shared/modulepack-loader';
-import { isValidPackId } from '../shared/modulepack';
+import {
+  isValidPackId,
+  isValidSemver,
+  PACK_PERMISSIONS,
+} from '../shared/modulepack';
+import type { PackPermission } from '../shared/modulepack';
+import { modulePackConsentFor } from '../shared/modulepack-consent';
 import type { DataStore } from './data';
 import { scanModulePacks } from './modulepacks';
 
@@ -34,9 +47,25 @@ export interface ModulePackStateParseResult {
   readonly warning: string | null;
 }
 
+export interface ModulePackGrantsState {
+  readonly version: typeof MODULEPACK_GRANTS_VERSION;
+  readonly grants: Record<string, ModulePackGrant>;
+}
+
+export interface ModulePackGrantsParseResult {
+  readonly state: ModulePackGrantsState;
+  readonly corrupt: boolean;
+  readonly warning: string | null;
+}
+
 const EMPTY_STATE: ModulePackState = {
   version: MODULEPACK_STATE_VERSION,
   disabled: [],
+};
+
+const EMPTY_GRANTS: ModulePackGrantsState = {
+  version: MODULEPACK_GRANTS_VERSION,
+  grants: {},
 };
 
 function corruptState(reason: string): ModulePackStateParseResult {
@@ -44,6 +73,14 @@ function corruptState(reason: string): ModulePackStateParseResult {
     state: EMPTY_STATE,
     corrupt: true,
     warning: `${MODULEPACK_STATE_DATA_NAME}.json is invalid (${reason}); all module packs are enabled`,
+  };
+}
+
+function corruptGrants(reason: string): ModulePackGrantsParseResult {
+  return {
+    state: EMPTY_GRANTS,
+    corrupt: true,
+    warning: `${MODULEPACK_GRANTS_DATA_NAME}.json is invalid (${reason}); all module packs require consent`,
   };
 }
 
@@ -92,10 +129,92 @@ export function serializeModulePackState(state: ModulePackState): string {
   return `${JSON.stringify({ version: MODULEPACK_STATE_VERSION, disabled: state.disabled }, null, 2)}\n`;
 }
 
+function parseGrant(value: unknown): ModulePackGrant | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  if (keys.join(',') !== 'grantedAt,permissions,version') return null;
+  if (typeof record.version !== 'string' || !isValidSemver(record.version)) return null;
+  if (typeof record.grantedAt !== 'string' || record.grantedAt.length === 0) return null;
+  if (record.grantedAt.length > 80) return null;
+  if (!Array.isArray(record.permissions)) return null;
+  const permissions: PackPermission[] = [];
+  const seen = new Set<string>();
+  for (const item of record.permissions) {
+    if (
+      typeof item !== 'string' ||
+      !(PACK_PERMISSIONS as readonly string[]).includes(item) ||
+      seen.has(item)
+    ) {
+      return null;
+    }
+    seen.add(item);
+    permissions.push(item as PackPermission);
+  }
+  return { permissions, version: record.version, grantedAt: record.grantedAt };
+}
+
+/**
+ * Strict on purpose: any malformed entry makes the whole file corrupt, so a
+ * tampered or half-written grants file can never keep a subset of consents.
+ */
+function sanitizeGrants(
+  value: Record<string, unknown>,
+): Record<string, ModulePackGrant> | null {
+  const entries = Object.entries(value);
+  if (entries.length > MAX_MODULE_PACK_GRANTS) return null;
+  const grants: Record<string, ModulePackGrant> = {};
+  for (const [packId, rawGrant] of entries) {
+    if (!isValidPackId(packId)) return null;
+    const grant = parseGrant(rawGrant);
+    if (grant === null) return null;
+    Object.defineProperty(grants, packId, {
+      value: grant,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return grants;
+}
+
+export function parseModulePackGrants(text: string): ModulePackGrantsParseResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return corruptGrants('not valid JSON');
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return corruptGrants('must be an object');
+  }
+  const record = raw as Record<string, unknown>;
+  if (Object.keys(record).sort().join(',') !== 'grants,version') {
+    return corruptGrants('unexpected fields');
+  }
+  if (record.version !== MODULEPACK_GRANTS_VERSION) {
+    return corruptGrants('unsupported version');
+  }
+  if (typeof record.grants !== 'object' || record.grants === null || Array.isArray(record.grants)) {
+    return corruptGrants('grants must be an object');
+  }
+  const grants = sanitizeGrants(record.grants as Record<string, unknown>);
+  if (grants === null) return corruptGrants('invalid grant entry');
+  return {
+    state: { version: MODULEPACK_GRANTS_VERSION, grants },
+    corrupt: false,
+    warning: null,
+  };
+}
+
+export function serializeModulePackGrants(state: ModulePackGrantsState): string {
+  return `${JSON.stringify({ version: MODULEPACK_GRANTS_VERSION, grants: state.grants }, null, 2)}\n`;
+}
+
 /**
  * Serializes module-pack operations. The state controller and the installer
  * share one queue (wired in main/index.ts) so import/uninstall can never race
- * a toggle or a list scan over the same folders and state file.
+ * a toggle, consent change, or list scan over the same folders and state files.
  */
 export type ModulePackQueue = <T>(task: () => Promise<T>) => Promise<T>;
 
@@ -112,10 +231,12 @@ export function createModulePackQueue(): ModulePackQueue {
 }
 
 export interface ModulePackController {
-  /** Scans packs with the saved enable/disable state and returns diagnostics. */
+  /** Scans packs with saved enable/disable state and consent metadata. */
   list(): Promise<ModulePackScanResult>;
   /** Persists a toggle for an existing valid pack; effects apply after restart. */
   setEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
+  /** Persists execution consent for an existing valid pack; effects after restart. */
+  setConsent(packId: string, granted: boolean): Promise<ModulePackSetConsentResult>;
   /** Removes a pack id from the disabled list (uninstall / fresh import). */
   removeDisabled(packId: string): Promise<ModulePackSetEnabledResult>;
   /**
@@ -124,6 +245,21 @@ export interface ModulePackController {
    * queue would reintroduce the race the queue exists to prevent.
    */
   removeDisabledWithinExclusive(packId: string): Promise<ModulePackSetEnabledResult>;
+  /** Records a grant from the installer while it already holds the queue. */
+  recordGrantWithinExclusive(
+    packId: string,
+    permissions: readonly PackPermission[],
+    version: string,
+  ): Promise<ModulePackSetEnabledResult>;
+  /** Removes a grant from the installer while it already holds the queue. */
+  clearGrantWithinExclusive(packId: string): Promise<ModulePackSetEnabledResult>;
+  /** Exact grant snapshot for installer rollback (queue already held). */
+  snapshotGrantWithinExclusive(packId: string): Promise<ModulePackGrant | null>;
+  /** Restores an exact snapshot (or absence) after a failed installer step. */
+  restoreGrantWithinExclusive(
+    packId: string,
+    grant: ModulePackGrant | null,
+  ): Promise<ModulePackSetEnabledResult>;
 }
 
 export interface ModulePackControllerOptions {
@@ -131,6 +267,8 @@ export interface ModulePackControllerOptions {
   readonly packsDir: string;
   /** Shared queue; defaults to a private one. */
   readonly queue?: ModulePackQueue;
+  /** Injectable clock for deterministic grant timestamps. */
+  readonly now?: () => number;
 }
 
 async function readState(
@@ -155,16 +293,113 @@ async function readState(
   return { state: parsed.state, warning: parsed.warning };
 }
 
+async function readGrants(
+  store: Pick<DataStore, 'load' | 'save'>,
+): Promise<{
+  readonly state: ModulePackGrantsState;
+  readonly warning: string | null;
+  /** True when the file could not be trusted; stale-grant cleanup is skipped. */
+  readonly corrupt: boolean;
+}> {
+  let text: string | null;
+  try {
+    text = await store.load(MODULEPACK_GRANTS_DATA_NAME);
+  } catch (error) {
+    return {
+      state: EMPTY_GRANTS,
+      warning: `could not read ${MODULEPACK_GRANTS_DATA_NAME}.json (${error instanceof Error ? error.message : String(error)}); all module packs require consent`,
+      corrupt: true,
+    };
+  }
+  if (text === null) return { state: EMPTY_GRANTS, warning: null, corrupt: false };
+
+  const parsed = parseModulePackGrants(text);
+  if (parsed.corrupt) {
+    await store.save(MODULEPACK_GRANTS_BACKUP_DATA_NAME, text).catch(() => undefined);
+  }
+  return { state: parsed.state, warning: parsed.warning, corrupt: parsed.corrupt };
+}
+
+function copyGrantMap(grants: Record<string, ModulePackGrant>): Record<string, ModulePackGrant> {
+  const copy: Record<string, ModulePackGrant> = {};
+  for (const [id, grant] of Object.entries(grants)) {
+    Object.defineProperty(copy, id, {
+      value: grant,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return copy;
+}
+
+function normalizedPermissions(permissions: readonly PackPermission[]): PackPermission[] {
+  const result: PackPermission[] = [];
+  for (const permission of permissions) {
+    if (!(PACK_PERMISSIONS as readonly string[]).includes(permission)) continue;
+    if (!result.includes(permission)) result.push(permission);
+  }
+  return result;
+}
+
 export function createModulePackController(options: ModulePackControllerOptions): ModulePackController {
   const { store, packsDir } = options;
   const serialized = options.queue ?? createModulePackQueue();
+  const now = options.now ?? (() => Date.now());
+
+  async function writeGrants(grants: Record<string, ModulePackGrant>): Promise<ModulePackSetEnabledResult> {
+    try {
+      await store.save(
+        MODULEPACK_GRANTS_DATA_NAME,
+        serializeModulePackGrants({ version: MODULEPACK_GRANTS_VERSION, grants }),
+      );
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'write-failed' };
+    }
+  }
 
   async function listUnlocked(): Promise<ModulePackScanResult> {
-    const { state, warning } = await readState(store);
+    const { state, warning: stateWarning } = await readState(store);
+    const grantsRead = await readGrants(store);
     const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
+    const warnings: string[] = [];
+    if (stateWarning !== null) warnings.push(stateWarning);
+    if (grantsRead.warning !== null) warnings.push(grantsRead.warning);
+    warnings.push(...scan.warnings);
+
+    // Drop grants whose pack folder no longer exists (hand-deleted folder or
+    // a crash mid-uninstall), so a later hand-placed pack with the same id
+    // cannot inherit consent. Never clean up when the grants file is
+    // untrusted or the scan was truncated (cap exceeded / folder unreadable):
+    // an unscanned pack must not lose its grant. Invalid packs still count
+    // as present by folder name.
+    let grants = grantsRead.state.grants;
+    if (!grantsRead.corrupt && scan.warnings.length === 0) {
+      const present = new Set(scan.packs.map((pack) => pack.dirName.toLowerCase()));
+      const stale = Object.keys(grants).filter(
+        (packId) => packId !== 'builtin' && !present.has(packId.toLowerCase()),
+      );
+      if (stale.length > 0) {
+        const cleaned = copyGrantMap(grants);
+        for (const packId of stale) delete cleaned[packId];
+        const saved = await writeGrants(cleaned);
+        if (saved.ok) {
+          grants = cleaned;
+        } else {
+          warnings.push(
+            `could not remove stale execution consent for ${stale.join(', ')}; it will be retried on the next scan`,
+          );
+        }
+      }
+    }
+
     return {
-      packs: scan.packs,
-      warnings: warning === null ? scan.warnings : [warning, ...scan.warnings],
+      packs: scan.packs.map((pack) => {
+        const grant = pack.manifest !== undefined ? grants[pack.manifest.id] : undefined;
+        return { ...pack, consent: modulePackConsentFor(pack, grant) };
+      }),
+      warnings,
     };
   }
 
@@ -183,6 +418,82 @@ export function createModulePackController(options: ModulePackControllerOptions)
       return { ok: false, reason: 'write-failed' };
     }
     return { ok: true };
+  }
+
+  async function recordGrantUnlocked(
+    packId: string,
+    permissions: readonly PackPermission[],
+    version: string,
+  ): Promise<ModulePackSetEnabledResult> {
+    if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+    if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+    const { state } = await readGrants(store);
+    const grants = copyGrantMap(state.grants);
+    if (!(packId in grants) && Object.keys(grants).length >= MAX_MODULE_PACK_GRANTS) {
+      return { ok: false, reason: 'too-many' };
+    }
+    Object.defineProperty(grants, packId, {
+      value: {
+        permissions: normalizedPermissions(permissions),
+        version,
+        grantedAt: new Date(now()).toISOString(),
+      },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    return writeGrants(grants);
+  }
+
+  async function snapshotGrantUnlocked(packId: string): Promise<ModulePackGrant | null> {
+    if (!isValidPackId(packId)) return null;
+    const { state } = await readGrants(store);
+    const grant = state.grants[packId];
+    return grant === undefined
+      ? null
+      : { permissions: [...grant.permissions], version: grant.version, grantedAt: grant.grantedAt };
+  }
+
+  async function restoreGrantUnlocked(
+    packId: string,
+    grant: ModulePackGrant | null,
+  ): Promise<ModulePackSetEnabledResult> {
+    if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+    if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+    if (grant !== null && parseGrant(grant) === null) {
+      return { ok: false, reason: 'invalid-pack-id' };
+    }
+    const { state } = await readGrants(store);
+    const grants = copyGrantMap(state.grants);
+    if (grant === null) {
+      if (!(packId in grants)) return { ok: true };
+      delete grants[packId];
+    } else {
+      if (!(packId in grants) && Object.keys(grants).length >= MAX_MODULE_PACK_GRANTS) {
+        return { ok: false, reason: 'too-many' };
+      }
+      Object.defineProperty(grants, packId, {
+        value: {
+          permissions: [...grant.permissions],
+          version: grant.version,
+          grantedAt: grant.grantedAt,
+        },
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return writeGrants(grants);
+  }
+
+  async function clearGrantUnlocked(packId: string): Promise<ModulePackSetEnabledResult> {
+    if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+    if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+    const { state } = await readGrants(store);
+    if (!(packId in state.grants)) return { ok: true };
+    const grants = copyGrantMap(state.grants);
+    delete grants[packId];
+    return writeGrants(grants);
   }
 
   return {
@@ -219,7 +530,31 @@ export function createModulePackController(options: ModulePackControllerOptions)
         }
         return { ok: true };
       }),
+    setConsent: (packId, granted) =>
+      serialized(async (): Promise<ModulePackSetConsentResult> => {
+        if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+        if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+
+        const { state } = await readState(store);
+        const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
+        const pack = scan.packs.find(
+          (candidate) =>
+            candidate.status === 'ok' &&
+            candidate.manifest !== undefined &&
+            candidate.manifest.id === packId,
+        );
+        if (pack === undefined || pack.manifest === undefined) {
+          return { ok: false, reason: 'unknown-pack' };
+        }
+        if (!granted) return clearGrantUnlocked(packId);
+        return recordGrantUnlocked(packId, pack.permissions, pack.manifest.version);
+      }),
     removeDisabled: (packId) => serialized(() => removeDisabledUnlocked(packId)),
     removeDisabledWithinExclusive: (packId) => removeDisabledUnlocked(packId),
+    recordGrantWithinExclusive: (packId, permissions, version) =>
+      recordGrantUnlocked(packId, permissions, version),
+    clearGrantWithinExclusive: (packId) => clearGrantUnlocked(packId),
+    snapshotGrantWithinExclusive: (packId) => snapshotGrantUnlocked(packId),
+    restoreGrantWithinExclusive: (packId, grant) => restoreGrantUnlocked(packId, grant),
   };
 }

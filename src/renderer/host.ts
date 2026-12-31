@@ -12,6 +12,7 @@ import type {
   ModulePackImportConfirmResult,
   ModulePackImportPrepareResult,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
@@ -117,6 +118,13 @@ export class BrowserHost implements HostAPI {
     _packId: string,
     _enabled: boolean,
   ): Promise<ModulePackSetEnabledResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async setModulePackConsent(
+    _packId: string,
+    _granted: boolean,
+  ): Promise<ModulePackSetConsentResult> {
     return { ok: false, reason: 'unsupported' };
   }
 

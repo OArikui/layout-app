@@ -464,6 +464,90 @@ the schema, loader, importer and Settings UI. No pack code is imported, evaluate
   the reserved `files` / `network` permissions. No execution or permission enforcement happens in
   M3a.
 
+### M3b-1 実装メモ (2027-01-01)
+
+M3b-1 adds execution consent, the `lmpack://` delivery protocol and the asset extension
+allow-list. **No pack code is imported, evaluated or executed, and no iframe is created**;
+running modules in a sandboxed iframe is M3b-2. `keymap[]` registration also stays M3b-2.
+
+- **Asset extension allow-list:** `assets` entries must end in a lowercase extension from the
+  single shared table `MODULE_PACK_ASSET_MIME_TYPES` (`src/shared/modulepack.ts`):
+  png/jpg/jpeg/gif/webp/avif/svg/ico, woff/woff2/ttf/otf, json/txt/md/csv/css, js/mjs.
+  Uppercase extensions, `html`/`htm`/`wasm` and extension-less files fail validation with the
+  new error code `unsupported-asset-type` (ja/en messages added). The JSON Schema `assetPath`
+  carries the same list and the ajv parity corpus covers it; the importer rejects through the
+  validator. The protocol (below) serves exactly this table's fixed MIME types.
+- **Loader fixes (M3a review):** an asset that already failed (missing, symlink, oversized,
+  total-size) is skipped by the integrity hash check instead of being hashed anyway. Entry and
+  asset paths are verified segment by segment against the on-disk letter case (`readdir`
+  comparison); a case-only mismatch is `missing-entry` / `missing-asset` with a message naming
+  the case mismatch, which matters on case-insensitive filesystems.
+- **Execution consent (grants):** main owns `modulepack.grants.json` in the `modulepacks`
+  category: `{version:1, grants:{<packId>:{permissions, version, grantedAt}}}` (max 64 grants).
+  Parsing is strict — any malformed entry, unknown field or unsupported version makes the whole
+  file corrupt: every pack is treated as unconsented, the raw text is preserved as
+  `modulepack.grants.bak.json`, and one warning is reported (same pattern as
+  `modulepack.state`). All grant writes go through the shared module-pack queue.
+  - The pure predicate in `src/shared/modulepack-consent.ts`: a pack may run only when it is
+    valid, enabled, and a grant exists covering the declared permissions
+    (declared ⊆ granted; a grant is required even when no permissions are declared) **for the
+    exact manifest version** (`grant.version === manifest.version`). Swapping in a different
+    build of the same pack id therefore needs fresh consent; import confirmation re-records
+    the grant at the new version, so the import flow is unchanged. (Binding to a manifest
+    hash was rejected: it would make pack development iteration heavy and still could not
+    detect entry changes.)
+    `listModulePacks()` results carry metadata `consent: 'granted' | 'required'`; consent
+    reflects the recorded grant, so a disabled pack can still show granted (displayed as
+    “許可済み(無効)” / “Granted (disabled)”) and be revoked. Raw scan results carry a
+    provisional `'required'`; only the controller fills in the real value.
+  - Stale-grant cleanup: each `list()` scan (inside the shared queue) deletes grants whose
+    pack folder no longer exists — hand-deleted folders and crashes mid-uninstall included —
+    so a later hand-placed pack cannot inherit consent. Cleanup is skipped when the grants
+    file is corrupt/unreadable or the scan was truncated (pack-cap or unreadable-folder
+    warning), and invalid packs count as present by folder name, so an unscanned or broken
+    pack never loses its grant.
+  - IPC `setModulePackConsent(packId, granted)` accepts exactly two arguments. The renderer
+    cannot pass a permission list; main derives permissions and version from its own scan of
+    the manifest. `builtin`, invalid and unknown packs are rejected; sender/argument validation
+    matches the existing IPC handlers.
+  - Import confirmation is consent: a successful confirm records a grant for the declared
+    permissions (replacement updates it to the new manifest), and uninstall removes the grant
+    inside the same exclusive section. Rollback restores the exact previous grant snapshot
+    (including absence), so a failed import/uninstall never invents or drops consent; a
+    failed snapshot restore is logged with `console.warn` (stale-grant cleanup on the next
+    scan removes any leftover).
+    Hand-placed folder packs stay unconsented until allowed in Settings.
+  - Settings > Module packs shows consent state per pack with “Allow execution…” (confirmation
+    dialog listing the permissions and stating the pack's code will run) and “Revoke
+    execution”, ja/en. The import confirmation now states that importing records permission to
+    run the pack's code and highlights newly added permissions on replacement. Changes take
+    effect after restart (existing restart banner).
+- **`lmpack://` protocol (delivery only, nothing uses it yet):**
+  `src/main/modulepack-protocol.ts` registers the scheme as privileged
+  (standard, secure, supportFetchAPI) before `app.ready` and handles requests with
+  `protocol.handle`. Pack ids are already lowercase dotted host-safe names, so the host is the
+  packId as-is. The registry is a startup snapshot of valid + enabled + consented packs;
+  consent/enable changes apply on the next launch.
+  - Shell: `lmpack://<packId>/?module=<moduleId>` returns an empty HTML frame (the SDK is
+    embedded in M3b-2) with a per-response nonce CSP:
+    `default-src 'none'; script-src 'nonce-<N>' lmpack://<host>; style-src 'nonce-<N>' lmpack://<host>; style-src-attr 'unsafe-inline'; img-src lmpack://<host> data:; font-src lmpack://<host>; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'`
+    (no `unsafe-eval`). CSP construction is a pure, tested function.
+  - Assets: only declared files (`modules[].entry` and `assets`) of registered packs are
+    served, resolved by exact case-sensitive map lookup; anything else is 404. Decoded `..`,
+    backslashes, `%2f`/`%5c`, NUL/control characters and double encoding are rejected; only
+    GET/HEAD. Every request re-checks the file with `lstat` (symlink rejection, regular file,
+    per-file size cap, exact on-disk case per segment, realpath containment).
+  - Headers: fixed `Content-Type` from the allow-list table, `X-Content-Type-Options: nosniff`,
+    `Cache-Control: no-store`, `Access-Control-Allow-Origin: *`.
+  - The host window CSP gains only `frame-src lmpack:`. Top-level navigation and new windows
+    stay denied for every scheme (existing `will-navigate` / window-open handlers), and
+    subframes get no preload (`nodeIntegrationInSubFrames: false`, `contextIsolation: true`,
+    `sandbox: true`).
+- **Next:** M3b-2 creates the sandboxed iframe (no `allow-same-origin`), embeds the SDK in the
+  shell, opens the MessageChannel v1 API (UI / commands / settings only) and registers
+  `keymap[]`. M3c adds file/network APIs and activates the reserved permissions.
+
+
 ## Example manifest (two modules)
 
 ```json

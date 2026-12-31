@@ -11,6 +11,7 @@ import type {
   ModulePackImportConfirmResult,
   ModulePackImportPrepareResult,
   ModulePackScanResult,
+  ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
 } from './modulepack-loader';
@@ -53,6 +54,11 @@ export interface HostAPI {
    * takes effect after restart.
    */
   setModulePackEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
+  /**
+   * Persists execution consent for a pack. The renderer sends only the id and
+   * the boolean; main derives permissions/version from its own scan.
+   */
+  setModulePackConsent(packId: string, granted: boolean): Promise<ModulePackSetConsentResult>;
   /**
    * Opens the native file or folder picker in main and validates/copies the
    * selection into hidden staging. The selected path never reaches the renderer.

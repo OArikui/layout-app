@@ -77,6 +77,7 @@ const deps: IpcDependencies = {
   applyResources: () => undefined,
   listModulePacks: async () => ({ packs: [], warnings: [] }),
   setModulePackEnabled: async () => ({ ok: true }),
+  setModulePackConsent: async () => ({ ok: true }),
   prepareModulePackImport,
   confirmModulePackImport,
   cancelModulePackImport,

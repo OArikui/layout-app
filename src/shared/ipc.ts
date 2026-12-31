@@ -17,6 +17,7 @@ export const IPC_CHANNELS = {
   appMetrics: 'host:resources-metrics',
   listModulePacks: 'host:modulepacks-list',
   setModulePackEnabled: 'host:modulepacks-set-enabled',
+  setModulePackConsent: 'host:modulepacks-set-consent',
   prepareModulePackImport: 'host:modulepacks-import-prepare',
   confirmModulePackImport: 'host:modulepacks-import-confirm',
   cancelModulePackImport: 'host:modulepacks-import-cancel',
