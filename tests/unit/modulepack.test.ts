@@ -11,6 +11,7 @@ import {
   isSafePackPath,
   MAX_MODULE_KEYMAP,
   MAX_MODULE_SETTINGS_SECTIONS,
+  MAX_PACK_ASSETS,
   MAX_PACK_PERMISSIONS,
   MAX_SETTING_FIELDS,
   MAX_SETTING_OPTIONS,
@@ -73,7 +74,8 @@ function validManifest(): Record<string, unknown> {
         ],
       },
     ],
-    permissions: ['notifications', 'server:loopback'],
+    assets: ['assets/icon.png', 'assets/data/info.json'],
+    permissions: ['commands', 'settings'],
     integrity: {
       algorithm: 'sha256',
       files: {
@@ -372,8 +374,21 @@ describe('validateModulePack', () => {
   });
 
   it('validates declared permissions and optional integrity hashes', () => {
+    const duplicate = validManifest();
+    duplicate.permissions = ['commands', 'commands'];
+    expectError(validateModulePack(duplicate), 'duplicate', 'permissions[1]');
+
+    const unknown = validManifest();
+    unknown.permissions = ['root-shell'];
+    expectError(validateModulePack(unknown), 'invalid-permission', 'permissions[0]');
+
+    for (const reserved of ['files', 'network']) {
+      const withReserved = validManifest();
+      withReserved.permissions = [reserved];
+      expectError(validateModulePack(withReserved), 'reserved-permission', 'permissions[0]');
+    }
+
     const raw = validManifest();
-    raw.permissions = ['tray', 'tray', 'root-shell'];
     raw.integrity = {
       algorithm: 'md5',
       files: {
@@ -381,8 +396,6 @@ describe('validateModulePack', () => {
       },
     };
     const result = validateModulePack(raw);
-    expectError(result, 'duplicate', 'permissions[1]');
-    expectError(result, 'invalid-permission', 'permissions[2]');
     expectError(result, 'invalid-integrity', 'integrity.algorithm');
     expectError(result, 'invalid-path', 'integrity.files');
     expectError(result, 'invalid-integrity', 'integrity.files["../escape.js"]');
@@ -390,6 +403,54 @@ describe('validateModulePack', () => {
     const emptyFiles = validManifest();
     emptyFiles.integrity = { algorithm: 'sha256', files: {} };
     expectError(validateModulePack(emptyFiles), 'invalid-integrity', 'integrity.files');
+  });
+
+  it('validates declared assets paths, duplicates, conflicts and limits', () => {
+    const raw = validManifest();
+    raw.assets = [
+      '../escape.js',
+      '/absolute.png',
+      'assets\\win.png',
+      'assets//empty.png',
+      ' assets/leading.png',
+      'assets/trailing.png ',
+      'assets/*.png',
+      'assets/file?.png',
+      'assets/[ab].png',
+      'assets/{a,b}.png',
+      'modulepack.json',
+      'modules/scratchpad.js',
+      'assets/Icon.png',
+      'assets/icon.png',
+    ];
+    const result = validateModulePack(raw);
+    for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      expectError(result, 'invalid-path', `assets[${index}]`);
+    }
+    expectError(result, 'asset-conflict', 'assets[10]');
+    expectError(result, 'asset-conflict', 'assets[11]');
+    expectError(result, 'duplicate', 'assets[13]');
+
+    const caseDuplicate = validManifest();
+    caseDuplicate.assets = ['assets/Icon.png', 'assets/icon.png'];
+    expectError(validateModulePack(caseDuplicate), 'duplicate', 'assets[1]');
+
+    const integrityAsset = validManifest();
+    integrityAsset.integrity = {
+      algorithm: 'sha256',
+      files: { 'data/hash.txt': 'a'.repeat(64) },
+    };
+    integrityAsset.assets = ['data/hash.txt'];
+    expect(validateModulePack(integrityAsset).ok).toBe(true);
+
+    const tooMany = validManifest();
+    tooMany.assets = Array.from({ length: MAX_PACK_ASSETS + 1 }, (_, i) => `assets/a${i}.png`);
+    expectError(validateModulePack(tooMany), 'too-many', 'assets');
+
+    const omitted = validManifest();
+    delete omitted.assets;
+    delete omitted.permissions;
+    expect(validateModulePack(omitted).ok).toBe(true);
   });
 
   it('validates homepage URLs and caps module count', () => {
@@ -474,7 +535,10 @@ describe('validateModulePack', () => {
     );
 
     const tooManyPermissions = validManifest();
-    tooManyPermissions.permissions = Array.from({ length: MAX_PACK_PERMISSIONS + 1 }, () => 'tray');
+    tooManyPermissions.permissions = Array.from(
+      { length: MAX_PACK_PERMISSIONS + 1 },
+      () => 'commands',
+    );
     expectError(validateModulePack(tooManyPermissions), 'too-many', 'permissions');
 
     // At the limits the same shapes are accepted.
@@ -571,15 +635,11 @@ function buildParityCorpus(): {
       module.entry = 'modules/my mod.v1/app.js';
     }),
     manifestCase('all permissions', (raw) => {
-      raw.permissions = [
-        'tray',
-        'notifications',
-        'server:loopback',
-        'server:public',
-        'network',
-        'schedule',
-        'fs:data',
-      ];
+      raw.permissions = ['commands', 'settings'];
+    }),
+    manifestCase('assets without permissions', (raw) => {
+      delete raw.permissions;
+      raw.assets = ['assets/icon.png'];
     }),
   ];
 
@@ -874,11 +934,53 @@ function buildParityCorpus(): {
     manifestCase('unknown permission', (raw) => {
       raw.permissions = ['root-shell'];
     }),
+    manifestCase('reserved files permission', (raw) => {
+      raw.permissions = ['files'];
+    }),
+    manifestCase('reserved network permission', (raw) => {
+      raw.permissions = ['network'];
+    }),
     manifestCase('duplicate permission', (raw) => {
-      raw.permissions = ['tray', 'tray'];
+      raw.permissions = ['commands', 'commands'];
     }),
     manifestCase('too many permissions', (raw) => {
-      raw.permissions = Array.from({ length: MAX_PACK_PERMISSIONS + 1 }, () => 'tray');
+      raw.permissions = Array.from({ length: MAX_PACK_PERMISSIONS + 1 }, () => 'commands');
+    }),
+    manifestCase('asset escapes with ..', (raw) => {
+      raw.assets = ['../escape.js'];
+    }),
+    manifestCase('asset is absolute', (raw) => {
+      raw.assets = ['/icon.png'];
+    }),
+    manifestCase('asset has backslash', (raw) => {
+      raw.assets = ['assets\\icon.png'];
+    }),
+    manifestCase('asset has empty segment', (raw) => {
+      raw.assets = ['assets//icon.png'];
+    }),
+    manifestCase('asset has leading whitespace', (raw) => {
+      raw.assets = [' assets/icon.png'];
+    }),
+    manifestCase('asset has trailing whitespace', (raw) => {
+      raw.assets = ['assets/icon.png '];
+    }),
+    manifestCase('asset has glob star', (raw) => {
+      raw.assets = ['assets/*.png'];
+    }),
+    manifestCase('asset has glob question', (raw) => {
+      raw.assets = ['assets/a?.png'];
+    }),
+    manifestCase('asset has glob brackets', (raw) => {
+      raw.assets = ['assets/[ab].png'];
+    }),
+    manifestCase('asset has glob braces', (raw) => {
+      raw.assets = ['assets/{a,b}.png'];
+    }),
+    manifestCase('duplicate asset', (raw) => {
+      raw.assets = ['assets/icon.png', 'assets/icon.png'];
+    }),
+    manifestCase('too many assets', (raw) => {
+      raw.assets = Array.from({ length: MAX_PACK_ASSETS + 1 }, (_, i) => `assets/a${i}.png`);
     }),
     manifestCase('unknown integrity algorithm', (raw) => {
       raw.integrity = { algorithm: 'md5', files: { 'modulepack.json': 'a'.repeat(64) } };
@@ -982,6 +1084,15 @@ function buildParityCorpus(): {
     manifestCase('homepage that only matches the http(s) prefix', (raw) => {
       raw.homepage = 'https://';
     }),
+    manifestCase('duplicate asset with different case', (raw) => {
+      raw.assets = ['assets/Icon.png', 'assets/icon.png'];
+    }),
+    manifestCase('asset conflicts with manifest', (raw) => {
+      raw.assets = ['modulepack.json'];
+    }),
+    manifestCase('asset conflicts with module entry', (raw) => {
+      raw.assets = ['modules/scratchpad.js'];
+    }),
   ];
 
   return { validCases, invalidCases, limitationCases };
@@ -1025,6 +1136,18 @@ const SCHEMA_LIMITATIONS: ReadonlyMap<string, string> = new Map([
     'JSON Schema cannot enforce uniqueness of one property across array items',
   ],
   ['homepage that only matches the http(s) prefix', 'validator parses with URL; schema checks the prefix only'],
+  [
+    'duplicate asset with different case',
+    'JSON Schema uniqueItems compares exact strings; the validator rejects case-insensitive collisions',
+  ],
+  [
+    'asset conflicts with manifest',
+    'JSON Schema cannot compare an asset path with the fixed manifest filename',
+  ],
+  [
+    'asset conflicts with module entry',
+    'JSON Schema cannot cross-check assets against modules[].entry',
+  ],
 ]);
 
 describe('modulepack.schema.json', () => {
@@ -1050,6 +1173,7 @@ describe('modulepack.schema.json', () => {
         'license',
         'homepage',
         'modules',
+        'assets',
         'permissions',
         'integrity',
       ]),

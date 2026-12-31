@@ -39,6 +39,8 @@ function ok(id: string, warnings: string[] = [], enabled = true): ModulePackLoad
     enabled,
     status: 'ok',
     manifest: manifest(id),
+    permissions: [],
+    assetCount: 0,
     errors: [],
     warnings,
   };
@@ -48,6 +50,8 @@ const invalid: ModulePackLoadResult = {
   dirName: 'broken.pack',
   enabled: true,
   status: 'invalid',
+  permissions: [],
+  assetCount: 0,
   errors: [{ path: 'id', code: 'folder-mismatch', message: 'mismatch' }],
   warnings: [],
 };
@@ -144,7 +148,16 @@ describe('loadDeclarativeModulePacks', () => {
     const host = createFakeHost({
       listModulePacks: async () =>
         scan([
-          { dirName: 'bad.pack', enabled: true, status: 'ok', manifest: breaking, errors: [], warnings: [] },
+          {
+            dirName: 'bad.pack',
+            enabled: true,
+            status: 'ok',
+            manifest: breaking,
+            permissions: [],
+            assetCount: 0,
+            errors: [],
+            warnings: [],
+          },
           ok('acme.tools'),
         ]),
     });

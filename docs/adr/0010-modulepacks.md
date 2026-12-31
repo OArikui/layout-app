@@ -122,11 +122,12 @@ are listed explicitly as documented schema limitations there.
 | `modules[].shortcut` | no | Key combo using the app keymap syntax (`shift+f5`, `ctrl+alt+t`, `Shift+F5`, `Ctrl+,`, …; case-insensitive, symbol keys allowed); at most 80 chars; duplicate shortcuts within a pack are rejected after normalization. |
 | `modules[].keymap` | no | Array of at most 64 `{ key, command }`; `key` is a key combo, `command` is a local command id (`[A-Za-z][A-Za-z0-9._-]*`). |
 | `modules[].settings` | no | At most 32 T12 `SettingSection[]`: unique section ids, non-empty `fields` (at most 64), unique field keys, types `boolean \| enum \| string \| number \| font`, ja/en labels and descriptions, at most 64 `options`, defaults consistent with the type/range/enum options. |
-| `permissions` | no | Declared-only array of at most 7 entries from the provisional vocabulary `tray`, `notifications`, `server:loopback`, `server:public`, `network`, `schedule`, `fs:data`; duplicates rejected. Nothing is granted or enforced in M1. |
+| `assets` | no | Declared explicit list of regular files (no directories or globs), at most 256 entries. Each path is a safe pack-relative path (no absolute paths, `..`, backslashes, empty segments or leading/trailing whitespace) and cannot equal `modulepack.json` or a `modules[].entry` (case-insensitive; `asset-conflict`). Duplicate paths (including case-only differences) are rejected (`duplicate`). Assets may be targets of `integrity.files`. Added in M3a. |
+| `permissions` | no | Declared-only array of at most 2 unique entries from `commands`, `settings`. Reserved capabilities `files` and `network` are rejected with `reserved-permission` until M3c; other values fail with `invalid-permission`. Nothing is granted or enforced. M3a replaced the provisional M1 vocabulary (`tray`, `notifications`, …); existing manifests using it must migrate. |
 | `integrity` | no | `{ algorithm: 'sha256', files: Record<safe path, 64 lowercase hex> }` with at least one file. |
 
 - Array limits (`modules`, `keymap`, `settings` sections/fields/options,
-  `permissions`) return `too-many` in the validator and carry matching
+  `assets`, `permissions`) return `too-many` in the validator and carry matching
   `maxItems` in the JSON Schema.
 
 - **Unknown fields are rejected at every level** (root, module, binding, setting
@@ -162,7 +163,7 @@ are listed explicitly as documented schema limitations there.
   - **Limits:** cap archive/entry count, per-file and total uncompressed size,
     compression ratio and manifest size before extraction. Reject duplicate or
     case-insensitively colliding names (Windows) and any file not referenced by
-    the pack unless explicitly allowed by a future manifest field.
+    the pack; M3a makes the `assets` list the explicit way to reference extra files.
   - **Verification:** validate `modulepack.json` and optional `integrity` hashes
     before any pack code can run. Extract into a fresh temporary directory under
     the `modulepacks` category and move it into place atomically only after
@@ -415,6 +416,54 @@ and permission enforcement remain out of scope; `yauzl@3.4.0` (MIT) and its `pen
 - **Test hook:** `LAYOUTAPP_E2E_MODULEPACK_IMPORT` is honored only when main was launched in
   E2E mode (`e2e=1`); normal production launches ignore it.
 
+### M3a 実装メモ (2027-01-01)
+
+M3a adds the manifest declarations `assets` and `permissions` and threads them through validation,
+the schema, loader, importer and Settings UI. No pack code is imported, evaluated or executed, no
+`keymap[]` entry is registered (M3b), and no file/network permission API exists (M3c).
+
+- **Manifest validator (`src/shared/modulepack.ts`) and JSON Schema:**
+  - `assets?: string[]` (max 256, additive field; **no `apiVersion` bump**). Every entry must pass
+    `isSafePackPath`, have no leading/trailing whitespace and contain no glob characters
+    (`* ? [ ] { }`). Directories and globs are not allowed: each file is listed explicitly. Exact
+    and case-only duplicates fail with `duplicate`; conflicts (case-insensitive) with
+    `modulepack.json` or any `modules[].entry` fail with `asset-conflict`. Assets may be listed in
+    `integrity.files` so their hashes are verified by the existing integrity rules. `assets`
+    paths are checked with `invalid-path` for unsafe paths.
+  - `permissions?: string[]` (max 2, unique). Accepted values are `commands` and `settings`.
+    `files` and `network` are reserved and rejected with `reserved-permission`; other values
+    fail with `invalid-permission`.
+  - Omitting either field is equivalent to an empty array; existing manifests without them stay
+    valid (except manifests using the provisional M1 permission vocabulary, which M3a replaces).
+  - JSON Schema parity is covered by the shared ajv corpus; cross-field rules JSON Schema cannot
+    express (case-insensitive asset duplicates, conflicts with manifest/entries) are listed in
+    `SCHEMA_LIMITATIONS` in `tests/unit/modulepack.test.ts`.
+- **Loader (`src/main/modulepacks.ts`):** each asset is checked with `lstat` (symlinks rejected),
+  must be an existing regular file inside the pack, respects `MAX_MODULE_PACK_FILE_BYTES` per file
+  and the total uncompressed size limit, and participates in optional `integrity` hash checks.
+  Missing assets fail the pack as invalid with `missing-asset`; oversized assets use
+  `asset-too-large` / `assets-too-large`. `ModulePackLoadResult` adds metadata only:
+  `permissions: PackPermission[]` and `assetCount: number` (paths and content are never returned;
+  invalid packs return `[]` / `0`).
+- **Importer (`src/main/modulepack-import.ts`):** `assets` joins the referenced-file allow-list
+  for both archive extraction and folder copy, so undeclared files still fail with
+  `unreferenced-file`, and existing entry/size/ratio/depth limits apply unchanged. Missing
+  declared assets use the dedicated `missing-asset` import reason (`asset-too-large` maps to
+  `file-too-large`, `assets-too-large` to `total-too-large`). `ModulePackImportSummary` adds
+  `permissions` so the confirmation dialog can show them.
+- **Settings UI / i18n:** each pack row shows declared permissions (or a none label) and only the
+  asset count; the import confirmation dialog adds a permissions row. ja/en strings and error
+  messages added. The existing “execution not supported yet” notice is unchanged.
+- **Design decisions / open points:** permissions are currently pack-level; whether they should
+  become per-module is tracked in `docs/open-questions.md`. Assets intentionally have no extension
+  allow-list yet (also tracked there). The prompt's conflict list mentioned integrity-declared
+  files, but since assets may be integrity targets, assets in `integrity.files` are allowed and
+  verified rather than rejected as conflicts.
+- **Next (M3b/M3c):** M3b runs modules in a sandboxed iframe (without `allow-same-origin`) and
+  registers `keymap[]` only once commands have a receiver. M3c adds file/network APIs and activates
+  the reserved `files` / `network` permissions. No execution or permission enforcement happens in
+  M3a.
+
 ## Example manifest (two modules)
 
 ```json
@@ -467,7 +516,8 @@ and permission enforcement remain out of scope; `yauzl@3.4.0` (MIT) and its `pen
       "shortcut": "shift+f6"
     }
   ],
-  "permissions": ["notifications"],
+  "assets": ["assets/icon.png", "assets/data/info.json"],
+  "permissions": ["commands", "settings"],
   "integrity": {
     "algorithm": "sha256",
     "files": {

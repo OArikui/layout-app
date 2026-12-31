@@ -554,6 +554,119 @@ describe('module pack archive preparation', () => {
     });
   });
 
+  it('imports declared assets from archives and rejects undeclared, missing and malicious assets', async () => {
+    const manifest = manifestFor('acme.tools', {
+      assets: ['assets/icon.txt', 'assets/data/info.json'],
+      permissions: ['commands', 'settings'],
+    });
+    const archive = await writeArchive([
+      { name: 'modulepack.json', data: JSON.stringify(manifest) },
+      { name: 'modules/scratchpad.js', data: ENTRY },
+      { name: 'assets/icon.txt', data: 'icon-bytes' },
+      { name: 'assets/data/info.json', data: '{"ok":true}' },
+    ]);
+    const harness = makeHarness();
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.summary.permissions).toEqual(['commands', 'settings']);
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(
+      await readFile(join(harness.packsDir, 'acme.tools', 'assets', 'icon.txt'), 'utf8'),
+    ).toBe('icon-bytes');
+    expect((await scanModulePacks(harness.packsDir)).packs[0]).toMatchObject({
+      dirName: 'acme.tools',
+      status: 'ok',
+      permissions: ['commands', 'settings'],
+      assetCount: 2,
+    });
+
+    await expectFailure(
+      [
+        { name: 'modulepack.json', data: JSON.stringify(manifest) },
+        { name: 'modules/scratchpad.js', data: ENTRY },
+        { name: 'assets/undeclared.txt', data: 'nope' },
+      ],
+      'unreferenced-file',
+    );
+    await expectFailure(
+      [
+        { name: 'modulepack.json', data: JSON.stringify(manifest) },
+        { name: 'modules/scratchpad.js', data: ENTRY },
+      ],
+      'missing-asset',
+    );
+    await expectFailure(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', { assets: ['../escape.txt'] }),
+      }),
+      'manifest-invalid',
+    );
+    await expectFailure(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', { assets: ['/absolute.txt'] }),
+      }),
+      'manifest-invalid',
+    );
+    await expectFailure(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', { assets: ['assets/Icon.txt'] }),
+        extra: [
+          { name: 'assets/Icon.txt', data: 'ok' },
+          { name: 'assets/icon.txt', data: 'collision' },
+        ],
+      }),
+      'case-collision',
+    );
+    await expectFailure(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', { assets: ['assets/icon.txt'] }),
+        extra: [
+          {
+            name: 'assets/icon.txt',
+            data: Buffer.alloc(MAX_MODULE_PACK_FILE_BYTES + 1),
+          },
+        ],
+      }),
+      'file-too-large',
+    );
+  });
+
+  it('imports assets from a folder and rejects undeclared folder files', async () => {
+    const source = join(root, 'folder.assets');
+    await mkdir(join(source, 'modules'), { recursive: true });
+    await mkdir(join(source, 'assets'), { recursive: true });
+    await writeFile(
+      join(source, 'modulepack.json'),
+      JSON.stringify(manifestFor('folder.assets', { assets: ['assets/icon.txt'] })),
+      'utf8',
+    );
+    await writeFile(join(source, 'modules', 'scratchpad.js'), ENTRY, 'utf8');
+    await writeFile(join(source, 'assets', 'icon.txt'), 'icon-bytes', 'utf8');
+
+    const harness = makeHarness();
+    const prepared = await harness.installer.prepare(source);
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+        ok: true,
+      });
+    }
+    expect(
+      await readFile(join(harness.packsDir, 'folder.assets', 'assets', 'icon.txt'), 'utf8'),
+    ).toBe('icon-bytes');
+
+    await writeFile(join(source, 'assets', 'extra.txt'), 'extra', 'utf8');
+    const unreferenced = await makeHarness().installer.prepare(source);
+    expect(unreferenced).toMatchObject({ ok: false, reason: 'unreferenced-file' });
+    await rm(join(source, 'assets', 'extra.txt'));
+    await rm(join(source, 'assets', 'icon.txt'));
+    const missing = await makeHarness().installer.prepare(source);
+    expect(missing).toMatchObject({ ok: false, reason: 'missing-asset' });
+  });
+
   it('rejects a folder containing symlinks, special names or unreferenced files', async () => {
     const source = await writeFolderPack(root, 'folder.source');
     await writeFile(join(source, 'extra.js'), 'extra', 'utf8');

@@ -50,6 +50,8 @@ const SAMPLE_RESULT: ModulePackLoadResult = {
       },
     ],
   },
+  permissions: ['commands'],
+  assetCount: 2,
   errors: [],
   warnings: [],
 };
@@ -101,10 +103,12 @@ describe('IPC listModulePacks handler', () => {
     expect(listModulePacks).toHaveBeenCalledTimes(1);
     expect(listModulePacks).toHaveBeenCalledWith();
     expect(Object.keys(SAMPLE_RESULT).sort()).toEqual([
+      'assetCount',
       'dirName',
       'enabled',
       'errors',
       'manifest',
+      'permissions',
       'status',
       'warnings',
     ]);

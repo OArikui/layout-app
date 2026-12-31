@@ -121,8 +121,13 @@ module layout and an invalid pack folder if checking diagnostics.
 - [ ] **Uninstall and cleanup.** Uninstall a non-built-in pack from Settings > モジュールパック, confirm the
       dialog, and verify its folder and `editors.<packId>/...` settings namespaces are gone; a saved layout
       using it shows the missing-module placeholder after restart/reload. Built-in cannot be uninstalled.
+- [ ] **Assets and permissions declarations.** Add `"assets": ["assets/icon.png"]` and
+      `"permissions": ["commands", "settings"]` to a valid pack (with the file present), import or reload it:
+      the pack detail and import confirmation show the declared permissions and only the asset count in
+      ja/en. Remove the asset file to see the invalid `missing-asset` diagnostic; undeclared files are still
+      rejected on import. `files` / `network` appear as reserved errors, and no code runs.
 - [ ] **Unsafe input rejection.** Try an invalid archive/folder (path traversal, symlink/junction, encrypted
-      or oversized entry, missing manifest/entry, integrity mismatch): it is rejected with a localized error
+      or oversized entry, missing manifest/entry/asset, integrity mismatch): it is rejected with a localized error
       and no partial pack appears in `modulepacks`.
 ## Installer and uninstaller (packaged build)
 

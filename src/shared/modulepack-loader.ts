@@ -7,6 +7,7 @@ import type {
   ModulePackErrorCode,
   ModulePackManifest,
   ModulePackValidationError,
+  PackPermission,
 } from './modulepack';
 
 /** Hard cap for `modulepack.json` bytes, checked before the file is read/parsed. */
@@ -44,6 +45,9 @@ export type ModulePackLoadErrorCode =
   | 'invalid-encoding'
   | 'folder-mismatch'
   | 'missing-entry'
+  | 'missing-asset'
+  | 'asset-too-large'
+  | 'assets-too-large'
   | 'missing-integrity-file'
   | 'integrity-mismatch'
   | 'pack-too-large'
@@ -64,6 +68,10 @@ export interface ModulePackLoadResult {
   status: 'ok' | 'invalid';
   /** Present only when `status` is `ok`; colliding shortcuts are already removed. */
   manifest?: ModulePackManifest;
+  /** Declared-only permissions metadata (empty for invalid packs or none declared). */
+  permissions: PackPermission[];
+  /** Number of declared assets only; asset paths and contents are never added here. */
+  assetCount: number;
   errors: ModulePackLoadError[];
   warnings: string[];
 }
@@ -114,6 +122,7 @@ export type ModulePackImportErrorReason =
   | 'nested-root-folder'
   | 'manifest-invalid'
   | 'missing-entry'
+  | 'missing-asset'
   | 'missing-integrity-file'
   | 'unreferenced-file'
   | 'integrity-mismatch'
@@ -151,6 +160,8 @@ export interface ModulePackImportSummary {
   version: string;
   author: string | null;
   moduleCount: number;
+  /** Declared-only permissions shown in the import confirmation. */
+  permissions: PackPermission[];
   replacesExisting: boolean;
   existingVersion: string | null;
   downgrade: boolean;

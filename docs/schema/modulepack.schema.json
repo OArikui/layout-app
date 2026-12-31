@@ -49,12 +49,19 @@
       "maxItems": 64,
       "items": { "$ref": "#/$defs/module" }
     },
+    "assets": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/assetPath" },
+      "description": "Explicit pack-relative asset files (no directories or globs). Declared only; nothing is executed."
+    },
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 7,
+      "maxItems": 2,
       "items": { "$ref": "#/$defs/permission" },
-      "description": "Declarations only. M1 never grants or enforces permissions (M3)."
+      "description": "Declarations only. M3a never grants or enforces permissions; files/network are reserved for M3c."
     },
     "integrity": { "$ref": "#/$defs/integrity" }
   },
@@ -194,15 +201,14 @@
       ]
     },
     "permission": {
-      "enum": [
-        "tray",
-        "notifications",
-        "server:loopback",
-        "server:public",
-        "network",
-        "schedule",
-        "fs:data"
-      ]
+      "enum": ["commands", "settings"]
+    },
+    "assetPath": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^(?:(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)/)*(?:(?!\\.\\.?(?:/|$))(?![^/]*[. ](?:/|$))[^/\\\\:\\p{Cc}]+)$",
+      "not": { "pattern": "[*?\\[\\]{}]|^\\s|\\s$" },
+      "description": "Safe pack-relative file path: no globs or surrounding whitespace, segments must not be empty, '.', '..' or end in a dot/space; no backslashes, colons, control characters or absolute paths."
     },
     "integrity": {
       "type": "object",

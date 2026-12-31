@@ -1,7 +1,9 @@
 // Import confirmation dialog (M2c): shows the staged pack summary and warnings
 // using the project's widgets. The renderer only sends the token back to main.
 import type { ModulePackImportSummary } from '../../shared/modulepack-loader';
+import type { PackPermission } from '../../shared/modulepack';
 import { getLang, t } from '../i18n';
+import type { Key } from '../i18n';
 import { createButton } from '../ui/button';
 import { captureFocusArea, restoreFocus } from '../ui/focus-restore';
 
@@ -16,6 +18,13 @@ function h<K extends keyof HTMLElementTagNameMap>(
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+function permissionsLabel(permissions: readonly PackPermission[]): string {
+  if (permissions.length === 0) return t('settings.modulepacks.permissionsNone');
+  return permissions
+    .map((permission) => t(`settings.modulepacks.permission.${permission}` as Key))
+    .join(', ');
 }
 
 function detailRow(label: string, value: string, dataKey: string): HTMLElement {
@@ -58,6 +67,11 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
       'author',
     ),
     detailRow(t('settings.modulepacks.modules'), String(summary.moduleCount), 'modules'),
+    detailRow(
+      t('settings.modulepacks.permissions'),
+      permissionsLabel(summary.permissions),
+      'permissions',
+    ),
   );
   if (summary.replacesExisting) {
     if (summary.existingVersion !== null) {

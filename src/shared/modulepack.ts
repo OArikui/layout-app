@@ -19,19 +19,13 @@ export const MAX_MODULE_KEYMAP = 64;
 export const MAX_MODULE_SETTINGS_SECTIONS = 32;
 export const MAX_SETTING_FIELDS = 64;
 export const MAX_SETTING_OPTIONS = 64;
+export const MAX_PACK_ASSETS = 256;
 export const RESERVED_PACK_IDS: ReadonlyArray<string> = ['builtin'];
 
-/** Initial permission vocabulary. M1 only validates declarations; nothing is enforced yet. */
-export const PACK_PERMISSIONS = [
-  'tray',
-  'notifications',
-  'server:loopback',
-  'server:public',
-  'network',
-  'schedule',
-  'fs:data',
-] as const;
+/** M3 permission vocabulary (declarations only). File/network permissions arrive in M3c. */
+export const PACK_PERMISSIONS = ['commands', 'settings'] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
+export const RESERVED_PACK_PERMISSIONS = ['files', 'network'] as const;
 export const MAX_PACK_PERMISSIONS = PACK_PERMISSIONS.length;
 
 export interface LocalizedText {
@@ -101,6 +95,8 @@ export interface ModulePackManifest {
   license?: string;
   homepage?: string;
   modules: ModulePackModule[];
+  /** Explicit pack-relative non-code files (icons, data, ...). Declared only in M3a. */
+  assets?: string[];
   /** Declared-only capability requests; M3 decides prompts and enforcement. */
   permissions?: PackPermission[];
   integrity?: ModulePackIntegrity;
@@ -121,7 +117,9 @@ export type ModulePackErrorCode =
   | 'invalid-shortcut'
   | 'invalid-keymap'
   | 'invalid-setting'
+  | 'reserved-permission'
   | 'invalid-permission'
+  | 'asset-conflict'
   | 'invalid-integrity'
   | 'too-many';
 
@@ -586,6 +584,15 @@ function validatePermissions(ctx: ValidateContext, value: unknown, path: string)
   for (let i = 0; i < value.length; i += 1) {
     const entry = value[i];
     const at = `${path}[${i}]`;
+    if (typeof entry === 'string' && (RESERVED_PACK_PERMISSIONS as readonly string[]).includes(entry)) {
+      fail(
+        ctx,
+        at,
+        'reserved-permission',
+        `Permission "${entry}" is reserved and not supported yet`,
+      );
+      continue;
+    }
     if (typeof entry !== 'string' || !(PACK_PERMISSIONS as readonly string[]).includes(entry)) {
       fail(ctx, at, 'invalid-permission', `Unknown permission (allowed: ${PACK_PERMISSIONS.join(', ')})`);
       continue;
@@ -594,6 +601,58 @@ function validatePermissions(ctx: ValidateContext, value: unknown, path: string)
       fail(ctx, at, 'duplicate', `Duplicate permission "${entry}"`);
     } else {
       seen.add(entry);
+    }
+  }
+}
+
+const GLOB_RE = /[*?[\]{}]/;
+
+function validateAssets(
+  ctx: ValidateContext,
+  value: unknown,
+  path: string,
+  conflicts: ReadonlySet<string>,
+): void {
+  if (!Array.isArray(value)) {
+    fail(ctx, path, 'invalid-path', 'assets must be an array of pack-relative file paths');
+    return;
+  }
+  if (value.length > MAX_PACK_ASSETS) {
+    fail(ctx, path, 'too-many', `assets may list at most ${MAX_PACK_ASSETS} files`);
+    return;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < value.length; i += 1) {
+    const entry = value[i];
+    const at = `${path}[${i}]`;
+    if (
+      typeof entry !== 'string' ||
+      entry !== entry.trim() ||
+      GLOB_RE.test(entry) ||
+      !isSafePackPath(entry)
+    ) {
+      fail(
+        ctx,
+        at,
+        'invalid-path',
+        'Asset must be a safe pack-relative file path (no globs, no surrounding whitespace)',
+      );
+      continue;
+    }
+    const key = entry.toLowerCase();
+    if (conflicts.has(key)) {
+      fail(
+        ctx,
+        at,
+        'asset-conflict',
+        `Asset "${entry}" conflicts with the manifest or a module entry`,
+      );
+      continue;
+    }
+    if (seen.has(key)) {
+      fail(ctx, at, 'duplicate', `Duplicate asset "${entry}"`);
+    } else {
+      seen.add(key);
     }
   }
 }
@@ -648,6 +707,7 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
       'license',
       'homepage',
       'modules',
+      'assets',
       'permissions',
       'integrity',
     ],
@@ -737,6 +797,17 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
     }
   }
 
+  if (raw.assets !== undefined) {
+    const conflicts = new Set<string>([MODULE_PACK_MANIFEST_FILE.toLowerCase()]);
+    if (Array.isArray(raw.modules)) {
+      for (const mod of raw.modules) {
+        if (isRecord(mod) && typeof mod.entry === 'string') {
+          conflicts.add(mod.entry.toLowerCase());
+        }
+      }
+    }
+    validateAssets(ctx, raw.assets, 'assets', conflicts);
+  }
   if (raw.permissions !== undefined) validatePermissions(ctx, raw.permissions, 'permissions');
   if (raw.integrity !== undefined) validateIntegrity(ctx, raw.integrity, 'integrity');
 

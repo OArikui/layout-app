@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1〜M2c 実装済み。コード実行は M3 で未実装）
+## 8. モジュール / モジュールパック設計（M1〜M3a 実装済み。コード実行は M3b 以降で未実装）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -220,9 +220,10 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   `src/shared/modulepack.ts`（`validateModulePack` / `parseModulePack`、DOM/Node 非依存）。ID 規則
   （`author.name`・`builtin` 予約）、ja/en 名・タイトル、semver、`apiVersion: 1`、モジュール一覧
   （一意 ID・セグメント単位で検査する安全な相対 `.js` エントリ・大小文字/記号キー対応のショートカット/
-  キーマップ・T12 設定）、宣言のみの `permissions`、任意の `integrity`（sha256）を検証し、未知フィールドを
-  全階層で拒否する。配列上限（`modules` 64・`keymap` 64・`settings` 32 節・節あたり `fields` 64・
-  フィールドあたり `options` 64・`permissions` 7）は検証器の `too-many` とスキーマの `maxItems` が一致。
+  キーマップ・T12 設定）、宣言のみの `permissions`、明示ファイル一覧の `assets`、任意の `integrity`（sha256）を
+  検証し、未知フィールドを全階層で拒否する。配列上限（`modules` 64・`keymap` 64・`settings` 32 節・節あたり
+  `fields` 64・フィールドあたり `options` 64・`assets` 256・`permissions` 2）は検証器の `too-many` と
+  スキーマの `maxItems` が一致。
   先頭の UTF-8 BOM（U+FEFF）だけを除去してから JSON 解析する。スキーマと検証器の判定一致は ajv を使った
   共有コーパスの単体テストで確認し、スキーマで表現できない規則は除外リストに理由付きで明記する。
   エラーは `path` / `code` / メッセージを持つ。
@@ -230,7 +231,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   リンク禁止・サイズ/件数上限・検証後の配置を実装済み（詳細は M2c 節）。保存先カテゴリ `modulepacks` を追加
   （`<base>/modulepacks`、Storage 画面に表示、`modulepack.` 名はこのカテゴリへ）。
 - **M1 の対象外**: パック走査、`import()`、インストール/アンインストール UI、コード実行、権限の許可・強制。
-  `permissions` は宣言の検証のみ。
+  `permissions` は宣言の検証のみ（M3a で語彙を `commands` / `settings` に変更、`files` / `network` は予約）。
 
 **M2a 実装済み: 読み取り専用ローダーと宣言のみのプレースホルダー**:
 
@@ -317,12 +318,30 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   上書き環境変数 `LAYOUTAPP_E2E_MODULEPACK_IMPORT` は main が E2E モード（`e2e=1`）のときだけ
   有効にする。
 
+**M3a 実装済み: マニフェストの `assets` / `permissions` 宣言（コード実行なし）**:
+
+- `assets?: string[]`（最大 256、`apiVersion` は 1 のまま加算的変更）: 通常ファイルを 1 つずつ明示する
+  パック相対パス。安全パス・先頭末尾空白なし・グロブ文字なし、完全一致および大小文字無視の重複を
+  `duplicate`、`modulepack.json` / `modules[].entry` との大小文字無視の衝突を `asset-conflict` で拒否する。
+  `integrity.files` の対象にでき、ハッシュ検証される。省略時は空配列と同じで既存マニフェストは有効。
+- `permissions?: string[]`（最大 2、重複不可）: 受理値は `commands` / `settings`。`files` / `network` は
+  予約語として `reserved-permission`、それ以外は `invalid-permission`。M1 の暫定語彙は置き換え。
+  宣言の検証のみで許可・強制はしない。
+- ローダーは各 asset を `lstat`（symlink 拒否）・通常ファイル・存在・`MAX_MODULE_PACK_FILE_BYTES`・
+  合計サイズ上限で検証し、欠落は `missing-asset` で invalid。`listModulePacks()` の各結果に
+  メタデータ `permissions` と `assetCount` のみ追加（パスや中身は返さない、invalid は `[]` / `0`）。
+- インポーターは `assets` を参照済みファイル許可集合に加え、未宣言ファイルは従来どおり
+  `unreferenced-file`。欠落は専用理由 `missing-asset`（サイズ超過は `file-too-large` / `total-too-large`）。
+  確認ダイアログ用 summary に `permissions` を追加。設定画面は権限と asset 件数のみ表示（ja/en）。
+- M3b で iframe サンドボックス（`allow-same-origin` なし）と `keymap[]` 実登録、M3c でファイル/ネットワーク
+  API と予約権限の有効化を予定。詳細は ADR-0010「M3a 実装メモ」。
+
 **実行 API（v0.2.0 済み）**: `EditorDef` は任意 `settings?: SettingSection[]` を持てる。
 `EditorContext.settings`（`get/onChange`、購読は `Screen` が dispose 時に解除）。スキーマから設定画面を
 自動生成し、保存は **`editors.<保存 ID>`（種別単位）**。未登録のモジュール ID を含むレイアウトは壊さず
 代替表示。組み込みモジュール（note / clock / info / empty + 時計設定など）もこの API を通る。
 
-**未実装（M3 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
+**未実装（M3b 以降 / 将来）**: `modulepacks/` のコード実行を伴う読み込み、renderer `import()`、専用プロトコル、
 モジュール `keymap[]` の登録、モジュール用サンドボックス、権限の許可・強制。M2a で読み取り専用
 ローダーと宣言のみのプレースホルダー、M2b で設定画面の一覧と有効/無効化、M2c でフォルダ/zip の
 インストールとアンインストールを追加したが、**コードは依然として実行しない。ランタイムとしては将来の方針のまま。**
@@ -330,7 +349,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:
 
-- `id` / `name` / `version` / `apiVersion` / `minAppVersion` / `modules[]` / `permissions?` / `integrity?`
+- `id` / `name` / `version` / `apiVersion` / `minAppVersion` / `modules[]` / `assets?` / `permissions?` / `integrity?`
 - `modules[]`: `id`・`title`(ja/en)・`entry`・`shortcut`・`keymap`・`settings?: SettingSection[]`
 - `SettingField` は `boolean | enum | string | number | font`、ja/en `label` / `description`、`default`、
   `options` / `min` / `max` / `step`。ラベルは ja/en record（i18n key は現状不可; open-questions）。

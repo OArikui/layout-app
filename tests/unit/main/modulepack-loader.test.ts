@@ -1,11 +1,16 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { scanModulePacks } from '../../../src/main/modulepacks';
-import { MAX_MODULE_PACK_MANIFEST_BYTES, MAX_MODULE_PACKS } from '../../../src/shared/modulepack-loader';
+import {
+  MAX_MODULE_PACK_FILE_BYTES,
+  MAX_MODULE_PACK_MANIFEST_BYTES,
+  MAX_MODULE_PACK_TOTAL_BYTES,
+  MAX_MODULE_PACKS,
+} from '../../../src/shared/modulepack-loader';
 
 let root: string;
 
@@ -162,6 +167,124 @@ describe('scanModulePacks', () => {
     const scan = await scanModulePacks(root);
     expect(scan.packs[0]?.status).toBe('invalid');
     expect(errorsOf(scan.packs[0] ?? { errors: [] })).toContain('missing-entry@modules[0].entry');
+  });
+
+  it('loads declared assets with integrity and returns only metadata', async () => {
+    const assetContent = 'asset fixture content';
+    await writePack(
+      'acme.tools',
+      manifestFor('acme.tools', {
+        permissions: ['commands', 'settings'],
+        assets: ['assets/icon.txt', 'assets/data/info.json'],
+        integrity: {
+          algorithm: 'sha256',
+          files: { 'assets/icon.txt': sha256(assetContent) },
+        },
+      }),
+      {
+        entries: {
+          'modules/scratchpad.js': ENTRY_CONTENT,
+          'assets/icon.txt': assetContent,
+          'assets/data/info.json': '{}',
+        },
+      },
+    );
+    const scan = await scanModulePacks(root);
+    const pack = scan.packs[0];
+    expect(pack?.status).toBe('ok');
+    expect(pack?.errors).toEqual([]);
+    expect(pack?.permissions).toEqual(['commands', 'settings']);
+    expect(pack?.assetCount).toBe(2);
+    // Only metadata crosses the loader result: no asset contents or absolute paths.
+    expect(JSON.stringify(pack)).not.toContain(root);
+    expect(JSON.stringify(pack)).not.toContain(assetContent);
+  });
+
+  it('rejects missing, non-regular and oversized assets', async () => {
+    await writePack(
+      'missing.pack',
+      manifestFor('missing.pack', { assets: ['assets/absent.txt'] }),
+    );
+    const dir = await writePack(
+      'directory.pack',
+      manifestFor('directory.pack', { assets: ['assets/folder'] }),
+    );
+    await mkdir(join(dir, 'assets', 'folder'), { recursive: true });
+    const bigDir = await writePack(
+      'big.pack',
+      manifestFor('big.pack', { assets: ['assets/big.bin'] }),
+    );
+    await mkdir(join(bigDir, 'assets'), { recursive: true });
+    const bigFile = join(bigDir, 'assets', 'big.bin');
+    await writeFile(bigFile, '', 'utf8');
+    await truncate(bigFile, MAX_MODULE_PACK_FILE_BYTES + 1);
+
+    const scan = await scanModulePacks(root);
+    const missing = scan.packs.find((pack) => pack.dirName === 'missing.pack');
+    const directory = scan.packs.find((pack) => pack.dirName === 'directory.pack');
+    const big = scan.packs.find((pack) => pack.dirName === 'big.pack');
+    expect(missing?.status).toBe('invalid');
+    expect(errorsOf(missing ?? { errors: [] })).toContain('missing-asset@assets[0]');
+    expect(directory?.status).toBe('invalid');
+    expect(errorsOf(directory ?? { errors: [] })).toContain('missing-asset@assets[0]');
+    expect(big?.status).toBe('invalid');
+    expect(errorsOf(big ?? { errors: [] })).toContain('asset-too-large@assets[0]');
+    expect(missing?.permissions).toEqual([]);
+    expect(missing?.assetCount).toBe(0);
+  });
+
+  it('rejects assets whose total size exceeds the limit', async () => {
+    const assets = Array.from({ length: 5 }, (_, i) => `assets/f${i}.bin`);
+    const dir = await writePack('total.pack', manifestFor('total.pack', { assets }));
+    await mkdir(join(dir, 'assets'), { recursive: true });
+    for (const asset of assets) {
+      const file = join(dir, ...asset.split('/'));
+      await writeFile(file, '', 'utf8');
+      await truncate(file, MAX_MODULE_PACK_FILE_BYTES);
+    }
+    expect(5 * MAX_MODULE_PACK_FILE_BYTES).toBeGreaterThan(MAX_MODULE_PACK_TOTAL_BYTES);
+    const scan = await scanModulePacks(root);
+    const pack = scan.packs.find((candidate) => candidate.dirName === 'total.pack');
+    expect(pack?.status).toBe('invalid');
+    expect(errorsOf(pack ?? { errors: [] })).toContain('assets-too-large@assets');
+  });
+
+  it('rejects a symlinked asset and an asset integrity mismatch', async () => {
+    const outside = join(root, 'outside-asset.txt');
+    await writeFile(outside, 'outside', 'utf8');
+    const linkDir = await writePack(
+      'link.pack',
+      manifestFor('link.pack', { assets: ['assets/link.txt'] }),
+    );
+    await mkdir(join(linkDir, 'assets'), { recursive: true });
+    let linked = true;
+    try {
+      await symlink(outside, join(linkDir, 'assets', 'link.txt'), 'file');
+    } catch {
+      linked = false;
+    }
+    await writePack(
+      'mismatch-asset.pack',
+      manifestFor('mismatch-asset.pack', {
+        assets: ['assets/icon.txt'],
+        integrity: {
+          algorithm: 'sha256',
+          files: { 'assets/icon.txt': '0'.repeat(64) },
+        },
+      }),
+      { entries: { 'modules/scratchpad.js': ENTRY_CONTENT, 'assets/icon.txt': 'real' } },
+    );
+    const scan = await scanModulePacks(root);
+    if (linked) {
+      const link = scan.packs.find((pack) => pack.dirName === 'link.pack');
+      expect(link?.status).toBe('invalid');
+      expect(errorsOf(link ?? { errors: [] })).toContain('symlink@assets/link.txt');
+    }
+    const mismatch = scan.packs.find((pack) => pack.dirName === 'mismatch-asset.pack');
+    expect(mismatch?.status).toBe('invalid');
+    expect(errorsOf(mismatch ?? { errors: [] })).toContain(
+      'integrity-mismatch@integrity.files["assets/icon.txt"]',
+    );
   });
 
   it('rejects an oversized manifest before parsing', async () => {
