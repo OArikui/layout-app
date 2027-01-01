@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import Ajv2020 from 'ajv/dist/2020';
 import {
   compareSemver,
+  effectiveModulePermissions,
+  moduleDeclaredPermissions,
+  unusedPackPermissions,
   isValidKeyCombo,
   isValidModuleId,
   isValidPackId,
@@ -21,7 +24,10 @@ import {
   parseModulePack,
   validateModulePack,
 } from '../../src/shared/modulepack';
-import type { ModulePackValidationResult } from '../../src/shared/modulepack';
+import type {
+  ModulePackManifest,
+  ModulePackValidationResult,
+} from '../../src/shared/modulepack';
 
 function validManifest(): Record<string, unknown> {
   return {
@@ -406,6 +412,103 @@ describe('validateModulePack', () => {
     const emptyFiles = validManifest();
     emptyFiles.integrity = { algorithm: 'sha256', files: {} };
     expectError(validateModulePack(emptyFiles), 'invalid-integrity', 'integrity.files');
+  });
+
+  it('validates per-module permissions as a subset of the pack declaration (M4b)', () => {
+    const narrowed = validManifest();
+    (narrowed.modules as Array<Record<string, unknown>>)[0]!.permissions = ['commands'];
+    expect(validateModulePack(narrowed).ok).toBe(true);
+
+    const empty = validManifest();
+    (empty.modules as Array<Record<string, unknown>>)[0]!.permissions = [];
+    expect(validateModulePack(empty).ok).toBe(true);
+
+    // Outside the pack declaration: manifest invalid.
+    const widened = validManifest();
+    (widened.modules as Array<Record<string, unknown>>)[0]!.permissions = ['storage'];
+    expectError(validateModulePack(widened), 'invalid-permission', 'modules[0].permissions[0]');
+
+    // No pack declaration at all: any module permission widens.
+    const noPack = validManifest();
+    delete noPack.permissions;
+    (noPack.modules as Array<Record<string, unknown>>)[0]!.permissions = ['commands'];
+    expectError(validateModulePack(noPack), 'invalid-permission', 'modules[0].permissions[0]');
+
+    const unknown = validManifest();
+    (unknown.modules as Array<Record<string, unknown>>)[0]!.permissions = ['root-shell'];
+    expectError(validateModulePack(unknown), 'invalid-permission', 'modules[0].permissions[0]');
+
+    const duplicate = validManifest();
+    (duplicate.modules as Array<Record<string, unknown>>)[0]!.permissions = [
+      'commands',
+      'commands',
+    ];
+    expectError(validateModulePack(duplicate), 'duplicate', 'modules[0].permissions[1]');
+
+    const notArray = validManifest();
+    (notArray.modules as Array<Record<string, unknown>>)[0]!.permissions = 'commands';
+    expectError(validateModulePack(notArray), 'invalid-permission', 'modules[0].permissions');
+  });
+
+  it('resolves declared/effective module permissions and unused pack permissions (M4b)', () => {
+    const manifest = {
+      id: 'acme.tools',
+      name: { ja: 'x', en: 'x' },
+      version: '1.0.0',
+      apiVersion: 1,
+      permissions: ['commands', 'storage', 'network'],
+      network: { hosts: ['api.example.com'] },
+      modules: [
+        { id: 'panel', title: { ja: 'x', en: 'x' }, entry: 'modules/panel.js' },
+        {
+          id: 'quiet',
+          title: { ja: 'x', en: 'x' },
+          entry: 'modules/quiet.js',
+          permissions: ['storage'],
+        },
+      ],
+    } as unknown as ModulePackManifest;
+    const [panel, quiet] = manifest.modules;
+    // Omitted module permissions inherit the whole pack set.
+    expect(moduleDeclaredPermissions(manifest, panel!)).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+    expect(moduleDeclaredPermissions(manifest, quiet!)).toEqual(['storage']);
+    // Effective = declared intersected with granted.
+    expect(effectiveModulePermissions(manifest, panel!, ['storage', 'network'])).toEqual([
+      'storage',
+      'network',
+    ]);
+    expect(effectiveModulePermissions(manifest, quiet!, ['commands', 'network'])).toEqual([]);
+    // An inheriting module suppresses the over-declaration diagnostic.
+    expect(unusedPackPermissions(manifest)).toEqual([]);
+
+    const allNarrowed = {
+      ...manifest,
+      modules: [
+        { ...panel!, permissions: ['commands'] },
+        { ...quiet!, permissions: ['storage'] },
+      ],
+    } as unknown as ModulePackManifest;
+    expect(unusedPackPermissions(allNarrowed)).toEqual(['network']);
+
+    const noneUsed = {
+      ...manifest,
+      modules: [{ ...panel!, permissions: [] }],
+    } as unknown as ModulePackManifest;
+    expect(unusedPackPermissions(noneUsed)).toEqual(['commands', 'storage', 'network']);
+
+    const noPackPermissions = {
+      ...manifest,
+      permissions: undefined,
+      modules: [{ ...panel! }],
+    } as unknown as ModulePackManifest;
+    expect(moduleDeclaredPermissions(noPackPermissions, noPackPermissions.modules[0]!)).toEqual(
+      [],
+    );
+    expect(unusedPackPermissions(noPackPermissions)).toEqual([]);
   });
 
   it('validates the network declaration against the network permission (M3c-3)', () => {
@@ -868,6 +971,12 @@ function buildParityCorpus(): {
       delete raw.permissions;
       raw.assets = ['assets/icon.png'];
     }),
+    moduleCase('module permissions narrowed subset', (module) => {
+      module.permissions = ['commands'];
+    }),
+    moduleCase('module permissions empty', (module) => {
+      module.permissions = [];
+    }),
     manifestCase('all allowlisted asset extensions', (raw) => {
       raw.assets = MODULE_PACK_ASSET_EXTENSIONS.map(
         (extension) => `assets/file.${extension}`,
@@ -1165,6 +1274,12 @@ function buildParityCorpus(): {
     ),
     manifestCase('unknown permission', (raw) => {
       raw.permissions = ['root-shell'];
+    }),
+    moduleCase('module permission unknown', (module) => {
+      module.permissions = ['root-shell'];
+    }),
+    moduleCase('module permission duplicate', (module) => {
+      module.permissions = ['commands', 'commands'];
     }),
     manifestCase('network permission without declaration', (raw) => {
       raw.permissions = ['network'];
@@ -1490,12 +1605,19 @@ function buildParityCorpus(): {
     manifestCase('hidden-file-only asset name is not allowed', (raw) => {
       raw.assets = ['assets/.png'];
     }),
+    moduleCase('module permission outside pack declaration', (module) => {
+      module.permissions = ['storage'];
+    }),
   ];
 
   return { validCases, invalidCases, limitationCases };
 }
 
 const SCHEMA_LIMITATIONS: ReadonlyMap<string, string> = new Map([
+  [
+    'module permission outside pack declaration',
+    'JSON Schema cannot express that modules[].permissions is a subset of the pack permissions.',
+  ],
   [
     'secret host outside declared network hosts',
     'JSON Schema cannot express that each secret host is a subset of network.hosts.',

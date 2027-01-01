@@ -33,6 +33,7 @@ import type { TextFieldWidget } from '../ui/text-field';
 import { createToggle } from '../ui/toggle';
 import type { ToggleWidget } from '../ui/toggle';
 import { showModulePackConsentConfirm } from './modulepack-consent-confirm';
+import { createModulePermissionTable } from './modulepack-permission-table';
 import { showModulePackImportConfirm } from './modulepack-import-confirm';
 import type { SettingsStore } from './store';
 
@@ -329,6 +330,11 @@ export function createModulePacksSection(
       const confirmed = await showModulePackConsentConfirm({
         name,
         permissions: pack.permissions,
+        modules: (pack.manifest?.modules ?? []).map((mod) => ({
+          id: mod.id,
+          title: mod.title[getLang()],
+          permissions: mod.permissions ?? null,
+        })),
         networkHosts: pack.manifest?.network?.hosts ?? [],
         secrets: (pack.manifest?.secrets ?? []).map((secret) => ({
           id: secret.id,
@@ -531,7 +537,7 @@ export function createModulePacksSection(
     // The value never stays in the DOM: clear before validation and before
     // any await, so neither a failure nor a re-render can resurrect it.
     row.input.setValue('');
-    if (value.length === 0 || value.length > 4096 || /\p{Cc}/u.test(value)) {
+    if (value.length === 0 || value.length > 4096 || !/^[\x20-\x7e]+$/.test(value)) {
       showMessage(t('settings.modulepacks.secretsInvalid'), true);
       return;
     }
@@ -985,6 +991,21 @@ export function createModulePacksSection(
       }
     }
 
+    // Per-module permission table (M4b): shown whenever the pack declares
+    // permissions, so the narrowing (or inheritance) is visible without
+    // opening the consent dialog.
+    const permissionTableEl =
+      manifest !== undefined
+        ? createModulePermissionTable(
+            pack.permissions,
+            manifest.modules.map((mod) => ({
+              id: mod.id,
+              title: mod.title[lang],
+              permissions: mod.permissions ?? null,
+            })),
+          )
+        : null;
+
     const warningCount = pack.warnings.length;
     row.append(info, controls);
     rows.set(id, item);
@@ -1027,10 +1048,12 @@ export function createModulePacksSection(
       listWidgets.push(detailsButton);
       controls.append(detailsButton.el);
       item.append(row);
+      if (permissionTableEl !== null) item.append(permissionTableEl);
       if (secretsEl !== null) item.append(secretsEl);
       item.append(details);
     } else {
       item.append(row);
+      if (permissionTableEl !== null) item.append(permissionTableEl);
       if (secretsEl !== null) item.append(secretsEl);
     }
     list.append(item);

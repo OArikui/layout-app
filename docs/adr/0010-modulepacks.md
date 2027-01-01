@@ -3,9 +3,9 @@
 - Status: accepted (2026-12-20, M1); implemented through M3c-5 for v0.3.0
   (loader, import/uninstall, consent, sandboxed iframe runtime, live
   revocation, storage, network, files; see implementation notes below);
-  M4a-1 (secrets storage foundation) and M4a-2 (secret injection into
-  `network.fetch` plus `api.secrets.has`) are implemented for v0.4.0
-  (unreleased; see notes below)
+  M4a-1 (secrets storage foundation), M4a-2 (secret injection into
+  `network.fetch` plus `api.secrets.has`) and M4b (per-module permission
+  narrowing) are implemented for v0.4.0 (unreleased; see notes below)
 - Context: the UI called a window feature an “editor / エディタ”. Extending the
   app means adding new window features, and they need a distributable unit that
   can group several features and carry metadata, settings and later services.
@@ -1074,6 +1074,66 @@ bridge. `apiVersion` stays `1`.
   resolver and HTTPS transport.
 - **Still not supported:** Basic authentication and query/body injection
   (see open-questions). Per-module permission granularity stays deferred.
+
+### M4b 実装メモ (2027-01-02)
+
+M4b adds per-module permission narrowing and closes the M4a-2 review
+follow-ups. Consent and grants stay pack-wide; a module can only ever use
+less than the pack was granted. `apiVersion` stays `1`, and existing packs
+without module declarations behave exactly as before.
+
+- **Declaration:** `modules[].permissions?` must be a subset of the pack
+  `permissions` (a violation is a manifest error, `invalid-permission` at
+  `modules[i].permissions[j]`; the JSON Schema cannot express the subset
+  rule, documented as a schema limitation). Omitting it inherits every pack
+  permission; `[]` declares none. Network/secrets host scopes stay
+  pack-wide — there is no per-module host list. Changing only the
+  narrowing needs no re-consent, because it can only shrink what runs.
+- **Diagnostic:** when every module declares a narrower set and a pack
+  permission is used by none of them, the scan warns about the
+  over-declaration (consent still covers it). An inheriting module
+  suppresses the warning, since it uses the whole pack set.
+- **Enforcement:** effective permissions are
+  `(module declaration ?? pack declaration) ∩ granted`. The bridge receives
+  the effective set per module instance, and main re-checks every
+  capability call against its own served snapshot: the registry now
+  snapshots each module's declared permissions next to the declared
+  secrets, and `network.fetch` (including `auth`, which additionally needs
+  the module to declare `secrets`), `secrets.has`, `files` and `storage`
+  all carry the module id over IPC and require the permission in both the
+  live grant and the module declaration. An unknown module id is
+  `permission-denied`. Renderer-supplied permission data is never used;
+  the module id is identity only, as it already was for storage/files
+  namespacing. A hand-edited manifest changes nothing mid-launch (same
+  snapshot rule as pack code and declared secrets).
+- **UI:** the Settings pack detail and the consent confirmation dialog
+  show a module × permission table (ja/en), with a footnote when a module
+  inherits. The import confirmation does not show the table yet.
+- **Secret values are printable ASCII only** (1–4096 chars, 0x20–0x7E, no
+  surrounding whitespace), enforced in main and mirrored in the Settings
+  input check. A value is only ever sent as a header, so anything that
+  cannot be a header byte string is refused at rest instead of failing at
+  injection; entries stored before this rule are deleted by `resolve`,
+  like undecryptable ones. This supersedes the M4a-2 note that a stored
+  non-ASCII value reads as `secret-unavailable` (the injection-time check
+  remains as defense in depth).
+- **`secrets.has` is rate limited** per pack: 120 authorized calls per
+  trailing minute, then `rate-limited` (bridge error code; refused calls
+  do not consume the budget). The handler was extracted from the
+  main-process wiring into `createModulePackSecretHas` so the
+  authorization order (served → pack grant → module declaration →
+  declared id → granted id → rate limit) is unit-tested.
+- **Threat model (injection is not absolute secrecy):** even though pack
+  code never receives a plaintext value directly, a declared host that
+  reflects request headers in its response can hand the value back to the
+  pack, and an operator who is also the pack author can simply collect
+  values injected to their own server. The trust boundary is therefore
+  the host shown in the consent dialog: consenting means trusting that
+  host's operator with the secret. `secrets.has` deliberately does not
+  distinguish "not set" from "OS encryption unavailable" (both `false`).
+- **Still deferred:** true per-module consent and a grants v2 format are
+  0.5.0-or-later work (see open-questions); per-module host scopes, Basic
+  authentication and query/body injection remain unsupported.
 
 ## Example manifest (two modules)
 

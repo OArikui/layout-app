@@ -52,7 +52,12 @@ export type ModulePackSecretStoreStatusResult =
 
 /**
  * Value rules enforced in main (the settings UI trims before sending):
- * 1-4096 characters, no control characters, no surrounding whitespace.
+ * 1-4096 characters, printable ASCII only (0x20-0x7E), no surrounding
+ * whitespace. A value is only ever sent as an HTTP header (M4a-2), so
+ * anything that cannot be a header byte string is refused at rest instead
+ * of failing as `secret-unavailable` at injection time (M4b). Entries
+ * stored before this rule that no longer validate are deleted by
+ * `resolve`, exactly like undecryptable ones.
  */
 export function isValidSecretValue(value: unknown): value is string {
   return (
@@ -60,7 +65,7 @@ export function isValidSecretValue(value: unknown): value is string {
     value.length >= 1 &&
     value.length <= MAX_SECRET_VALUE_LENGTH &&
     value === value.trim() &&
-    !/\p{Cc}/u.test(value)
+    /^[\x20-\x7e]+$/.test(value)
   );
 }
 

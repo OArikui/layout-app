@@ -1,0 +1,25 @@
+{
+  "apiVersion": 1,
+  "description": { "en": "Per-module permissions fixture", "ja": "モジュール別権限フィクスチャ" },
+  "id": "acme.narrowed",
+  "modules": [
+    {
+      "entry": "modules/panel.js",
+      "id": "panel",
+      "title": { "en": "Full Panel", "ja": "全面パネル" }
+    },
+    {
+      "entry": "modules/quiet.js",
+      "id": "quiet",
+      "permissions": ["storage"],
+      "title": { "en": "Quiet Panel", "ja": "制限パネル" }
+    }
+  ],
+  "name": { "en": "Acme Narrowed", "ja": "Acme 制限" },
+  "network": { "hosts": ["api.example.com"] },
+  "permissions": ["network", "secrets", "storage"],
+  "secrets": [
+    { "hosts": ["api.example.com"], "id": "api_key", "label": { "en": "API key", "ja": "APIキー" } }
+  ],
+  "version": "1.0.0"
+}

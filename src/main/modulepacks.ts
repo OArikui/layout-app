@@ -29,7 +29,12 @@ import type {
   ModulePackLoadResult,
   ModulePackScanResult,
 } from '../shared/modulepack-loader';
-import { MODULE_PACK_MANIFEST_FILE, normalizeCombo, parseModulePack } from '../shared/modulepack';
+import {
+  MODULE_PACK_MANIFEST_FILE,
+  normalizeCombo,
+  parseModulePack,
+  unusedPackPermissions,
+} from '../shared/modulepack';
 import type { ModulePackManifest } from '../shared/modulepack';
 
 interface PackContext {
@@ -512,6 +517,16 @@ async function inspectPack(
   if (errors.length > 0) return invalid(errors);
 
   const warnings: string[] = [];
+  // Over-declaration diagnostic (M4b): every module narrows its permissions
+  // and none of them uses a pack permission, yet consent still covers it.
+  const unused = unusedPackPermissions(manifest);
+  if (unused.length > 0) {
+    warnings.push(
+      `permissions: pack declares ${unused.map((permission) => `"${permission}"`).join(', ')} ` +
+        'but no module uses it (every module declares a narrower set); ' +
+        'consider removing it from the pack declaration',
+    );
+  }
   const strippedModules = new Set<number>();
   if (!disabled) {
     for (let index = 0; index < manifest.modules.length; index += 1) {

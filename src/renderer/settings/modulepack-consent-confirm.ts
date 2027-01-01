@@ -4,6 +4,8 @@ import type { PackPermission } from '../../shared/modulepack';
 import { t } from '../i18n';
 import type { Key } from '../i18n';
 import { createButton } from '../ui/button';
+import { createModulePermissionTable } from './modulepack-permission-table';
+import type { ModulePermissionRow } from './modulepack-permission-table';
 import { captureFocusArea, restoreFocus } from '../ui/focus-restore';
 
 let nextId = 0;
@@ -24,6 +26,8 @@ export interface ModulePackConsentConfirmOptions {
   readonly permissions: readonly PackPermission[];
   /** Declared network hosts; listed under the network permission (M3c-3). */
   readonly networkHosts?: readonly string[];
+  /** Per-module narrowing shown as a table (M4b); consent stays pack-wide. */
+  readonly modules?: readonly ModulePermissionRow[];
   /** Declared secrets with destination hosts (M4a-1; labels only, never values). */
   readonly secrets?: ReadonlyArray<{
     readonly id: string;
@@ -126,6 +130,11 @@ export function showModulePackConsentConfirm(
     }
   }
   box.append(title, intro, warning, permissionTitle, list);
+  const permissionTable = createModulePermissionTable(
+    options.permissions,
+    options.modules ?? [],
+  );
+  if (permissionTable !== null) box.append(permissionTable);
 
   const actions = h('div', 'dlg-actions dlg-actions-end');
   let settled = false;

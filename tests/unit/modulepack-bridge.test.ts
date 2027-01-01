@@ -580,3 +580,64 @@ describe('bridge files methods (M3c-5)', () => {
     ).toBe(false);
   });
 });
+
+describe('per-module effective permissions (M4b)', () => {
+  it('denies every capability the narrowed module did not declare, sibling unaffected', async () => {
+    // Pack granted everything; this module declared only `storage`, so the
+    // bridge receives the effective set ['storage'].
+    const { core: quiet } = makeCore(['storage']);
+    const denied: Array<[string, Record<string, unknown>]> = [
+      ['commands.register', { id: 'toggle' }],
+      ['settings.get', {}],
+      ['network.fetch', { url: 'https://api.example.com/' }],
+      [
+        'network.fetch',
+        {
+          url: 'https://api.example.com/',
+          auth: { secret: 'api_key', header: 'Authorization' },
+        },
+      ],
+      ['secrets.has', { id: 'api_key' }],
+      ['files.open', {}],
+    ];
+    let id = 1;
+    for (const [method, params] of denied) {
+      expect(quiet.handleMessage(request(id, method, params))).toMatchObject({
+        error: { code: 'permission-denied' },
+      });
+      id += 1;
+    }
+    await expect(
+      quiet.handleMessage(request(id, 'storage.get', { key: 'count' })),
+    ).resolves.toMatchObject({ result: null });
+
+    // The sibling module with the full effective set is unaffected.
+    const { core: panel } = makeCore([
+      'commands',
+      'settings',
+      'storage',
+      'network',
+      'files',
+      'secrets',
+    ]);
+    await expect(
+      panel.handleMessage(request(1, 'network.fetch', { url: 'https://api.example.com/' })),
+    ).resolves.toMatchObject({ result: { status: 200 } });
+    await expect(
+      panel.handleMessage(request(2, 'secrets.has', { id: 'api_key' })),
+    ).resolves.toMatchObject({ result: true });
+  });
+
+  it('propagates secrets.has rate limiting from main as rate-limited', async () => {
+    const { core } = makeCore(['secrets'], {
+      secretsHas: async () => ({
+        ok: false,
+        reason: 'rate-limited',
+        message: 'secrets.has rate limit exceeded for this pack',
+      }),
+    });
+    await expect(
+      core.handleMessage(request(1, 'secrets.has', { id: 'api_key' })),
+    ).resolves.toMatchObject({ error: { code: 'rate-limited' } });
+  });
+});

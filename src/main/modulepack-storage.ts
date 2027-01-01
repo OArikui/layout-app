@@ -131,11 +131,13 @@ export interface ModulePackStorageOptions {
   /** Shared module-pack queue (same one as state controller + installer). */
   readonly queue: ModulePackQueue;
   /**
-   * Live access check for module operations: served this launch and the
-   * `storage` permission currently granted. Checked inside the queue at
-   * call time, so a revoke/disable queued ahead of the operation wins.
+   * Live access check for module operations: served this launch, the
+   * `storage` permission currently granted to the pack, and `storage`
+   * declared by the calling module in the served snapshot (M4b). Checked
+   * inside the queue at call time, so a revoke/disable queued ahead of
+   * the operation wins.
    */
-  readonly canAccess: (packId: string) => boolean;
+  readonly canAccess: (packId: string, moduleId: string) => boolean;
   readonly debounceMs?: number;
   readonly setTimer?: (fn: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
@@ -297,7 +299,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     request: ModulePackStorageRequest,
   ): Promise<ModulePackStorageResult> {
     if (!isValidPackId(packId) || !isValidModuleId(moduleId)) return fail('invalid-params');
-    if (!options.canAccess(packId)) return fail('permission-denied');
+    if (!options.canAccess(packId, moduleId)) return fail('permission-denied');
     let entry: PackCacheEntry;
     try {
       entry = await loadPack(packId);
@@ -308,7 +310,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     }
     // Access may have been revoked while the file was loading only if a
     // revoke bypassed the queue; it cannot, but re-check cheaply anyway.
-    if (!options.canAccess(packId)) return fail('permission-denied');
+    if (!options.canAccess(packId, moduleId)) return fail('permission-denied');
     const modules = entry.data.modules;
     const moduleData: ModuleData = Object.hasOwn(modules, moduleId) ? modules[moduleId]! : {};
     switch (request.op) {

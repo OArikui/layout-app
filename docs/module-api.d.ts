@@ -1,6 +1,7 @@
 /**
  * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4, files M3c-5,
- * secrets M4a-1/M4a-2). Copy this file into a pack for editor types; the
+ * secrets M4a-1/M4a-2, per-module permissions M4b). Copy this file into a
+ * pack for editor types; the
  * runtime object is the `api` argument passed to `activate(api)`.
  * Secrets are manifest-declared and entered in Settings only; the pack
  * cannot read values. It can check presence (`api.secrets.has`) and ask
@@ -182,9 +183,12 @@ export interface ModuleFilesApi {
 export interface ModuleSecretsApi {
   /**
    * True when a value is stored for the declared secret id and OS
-   * encryption is usable. Undeclared ids reject with `invalid-params`.
-   * There is deliberately no method that returns a value; inject with
-   * network.fetch `auth` instead. Requires the `secrets` permission.
+   * encryption is usable (`false` does not distinguish unset from
+   * encryption unavailable). Undeclared ids reject with
+   * `invalid-params`. There is deliberately no method that returns a
+   * value; inject with network.fetch `auth` instead. Requires the
+   * `secrets` permission, declared by this module too (M4b). Rate
+   * limited to 120 calls/minute per pack (`rate-limited`).
    */
   has(id: string): Promise<boolean>;
 }
