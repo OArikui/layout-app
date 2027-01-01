@@ -876,6 +876,7 @@ describe('module packs settings section', () => {
       '[data-modulepack-secret-input="api_key"] input',
     );
     expect(input?.type).toBe('password');
+    expect(input?.autocomplete).toBe('new-password');
     if (!input) throw new Error('missing secret input');
     input.value = '  sk-live-123  ';
     packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-save="api_key"]')?.click();
@@ -967,6 +968,15 @@ describe('module packs settings section', () => {
       packRow.querySelector<HTMLInputElement>('[data-modulepack-secret-input="api_key"] input')
         ?.disabled,
     ).toBe(true);
+    expect(
+      packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-save="api_key"]')
+        ?.disabled,
+    ).toBe(true);
+    // Deletion only needs a valid pack declaring the secret.
+    expect(
+      packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-clear="api_key"]')
+        ?.disabled,
+    ).toBe(false);
     packRow
       .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
       ?.click();

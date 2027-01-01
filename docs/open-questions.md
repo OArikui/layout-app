@@ -546,3 +546,14 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   decrypt to surface corrupt entries before injection (M4a-1 deliberately
   never decrypts for status, so a corrupt-but-parseable entry shows as
   set until injection or deletion).
+
+- 2027-01-02 (M4a-1 review follow-up): two accepted limits recorded.
+  (1) When OS-backed encryption is `unavailable`, status cannot tell
+  whether a secret is already set, so Settings shows neither set nor
+  unset (deletion still works). (2) If the data directory is synced to
+  another machine or OS user account, the copied ciphertext will not
+  decrypt there, and `resolve` deletes an entry whose decryption fails —
+  so syncing the directory back can lose values that were valid on the
+  original machine. Whether to keep undecryptable entries (and how to
+  surface them) is undecided; data-directory sync is not a supported
+  way to move secrets.

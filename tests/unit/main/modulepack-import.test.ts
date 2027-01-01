@@ -205,9 +205,7 @@ function makeHarness(
       grant: ModulePackGrant | null,
     ) => Promise<ModulePackSetEnabledResult>;
     snapshotPackData?: (packId: string) => Promise<string | null>;
-    deletePackData?: (
-      packId: string,
-    ) => Promise<{ ok: true } | { ok: false; reason: 'write-failed' }>;
+    deletePackData?: (packId: string) => Promise<{ ok: true } | { ok: false; reason: 'write-failed' }>;
     restorePackData?: (
       packId: string,
       snapshot: string | null,
@@ -293,22 +291,7 @@ function makeHarness(
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return {
-    installer,
-    packsDir,
-    removeDisabled,
-    recordGrant,
-    clearGrant,
-    snapshotGrant,
-    restoreGrant,
-    snapshotPackData,
-    deletePackData,
-    restorePackData,
-    onUnload,
-    secretTexts,
-    pruneSecrets,
-    deleteSecrets,
-  };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, snapshotPackData, deletePackData, restorePackData, onUnload, secretTexts, pruneSecrets, deleteSecrets };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {

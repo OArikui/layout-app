@@ -23,6 +23,7 @@ import {
 import { isModulePackExecutable } from '../../../src/shared/modulepack-consent';
 import type { ModulePackSecret, PackPermission } from '../../../src/shared/modulepack';
 import { createModulePackSecrets } from '../../../src/main/modulepack-secrets';
+import type { ModulePackSecrets } from '../../../src/main/modulepack-secrets';
 
 let root: string;
 let store: DataStore;
@@ -801,6 +802,84 @@ describe('createModulePackController', () => {
     return { controller, secrets };
   }
 
+  /** Fake secret store whose pack deletion can be made to fail. */
+  function fakeSecrets(deletePackSecrets: ModulePackSecrets['deletePackSecretsWithinExclusive']) {
+    const secrets: ModulePackSecrets = {
+      isAvailable: () => true,
+      statusWithinExclusive: async () => ({ ok: true, secrets: [] }),
+      setWithinExclusive: async () => ({ ok: true }),
+      clearWithinExclusive: async () => ({ ok: true }),
+      deletePackSecretsWithinExclusive: deletePackSecrets,
+      pruneWithinExclusive: async () => ({ ok: true }),
+      snapshotWithinExclusive: async () => null,
+      restoreWithinExclusive: async () => ({ ok: true }),
+      resolve: async () => null,
+    };
+    return secrets;
+  }
+
+  it('keeps a stale grant when secret deletion fails and retries on the next scan (M4a-1)', async () => {
+    await writePack('acme.tools');
+    await writeGrants({
+      'acme.tools': grantFor('1.0.0'),
+      'gone.pack': grantFor('1.0.0'),
+    });
+    let failDelete = true;
+    const deleted: string[] = [];
+    const secrets = fakeSecrets(async (packId) => {
+      if (failDelete) return { ok: false, reason: 'write-failed' };
+      deleted.push(packId);
+      return { ok: true };
+    });
+    const controller = createModulePackController({ store, packsDir: root, secrets });
+    const first = await controller.list();
+    // The grant survives so the deletion is retried, and a warning is shown.
+    expect(Object.keys(await readGrants()).sort()).toEqual(['acme.tools', 'gone.pack']);
+    expect(
+      first.warnings.some((warning) =>
+        warning.includes('could not remove stored secrets for a removed module pack'),
+      ),
+    ).toBe(true);
+    failDelete = false;
+    const second = await controller.list();
+    expect(deleted).toEqual(['gone.pack']);
+    expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
+    expect(
+      second.warnings.some((warning) => warning.includes('could not remove stored secrets')),
+    ).toBe(false);
+  });
+
+  it('keeps consent when secret deletion fails on revoke (M4a-1)', async () => {
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com'],
+      SECRET_DECL,
+    );
+    await writeGrants({
+      'acme.tools': grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com'],
+        [{ id: 'api_key', hosts: ['a.example.com'] }],
+      ),
+    });
+    const secrets = fakeSecrets(async () => ({ ok: false, reason: 'write-failed' }));
+    const controller = createModulePackController({ store, packsDir: root, secrets });
+    await controller.list();
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({
+      ok: false,
+      reason: 'write-failed',
+    });
+    // Consent is intact and the revoke can be retried.
+    expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
+    expect(controller.currentGrantedSecrets('acme.tools')).toEqual([
+      { id: 'api_key', hosts: ['a.example.com'] },
+    ]);
+  });
+
   it('treats inconsistent grant secrets as corrupt (M4a-1)', () => {
     const file = (grant: unknown): string =>
       JSON.stringify({ version: 1, grants: { 'acme.tools': grant } });
@@ -961,6 +1040,14 @@ describe('createModulePackController', () => {
       ok: false,
       reason: 'permission-denied',
     });
+    // Deletion only needs a valid pack declaring the id, even unconsented.
+    await expect(controller.secretClear('acme.tools', 'api_key')).resolves.toEqual({
+      ok: true,
+    });
+    await expect(controller.secretClear('acme.tools', 'other_key')).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-secret',
+    });
     await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     // Undeclared id is rejected even though the pack is granted.
     await expect(controller.secretSet('acme.tools', 'other_key', 'sk-1')).resolves.toEqual({
@@ -974,19 +1061,28 @@ describe('createModulePackController', () => {
     await expect(controller.secretSet('acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
       ok: true,
     });
+    // Main rejects control characters even if a renderer sends them.
+    await expect(
+      controller.secretSet('acme.tools', 'api_key', 'sk-\u0001x'),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-params' });
     const status = await controller.secretStatus('acme.tools');
     expect(status).toEqual({ ok: true, secrets: [{ id: 'api_key', set: true }] });
     expect(JSON.stringify(status)).not.toContain('sk-1');
-    // Disabled packs cannot manage secrets.
+    // Disabled packs cannot read status or set values, but deletion of a
+    // stored secret stays possible.
     await controller.setEnabled('acme.tools', false);
     await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
       ok: false,
       reason: 'permission-denied',
     });
-    await controller.setEnabled('acme.tools', true);
+    await expect(controller.secretSet('acme.tools', 'api_key', 'sk-2')).resolves.toEqual({
+      ok: false,
+      reason: 'permission-denied',
+    });
     await expect(controller.secretClear('acme.tools', 'api_key')).resolves.toEqual({
       ok: true,
     });
+    await controller.setEnabled('acme.tools', true);
     await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
       ok: true,
       secrets: [{ id: 'api_key', set: false }],

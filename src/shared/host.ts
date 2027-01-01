@@ -147,10 +147,7 @@ export interface HostAPI {
   /** Validates a change and reports conflicts/restart without writing anything. */
   previewStorage(request: StorageChangeRequest): Promise<StoragePreview>;
   /** Writes location.json; moving files is optional and never overwrites by default. */
-  setStorage(
-    request: StorageChangeRequest,
-    options?: StorageApplyOptions,
-  ): Promise<StorageChangeResult>;
+  setStorage(request: StorageChangeRequest, options?: StorageApplyOptions): Promise<StorageChangeResult>;
   /** Native folder picker; null when cancelled or unsupported (browser). */
   pickFolder(defaultPath?: string): Promise<string | null>;
   /** Opens a storage folder in the OS file manager. */

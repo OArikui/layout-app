@@ -21,7 +21,10 @@ import { STORAGE_MAX_PACK_BYTES } from '../../shared/modulepack-bridge';
 import { getLang, t } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
-import { getModulePackKeymapDiagnostics, setModulePackCatalog } from '../modulepack-status';
+import {
+  getModulePackKeymapDiagnostics,
+  setModulePackCatalog,
+} from '../modulepack-status';
 import { createButton } from '../ui/button';
 import type { ButtonWidget } from '../ui/button';
 import { showConfirm } from '../ui/confirm';
@@ -94,7 +97,10 @@ interface SecretRowControls {
 }
 
 interface SecretSectionState {
+  /** Enabled + fully consented: status/set allowed (main enforces the same). */
   eligible: boolean;
+  /** Valid pack declaring the secret: deletion allowed even when not eligible. */
+  clearable: boolean;
   unavailable: boolean;
   note: HTMLElement;
   rows: Map<string, SecretRowControls>;
@@ -236,9 +242,10 @@ export function createModulePacksSection(
         const inputDisabled = disabled || !section.eligible || section.unavailable;
         row.input.setDisabled(inputDisabled);
         row.save.setDisabled(inputDisabled);
-        // Deletion stays available when encryption is unavailable: removing
-        // ciphertext must always be possible.
-        row.clear.setDisabled(disabled || !section.eligible);
+        // Deletion stays available when encryption is unavailable and while
+        // the pack is disabled/unconsented: removing ciphertext must always
+        // be possible for a valid pack declaring the secret.
+        row.clear.setDisabled(disabled || !section.clearable);
       }
     }
   }
@@ -563,7 +570,7 @@ export function createModulePacksSection(
     section: SecretSectionState,
     row: SecretRowControls,
   ): Promise<void> {
-    if (disposed || isBusy() || !section.eligible) return;
+    if (disposed || isBusy() || !section.clearable) return;
     row.input.setValue('');
     secretInProgress = true;
     syncBusyControls();
@@ -890,7 +897,9 @@ export function createModulePacksSection(
     // presence status and write-only password input. Shown whenever the
     // manifest declares secrets; inputs stay disabled until the pack is
     // enabled and fully consented (main enforces the same rule), and when
-    // OS-backed encryption is unavailable.
+    // OS-backed encryption is unavailable. The clear button only needs a
+    // valid pack declaring the secret, so deletion works while disabled
+    // or unconsented.
     let secretsEl: HTMLElement | null = null;
     if (manifest !== undefined && (manifest.secrets?.length ?? 0) > 0) {
       const eligible =
@@ -911,6 +920,7 @@ export function createModulePacksSection(
       secretsEl.append(note);
       const section: SecretSectionState = {
         eligible,
+        clearable: pack.status === 'ok',
         unavailable: false,
         note,
         rows: new Map(),
@@ -953,7 +963,7 @@ export function createModulePacksSection(
         const clear = createButton({
           label: t('settings.modulepacks.secretsClear'),
           className: 'modulepack-secret-clear',
-          disabled: !eligible,
+          disabled: pack.status !== 'ok',
           onClick: () => {
             const rowControls = section.rows.get(secret.id);
             if (rowControls) void clearSecret(id, secret.id, section, rowControls);

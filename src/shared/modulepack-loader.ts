@@ -114,10 +114,16 @@ export interface ModulePackScanResult {
 }
 
 export type ModulePackSetEnabledErrorReason =
-  'invalid-pack-id' | 'builtin' | 'unknown-pack' | 'too-many' | 'write-failed' | 'unsupported';
+  | 'invalid-pack-id'
+  | 'builtin'
+  | 'unknown-pack'
+  | 'too-many'
+  | 'write-failed'
+  | 'unsupported';
 
 export type ModulePackSetEnabledResult =
-  { ok: true } | { ok: false; reason: ModulePackSetEnabledErrorReason };
+  | { ok: true }
+  | { ok: false; reason: ModulePackSetEnabledErrorReason };
 
 /** What the consent dialog showed; main compares it with its own fresh scan. */
 export interface ModulePackConsentExpected {
@@ -134,7 +140,8 @@ export type ModulePackSetConsentErrorReason =
   | 'changed';
 
 export type ModulePackSetConsentResult =
-  { ok: true } | { ok: false; reason: ModulePackSetConsentErrorReason };
+  | { ok: true }
+  | { ok: false; reason: ModulePackSetConsentErrorReason };
 
 export type ModulePackImportErrorReason =
   | 'cancelled'
@@ -216,8 +223,7 @@ export interface ModulePackImportSummary {
   downgrade: boolean;
 }
 
-export type ModulePackImportPrepareResult =
-  { ok: true; summary: ModulePackImportSummary } | ModulePackImportFailure;
+export type ModulePackImportPrepareResult = { ok: true; summary: ModulePackImportSummary } | ModulePackImportFailure;
 
 export type ModulePackImportConfirmResult =
   { ok: true; packId: string; replacesExisting: boolean } | ModulePackImportFailure;
@@ -257,7 +263,8 @@ export type ModulePackStorageErrorReason =
   | 'unsupported';
 
 export type ModulePackStorageResult =
-  { ok: true; value: unknown } | { ok: false; reason: ModulePackStorageErrorReason };
+  | { ok: true; value: unknown }
+  | { ok: false; reason: ModulePackStorageErrorReason };
 
 /** Settings-pane data deletion (user action; no pack consent required). */
 export type ModulePackDeleteDataResult =
@@ -340,7 +347,8 @@ export type ModulePackFilesErrorReason =
  * writeText/release. A filesystem path is never included.
  */
 export type ModulePackFilesResult =
-  { ok: true; value: unknown } | { ok: false; reason: ModulePackFilesErrorReason; message: string };
+  | { ok: true; value: unknown }
+  | { ok: false; reason: ModulePackFilesErrorReason; message: string };
 
 /**
  * Host-renderer-only secret management (M4a-1). Values are write-only over

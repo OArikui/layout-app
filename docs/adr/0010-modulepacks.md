@@ -2,8 +2,9 @@
 
 - Status: accepted (2026-12-20, M1); implemented through M3c-5 for v0.3.0
   (loader, import/uninstall, consent, sandboxed iframe runtime, live
-  revocation, storage, network, files) and M4a-1 (secrets storage
-  foundation; injection into `network.fetch` is M4a-2; see notes below)
+  revocation, storage, network, files; see implementation notes below);
+  M4a-1 (secrets storage foundation) is implemented for v0.4.0
+  (unreleased; injection into `network.fetch` is M4a-2; see notes below)
 - Context: the UI called a window feature an “editor / エディタ”. Extending the
   app means adding new window features, and they need a distributable unit that
   can group several features and carry metadata, settings and later services.
@@ -997,7 +998,9 @@ there is no pack-facing API yet — injection into `network.fetch` (and any
   in renderer state. Host-renderer-only IPC
   (`modulePackSecretStatus/Set/Clear`) is not on the pack bridge; main
   re-derives authorization from its own scan (valid, enabled, fully
-  granted, declared id) and never trusts renderer-supplied permission
+  granted, declared id; deletion only requires a valid pack declaring
+  the id, so it works while disabled or unconsented) and never trusts
+  renderer-supplied permission
   data. The consent dialog states that secrets are stored for traffic to
   the declared hosts only and the pack itself cannot read them, listing
   each secret name and its hosts; the settings note says protection is

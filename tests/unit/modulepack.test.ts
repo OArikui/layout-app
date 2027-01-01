@@ -1508,14 +1508,8 @@ const SCHEMA_LIMITATIONS: ReadonlyMap<string, string> = new Map([
     'secret label over 120 chars',
     'Localized text length limits are validator-only (same as setting labels).',
   ],
-  [
-    'whitespace-only localized name',
-    'validator trims text and rejects empty; schema checks minLength only',
-  ],
-  [
-    'whitespace-only author',
-    'validator trims text and rejects empty; schema checks minLength only',
-  ],
+  ['whitespace-only localized name', 'validator trims text and rejects empty; schema checks minLength only'],
+  ['whitespace-only author', 'validator trims text and rejects empty; schema checks minLength only'],
   [
     'whitespace-only description string',
     'validator trims text and rejects empty; schema checks minLength only',

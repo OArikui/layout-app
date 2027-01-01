@@ -264,7 +264,8 @@ if (!primaryInstance) {
       packsDir: categoryDirs.modulepacks,
       runExclusive: modulePackQueue,
       onUnload: unloadModulePack,
-      snapshotPackData: (packId) => modulePackStorage.snapshotPackDataWithinExclusive(packId),
+      snapshotPackData: (packId) =>
+        modulePackStorage.snapshotPackDataWithinExclusive(packId),
       deletePackData: (packId) => modulePackStorage.deletePackDataWithinExclusive(packId),
       restorePackData: (packId, text) =>
         modulePackStorage.restorePackDataWithinExclusive(packId, text),
@@ -277,7 +278,8 @@ if (!primaryInstance) {
       restoreSecrets: (packId, text) => modulePackSecrets.restoreWithinExclusive(packId, text),
       clearGrant: (packId) => modulePacks.clearGrantWithinExclusive(packId),
       snapshotGrant: (packId) => modulePacks.snapshotGrantWithinExclusive(packId),
-      restoreGrant: (packId, grant) => modulePacks.restoreGrantWithinExclusive(packId, grant),
+      restoreGrant: (packId, grant) =>
+        modulePacks.restoreGrantWithinExclusive(packId, grant),
     });
     try {
       await dataStore.ensure();

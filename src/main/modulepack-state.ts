@@ -330,7 +330,11 @@ export interface ModulePackController {
   secretStatus(packId: string): Promise<ModulePackSecretStatusResult>;
   /** Stores one secret from the settings input (same authorization). */
   secretSet(packId: string, secretId: string, value: string): Promise<ModulePackSecretWriteResult>;
-  /** Deletes one stored secret (same authorization; works when unavailable). */
+  /**
+   * Deletes one stored secret. Deletion only requires a valid pack that
+   * declares the id (no enable/consent needed, works when encryption is
+   * unavailable), so a stored value can always be removed.
+   */
   secretClear(packId: string, secretId: string): Promise<ModulePackSecretWriteResult>;
   /** Removes a pack id from the disabled list (uninstall / fresh import). */
   removeDisabled(packId: string): Promise<ModulePackSetEnabledResult>;
@@ -502,27 +506,39 @@ export function createModulePackController(options: ModulePackControllerOptions)
         (packId) => packId !== 'builtin' && !present.has(packId.toLowerCase()),
       );
       if (stale.length > 0) {
+        // Delete each stale pack's stored secrets first and only drop the
+        // grant once its secrets are gone: the pack folder is gone, so a
+        // later hand-placed pack must not resurrect either. A pack whose
+        // secret deletion fails keeps its grant, so the next scan sees it
+        // as stale again and retries the deletion.
         const cleaned = copyGrantMap(grants);
-        for (const packId of stale) delete cleaned[packId];
-        const saved = await writeGrants(cleaned);
-        if (saved.ok) {
-          grants = cleaned;
-          // The pack folder is gone, so its stored secrets go with the
-          // grant; a later hand-placed pack must not resurrect them.
+        const removable: string[] = [];
+        let secretRemovalFailed = false;
+        for (const packId of stale) {
           if (options.secrets !== undefined) {
-            for (const packId of stale) {
-              const removed = await options.secrets.deletePackSecretsWithinExclusive(packId);
-              if (!removed.ok) {
-                warnings.push(
-                  'could not remove stored secrets for a removed module pack; it will be retried on the next scan',
-                );
-              }
+            const removed = await options.secrets.deletePackSecretsWithinExclusive(packId);
+            if (!removed.ok) {
+              secretRemovalFailed = true;
+              continue;
             }
           }
-        } else {
+          removable.push(packId);
+          delete cleaned[packId];
+        }
+        if (secretRemovalFailed) {
           warnings.push(
-            `could not remove stale execution consent for ${stale.join(', ')}; it will be retried on the next scan`,
+            'could not remove stored secrets for a removed module pack; it will be retried on the next scan',
           );
+        }
+        if (removable.length > 0) {
+          const saved = await writeGrants(cleaned);
+          if (saved.ok) {
+            grants = cleaned;
+          } else {
+            warnings.push(
+              `could not remove stale execution consent for ${removable.join(', ')}; it will be retried on the next scan`,
+            );
+          }
         }
       }
     }
@@ -683,10 +699,16 @@ export function createModulePackController(options: ModulePackControllerOptions)
   /**
    * Authorizes a settings secret operation from main's own fresh scan and
    * grant (queue already held): the pack must be valid, enabled, declare
-   * `secrets`, and its current declaration must be fully granted. Nothing
-   * about permissions is taken from the renderer.
+   * `secrets`, and its current declaration must be fully granted. With
+   * `forClear`, only a valid pack is required (the caller then checks the
+   * declared id): deleting a stored value must stay possible while the
+   * pack is disabled or unconsented. Nothing about permissions is taken
+   * from the renderer.
    */
-  async function authorizeSecretsUnlocked(packId: string): Promise<SecretAuthorization> {
+  async function authorizeSecretsUnlocked(
+    packId: string,
+    forClear = false,
+  ): Promise<SecretAuthorization> {
     if (options.secrets === undefined) return { ok: false, reason: 'unsupported' };
     const { state } = await readState(store);
     const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
@@ -702,9 +724,10 @@ export function createModulePackController(options: ModulePackControllerOptions)
     const { state: grantsState } = await readGrantsCached();
     const grant = grantsState.grants[packId];
     if (
-      !pack.enabled ||
-      !pack.permissions.includes('secrets') ||
-      modulePackConsentFor(pack, grant) !== 'granted'
+      !forClear &&
+      (!pack.enabled ||
+        !pack.permissions.includes('secrets') ||
+        modulePackConsentFor(pack, grant) !== 'granted')
     ) {
       return { ok: false, reason: 'permission-denied' };
     }
@@ -791,7 +814,8 @@ export function createModulePackController(options: ModulePackControllerOptions)
         const matches =
           expected !== undefined &&
           expected.version === pack.manifest.version &&
-          [...expected.permissions].sort().join(',') === [...pack.permissions].sort().join(',') &&
+          [...expected.permissions].sort().join(',') ===
+            [...pack.permissions].sort().join(',') &&
           [...expected.networkHosts].sort().join(',') === scannedHosts.join(',') &&
           secretGrantsEqual(expected.secrets, scannedSecrets);
         if (!matches) return { ok: false, reason: 'changed' };
@@ -859,7 +883,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
       serialized(async (): Promise<ModulePackSecretWriteResult> => {
         if (packId === 'builtin') return { ok: false, reason: 'builtin' };
         if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
-        const authorized = await authorizeSecretsUnlocked(packId);
+        const authorized = await authorizeSecretsUnlocked(packId, true);
         if (!authorized.ok) return authorized;
         if (!authorized.declaredIds.includes(secretId)) {
           return { ok: false, reason: 'unknown-secret' };

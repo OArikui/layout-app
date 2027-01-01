@@ -19,7 +19,11 @@ import type {
   ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
-import type { StorageChangeResult, StorageInfo, StoragePreview } from '../shared/storage';
+import type {
+  StorageChangeResult,
+  StorageInfo,
+  StoragePreview,
+} from '../shared/storage';
 import { windowLabelFromArgs } from '../shared/window-label';
 
 /** The main process passes the label via `webPreferences.additionalArguments`. */

@@ -38,7 +38,7 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
   el.className = `ui-field${options.className ? ` ${options.className}` : ''}`;
   const input = document.createElement('input');
   input.type = options.type ?? 'text';
-  if (options.type === 'password') input.autocomplete = 'off';
+  if (options.type === 'password') input.autocomplete = 'new-password';
   input.disabled = options.disabled ?? false;
   input.className = 'ui-field-input';
   input.value = options.value ?? '';

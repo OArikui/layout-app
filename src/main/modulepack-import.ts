@@ -247,7 +247,9 @@ export interface ModulePackInstallerOptions {
   /** Private-storage snapshot so a rolled-back uninstall keeps its data. */
   readonly snapshotPackData?: (packId: string) => Promise<string | null>;
   /** Deletes private storage data on uninstall (caller holds the queue). */
-  readonly deletePackData?: (packId: string) => Promise<ModulePackDeleteDataResult>;
+  readonly deletePackData?: (
+    packId: string,
+  ) => Promise<ModulePackDeleteDataResult>;
   readonly restorePackData?: (
     packId: string,
     text: string | null,
@@ -1078,9 +1080,7 @@ export function createModulePackInstaller(
         // every replacement of an invalid pack would fail as target-changed.
         const existingManifest = await readModulePackManifestFromDir(targetPath);
         existingVersion = existingManifest.ok ? existingManifest.manifest.version : null;
-        existingPermissions = existingManifest.ok
-          ? (existingManifest.manifest.permissions ?? [])
-          : [];
+        existingPermissions = existingManifest.ok ? (existingManifest.manifest.permissions ?? []) : [];
         existingNetworkHosts = existingManifest.ok
           ? [...(existingManifest.manifest.network?.hosts ?? [])].sort()
           : [];

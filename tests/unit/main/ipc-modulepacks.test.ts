@@ -188,9 +188,9 @@ describe('IPC listModulePacks handler', () => {
       networkHosts: [],
       secrets: [],
     };
-    await expect(setConsentHandler?.(trusted, 'acme.tools', true, expected)).resolves.toEqual({
-      ok: true,
-    });
+    await expect(
+      setConsentHandler?.(trusted, 'acme.tools', true, expected),
+    ).resolves.toEqual({ ok: true });
     expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true, expected);
     // Granting without the dialog snapshot is rejected at the boundary.
     expect(() => setConsentHandler?.(trusted, 'acme.tools', true)).toThrow(TypeError);
@@ -229,7 +229,9 @@ describe('IPC listModulePacks handler', () => {
       }),
     ).toThrow(TypeError);
     // Revoke takes no expected.
-    expect(() => setConsentHandler?.(trusted, 'acme.tools', false, expected)).toThrow(TypeError);
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', false, expected)).toThrow(
+      TypeError,
+    );
     await expect(setConsentHandler?.(trusted, 'missing.pack', false)).resolves.toEqual({
       ok: false,
       reason: 'unknown-pack',
@@ -329,9 +331,9 @@ describe('IPC listModulePacks handler', () => {
     ]) {
       expect(() => filesHandler?.(trusted, 'acme.files', 'panel', request)).toThrow(TypeError);
     }
-    expect(() => filesHandler?.(trusted, 'acme.files', 'panel', { op: 'open' }, 'extra')).toThrow(
-      TypeError,
-    );
+    expect(() =>
+      filesHandler?.(trusted, 'acme.files', 'panel', { op: 'open' }, 'extra'),
+    ).toThrow(TypeError);
     expect(() => filesHandler?.(untrusted, 'acme.files', 'panel', { op: 'open' })).toThrow(
       'IPC sender is not the app page',
     );
