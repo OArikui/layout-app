@@ -529,6 +529,6 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   storage-declaration-removal cleanup, and the replace-window gap
   (old code briefly served new files / new grant between swap and
   `onUnload`).
-  - Isolation probe record (v0.3.0, ASTRO-PC / Windows): _to be filled in
-    by the owner-side run_ — date: ____, Electron/Node: ____,
-    `PROBE-RESULT`: ____, host responsive: ____.
+  - Isolation probe record (v0.3.0, ASTRO-PC / Windows): date: 2027-01-01,
+    Electron: ^45.5.0 (package.json), Node: v24.18.1,
+    `PROBE-RESULT hostResponsive=true evaluateMs=3`, host responsive: yes.
