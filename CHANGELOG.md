@@ -259,7 +259,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (never disabled; system proxy and internal CAs unsupported). Methods
   GET/HEAD/POST/PUT/PATCH/DELETE, header denylist (Host/Cookie/Origin/
   Referer/Content-Length/Transfer-Encoding/Upgrade/Connection/Proxy-*/Sec-*/
-  Accept-Encoding/User-Agent), max 32 headers, string body max 1 MiB (not on
+  Accept-Encoding/Expect/TE/Trailer/Keep-Alive/User-Agent), max 32 headers, string body max 1 MiB (not on
   GET/HEAD), manual redirects max 5 with per-hop revalidation and
   Authorization dropped cross-host, response max 2 MiB cut off while
   streaming, UTF-8 text, `set-cookie` stripped, no cookies sent/stored, no
@@ -275,6 +275,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   undeclared host gets `host-not-allowed`; pack without the permission gets
   `permission-denied`). Updated ADR-0010 (M3c-4 notes), DESIGN §8, module-api
   (md + d.ts), README, manual checklist, E2E coverage and open questions.
+  Review follow-up: pinned lookup answers Node 20+ `autoSelectFamily`
+  (`all: true`) with `autoSelectFamily: false` on the request, connect-stage
+  failures fall back across up to 4 validated addresses under the shared
+  timeout, and a real-socket unit test covers the production transport
+  against a local self-signed TLS server (test-only fixture).
 
 ## [0.2.0] - Unreleased
 

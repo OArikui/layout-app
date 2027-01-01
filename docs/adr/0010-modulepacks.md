@@ -787,8 +787,7 @@ verification stay bound to the host name and are never disabled.
 Rationale over Electron `net.fetch` (option B): no DNS-rebinding gap
 between validation and connection. Accepted limits: the system proxy
 and internal CA stores are not consulted, so only public HTTPS APIs are
-reachable directly; the first resolved address is used (no fallback
-across addresses).
+reachable directly.
 
 - **Checks in main at call time:** served-this-launch registry plus the
   live `network` grant (`permission-denied` otherwise), strict params
@@ -833,6 +832,20 @@ across addresses).
   `json()` parsing in the SDK, and its bridge timeout outlasts the fetch
   timeout. HostAPI/preload carry it; BrowserHost/fake-host report
   unsupported.
+- **Review follow-up (same day):** the pinned lookup now answers both
+  Node 20+ `autoSelectFamily` shapes (`options.all: true` gets an array
+  of `{address, family}`) and the request passes
+  `autoSelectFamily: false`, since fallback is handled explicitly:
+  after all-addresses-public validation, a connect-stage failure
+  (`ECONNREFUSED` / `ETIMEDOUT` / `EHOSTUNREACH` / `ENETUNREACH`) tries
+  the next validated address, at most 4, under the one shared timeout;
+  TLS errors and post-response failures never fall back, and the
+  transport preserves `err.code`. The production transport is a factory
+  (`createHttpsTransport`, no-arg in production) whose `ca` override
+  exists only for a real-socket unit test against a local self-signed
+  server (fixture under `tests/fixtures/tls/`, test-only); it is not
+  exposed in the public network options. Header denylist also covers
+  `Expect` / `TE` / `Trailer` / `Keep-Alive`.
 - **Next:** files (user-picked opaque handles, M3c-5). API keys sit in
   plaintext `storage` for now; a `safeStorage`-backed `secrets`
   permission is a candidate decision after M3c-4. Per-module permission

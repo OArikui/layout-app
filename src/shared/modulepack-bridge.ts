@@ -188,6 +188,10 @@ const NETWORK_HEADER_DENYLIST = new Set([
   'upgrade',
   'connection',
   'accept-encoding',
+  'expect',
+  'te',
+  'trailer',
+  'keep-alive',
   // Set by main, never by pack code.
   'user-agent',
 ]);

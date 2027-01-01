@@ -11,6 +11,7 @@
  */
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
+import type { RequestOptions } from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import {
   NETWORK_MAX_BODY_BYTES,
@@ -31,6 +32,15 @@ export const NETWORK_MAX_CONCURRENT_GLOBAL = 16;
 export const NETWORK_RATE_PER_MINUTE = 60;
 export const NETWORK_MAX_REDIRECTS = 5;
 export const NETWORK_DEFAULT_TIMEOUT_MS = 30_000;
+export const NETWORK_MAX_ADDRESS_ATTEMPTS = 4;
+
+/** Connect-stage failures that may fall back to the next validated address. */
+const CONNECT_FAILURE_CODES = new Set([
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
 
 export interface NetworkResolvedAddress {
   readonly address: string;
@@ -110,39 +120,81 @@ const productionResolve: NetworkResolve = async (host) => {
   return addresses.map((entry) => ({ address: entry.address, family: entry.family }));
 };
 
-const productionTransport: NetworkTransport = (transportRequest) =>
-  new Promise<NetworkTransportResponse>((resolve, reject) => {
-    const req = httpsRequest(
-      {
-        host: transportRequest.host,
-        servername: transportRequest.host,
-        port: 443,
-        path: transportRequest.path,
-        method: transportRequest.method,
-        headers: { ...transportRequest.headers },
-        agent: false,
-        // Certificate verification stays on, bound to `servername` above;
-        // only the socket destination is pinned to the validated IP.
-        rejectUnauthorized: true,
-        signal: transportRequest.signal,
-        lookup: (_hostname, _options, callback) => {
-          callback(null, transportRequest.ip, transportRequest.family);
+/**
+ * Lookup override that always answers with the one validated IP.
+ * Node 20+ enables `autoSelectFamily` by default, which calls lookup with
+ * `options.all: true` and expects an array of `{address, family}`; answering
+ * with a bare string there breaks the connection. Handle both shapes.
+ */
+export function createPinnedLookup(ip: string, family: number) {
+  return (
+    _hostname: string,
+    options: { all?: boolean | undefined },
+    callback: (
+      error: NodeJS.ErrnoException | null,
+      address: string | Array<{ address: string; family: number }>,
+      family?: number,
+    ) => void,
+  ): void => {
+    if (options?.all) {
+      callback(null, [{ address: ip, family }]);
+    } else {
+      callback(null, ip, family);
+    }
+  };
+}
+
+/**
+ * Production HTTPS transport. `ca` and `port` exist only so unit tests can
+ * point it at a local self-signed server; they are deliberately not part of
+ * the public `createModulePackNetwork` options, and production calls this
+ * with no arguments (system CA store, port 443).
+ */
+export function createHttpsTransport(
+  overrides: { ca?: string; port?: number } = {},
+): NetworkTransport {
+  return (transportRequest) =>
+    new Promise<NetworkTransportResponse>((resolve, reject) => {
+      const req = httpsRequest(
+        {
+          host: transportRequest.host,
+          servername: transportRequest.host,
+          port: overrides.port ?? 443,
+          path: transportRequest.path,
+          method: transportRequest.method,
+          headers: { ...transportRequest.headers },
+          agent: false,
+          // Certificate verification stays on, bound to `servername` above;
+          // only the socket destination is pinned to the validated IP.
+          rejectUnauthorized: true,
+          ...(overrides.ca === undefined ? {} : { ca: overrides.ca }),
+          signal: transportRequest.signal,
+          // One validated address per attempt; fallback across addresses is
+          // handled by the caller, not by happy-eyeballs racing.
+          autoSelectFamily: false,
+          lookup: createPinnedLookup(transportRequest.ip, transportRequest.family),
+          // `autoSelectFamily` is forwarded to net.connect at runtime but
+          // is not yet in the https RequestOptions type.
+        } as RequestOptions & { autoSelectFamily: boolean },
+        (res: IncomingMessage) => {
+          resolve({
+            status: res.statusCode ?? 0,
+            statusText: res.statusMessage ?? '',
+            headers: res.headers,
+            body: res as AsyncIterable<Uint8Array>,
+            dispose: () => res.destroy(),
+          });
         },
-      },
-      (res: IncomingMessage) => {
-        resolve({
-          status: res.statusCode ?? 0,
-          statusText: res.statusMessage ?? '',
-          headers: res.headers,
-          body: res as AsyncIterable<Uint8Array>,
-          dispose: () => res.destroy(),
-        });
-      },
-    );
-    req.on('error', reject);
-    if (transportRequest.body !== undefined) req.write(transportRequest.body);
-    req.end();
-  });
+      );
+      // Reject with the original error so `err.code` survives for the
+      // caller's connect-failure fallback decision.
+      req.on('error', reject);
+      if (transportRequest.body !== undefined) req.write(transportRequest.body);
+      req.end();
+    });
+}
+
+const productionTransport: NetworkTransport = createHttpsTransport();
 
 interface InFlight {
   readonly controller: AbortController;
@@ -231,23 +283,34 @@ export function createModulePackNetwork(
         ),
       );
     }
-    return Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        entry.controller.signal.addEventListener(
-          'abort',
-          () => {
-            reject(
-              new NetworkFailure(
-                entry.disposed ? 'disposed' : 'timeout',
-                entry.disposed ? 'pack was unloaded' : 'request timed out',
-              ),
-            );
-          },
-          { once: true },
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_resolve, reject) => {
+      onAbort = () => {
+        reject(
+          new NetworkFailure(
+            entry.disposed ? 'disposed' : 'timeout',
+            entry.disposed ? 'pack was unloaded' : 'request timed out',
+          ),
         );
-      }),
-    ]);
+      };
+      entry.controller.signal.addEventListener('abort', onAbort, { once: true });
+    });
+    // Do not accumulate one listener per hop/attempt on the shared signal.
+    const cleanup = (): void => {
+      if (onAbort !== undefined) {
+        entry.controller.signal.removeEventListener('abort', onAbort);
+      }
+    };
+    return Promise.race([promise, aborted]).then(
+      (value) => {
+        cleanup();
+        return value;
+      },
+      (error: unknown) => {
+        cleanup();
+        throw error;
+      },
+    );
   }
 
   async function fetchOnce(
@@ -291,7 +354,6 @@ export function createModulePackNetwork(
           fail('host-not-allowed', `resolved address is not public: ${target.host}`);
         }
       }
-      const pinned = addresses[0] as NetworkResolvedAddress;
       const url = new URL(target.href);
       const sendHeaders: Record<string, string> = {};
       for (const [name, value] of headers) sendHeaders[name] = value;
@@ -302,27 +364,44 @@ export function createModulePackNetwork(
         sendHeaders['Content-Length'] = String(new TextEncoder().encode(body).length);
       }
 
-      let response: NetworkTransportResponse;
-      try {
-        response = await withAbort(
-          entry,
-          transport({
-            host: target.host,
-            ip: pinned.address,
-            family: pinned.family,
-            path: `${url.pathname}${url.search}`,
-            method,
-            headers: sendHeaders,
-            ...(body === undefined ? {} : { body }),
-            signal: entry.controller.signal,
-          }),
-        );
-      } catch (error) {
-        if (entry.disposed) fail('disposed', 'pack was unloaded');
-        if (entry.timedOut) fail('timeout', 'request timed out');
+      // Address fallback: every address was verified public above; only a
+      // connect-stage failure moves to the next address (max 4). TLS errors
+      // and anything after a response never fall back. The entry's single
+      // timeout covers all attempts.
+      let response: NetworkTransportResponse | undefined;
+      let lastError: unknown;
+      const attempts = addresses.slice(0, NETWORK_MAX_ADDRESS_ATTEMPTS);
+      for (let index = 0; index < attempts.length; index += 1) {
+        const pinned = attempts[index] as NetworkResolvedAddress;
+        try {
+          response = await withAbort(
+            entry,
+            transport({
+              host: target.host,
+              ip: pinned.address,
+              family: pinned.family,
+              path: `${url.pathname}${url.search}`,
+              method,
+              headers: sendHeaders,
+              ...(body === undefined ? {} : { body }),
+              signal: entry.controller.signal,
+            }),
+          );
+          break;
+        } catch (error) {
+          lastError = error;
+          if (entry.disposed) fail('disposed', 'pack was unloaded');
+          if (entry.timedOut) fail('timeout', 'request timed out');
+          const code = (error as { code?: unknown } | null)?.code;
+          const connectFailure =
+            typeof code === 'string' && CONNECT_FAILURE_CODES.has(code);
+          if (!connectFailure || index === attempts.length - 1) break;
+        }
+      }
+      if (response === undefined) {
         fail(
           'network-error',
-          `request failed: ${error instanceof Error ? error.message : String(error)}`,
+          `request failed: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
         );
       }
 

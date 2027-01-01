@@ -173,7 +173,10 @@ module layout and an invalid pack folder if checking diagnostics.
   (`disposed`) and the module stops. Confirm no cookies are sent/stored and the
   fixed `LayoutApp-ModulePack/<version> (<packId>)` User-Agent is seen server-side
   if observable. Editing the manifest between opening the consent dialog and
-  confirming shows the pack-changed message and records nothing.
+  confirming shows the pack-changed message and records nothing. On the
+  real machine, GET a declared public-API host and confirm it succeeds;
+  record the Electron and Node versions used for that check (the pinned
+  lookup depends on Node 20+ `autoSelectFamily` behavior).
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)

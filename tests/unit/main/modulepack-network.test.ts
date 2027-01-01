@@ -1,6 +1,15 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
-import { createModulePackNetwork } from '../../../src/main/modulepack-network';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import type { Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createHttpsTransport,
+  createModulePackNetwork,
+  createPinnedLookup,
+} from '../../../src/main/modulepack-network';
 import type {
   ModulePackNetworkOptions,
   NetworkTransport,
@@ -64,6 +73,10 @@ describe('validateNetworkFetchRequest', () => {
       { 'Sec-Fetch-Dest': 'empty' },
       { 'Accept-Encoding': 'gzip' },
       { 'User-Agent': 'spoofed' },
+      { Expect: '100-continue' },
+      { TE: 'trailers' },
+      { Trailer: 'x-checksum' },
+      { 'Keep-Alive': 'timeout=5' },
       { 'X-Test': 'a', 'x-test': 'b' },
       { 'X-Test': 'x'.repeat(1025) },
       { 'X-Test': 'a\r\nInjected: 1' },
@@ -432,5 +445,187 @@ describe('createModulePackNetwork', () => {
     const pending = network.fetch('acme.network', { url: 'https://api.example.com/' });
     network.abortPack('acme.network');
     await expect(pending).resolves.toMatchObject({ ok: false, reason: 'disposed' });
+  });
+});
+
+describe('address fallback', () => {
+  const threeAddresses = async () => [
+    { address: '93.184.216.34', family: 4 },
+    { address: '93.184.216.35', family: 4 },
+    { address: '93.184.216.36', family: 4 },
+  ];
+  function codedError(code: string): Error {
+    return Object.assign(new Error(code), { code });
+  }
+
+  it('falls back to the next address on connect failure', async () => {
+    const seen: string[] = [];
+    const { network } = makeNetwork({
+      resolve: threeAddresses,
+      transport: async (request) => {
+        seen.push(request.ip);
+        if (seen.length === 1) throw codedError('ECONNREFUSED');
+        return response({ body: bodyOf('second') });
+      },
+    });
+    await expect(
+      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: true, value: { body: 'second' } });
+    expect(seen).toEqual(['93.184.216.34', '93.184.216.35']);
+  });
+
+  it('does not fall back on TLS or other non-connect errors', async () => {
+    for (const error of [
+      codedError('CERT_HAS_EXPIRED'),
+      codedError('ERR_TLS_CERT_ALTNAME_INVALID'),
+      new Error('socket hang up'),
+    ]) {
+      let calls = 0;
+      const { network } = makeNetwork({
+        resolve: threeAddresses,
+        transport: async () => {
+          calls += 1;
+          throw error;
+        },
+      });
+      await expect(
+        network.fetch('acme.network', { url: 'https://api.example.com/' }),
+      ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
+      expect(calls).toBe(1);
+    }
+  });
+
+  it('tries at most 4 addresses', async () => {
+    let calls = 0;
+    const { network } = makeNetwork({
+      resolve: async () =>
+        Array.from({ length: 6 }, (_, i) => ({
+          address: `93.184.216.${34 + i}`,
+          family: 4,
+        })),
+      transport: async () => {
+        calls += 1;
+        throw codedError('EHOSTUNREACH');
+      },
+    });
+    await expect(
+      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
+    expect(calls).toBe(4);
+  });
+
+  it('shares one timeout across attempts', async () => {
+    let fire: (() => void) | undefined;
+    let timerCalls = 0;
+    let calls = 0;
+    let releaseFirst: (() => void) | undefined;
+    const { network } = makeNetwork({
+      resolve: threeAddresses,
+      setTimer: (fn) => {
+        timerCalls += 1;
+        fire = fn;
+        return 1;
+      },
+      clearTimer: () => undefined,
+      transport: async () => {
+        calls += 1;
+        await new Promise<void>((resolveGate) => {
+          releaseFirst = resolveGate;
+        });
+        throw codedError('ECONNREFUSED');
+      },
+    });
+    const pending = network.fetch('acme.network', {
+      url: 'https://api.example.com/',
+      timeoutMs: 1000,
+    });
+    await vi.waitFor(() => expect(releaseFirst).toBeDefined());
+    fire?.();
+    releaseFirst?.();
+    await expect(pending).resolves.toMatchObject({ ok: false, reason: 'timeout' });
+    // No second attempt after the shared timeout fired, and no new timer.
+    expect(calls).toBe(1);
+    expect(timerCalls).toBe(1);
+  });
+});
+
+describe('createPinnedLookup', () => {
+  it('answers both all:true and all:false shapes', () => {
+    const lookup = createPinnedLookup('93.184.216.34', 4);
+    const all = vi.fn();
+    lookup('api.example.com', { all: true }, all);
+    expect(all).toHaveBeenCalledWith(null, [{ address: '93.184.216.34', family: 4 }]);
+    const single = vi.fn();
+    lookup('api.example.com', {}, single);
+    expect(single).toHaveBeenCalledWith(null, '93.184.216.34', 4);
+    const singleFalse = vi.fn();
+    lookup('api.example.com', { all: false }, singleFalse);
+    expect(singleFalse).toHaveBeenCalledWith(null, '93.184.216.34', 4);
+  });
+});
+
+describe('createHttpsTransport (real socket, local TLS server)', () => {
+  // Test-only self-signed fixture; see tests/fixtures/tls/README.md.
+  // classifyAddress is not exercised here: this tests the transport alone,
+  // pinned to 127.0.0.1 with SNI/Host/certificate bound to the host name.
+  const fixtureDir = join(__dirname, '..', '..', 'fixtures', 'tls');
+  const cert = readFileSync(join(fixtureDir, 'api.example.com-cert.pem'), 'utf8');
+  const key = readFileSync(join(fixtureDir, 'api.example.com-key.pem'), 'utf8');
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    if (server !== undefined) {
+      await new Promise<void>((resolveClose) => server?.close(() => resolveClose()));
+      server = undefined;
+    }
+  });
+
+  async function startServer(): Promise<{
+    port: number;
+    seen: Array<{ host: string | undefined; sni: string | undefined }>;
+  }> {
+    const seen: Array<{ host: string | undefined; sni: string | undefined }> = [];
+    server = createServer({ cert, key }, (req, res) => {
+      const socket = req.socket as typeof req.socket & { servername?: string };
+      seen.push({ host: req.headers.host, sni: socket.servername });
+      res.writeHead(201, { 'content-type': 'text/plain' });
+      res.end('pinned-ok');
+    });
+    await new Promise<void>((resolveListen) =>
+      server?.listen(0, '127.0.0.1', resolveListen),
+    );
+    const port = (server.address() as AddressInfo).port;
+    return { port, seen };
+  }
+
+  function transportRequest(host: string) {
+    return {
+      host,
+      ip: '127.0.0.1',
+      family: 4,
+      path: '/v1/items',
+      method: 'GET',
+      headers: { 'Accept-Encoding': 'identity' },
+      signal: new AbortController().signal,
+    };
+  }
+
+  it('connects to the pinned IP with Host and SNI set to the host name', async () => {
+    const { port, seen } = await startServer();
+    const transport = createHttpsTransport({ ca: cert, port });
+    const result = await transport(transportRequest('api.example.com'));
+    expect(result.status).toBe(201);
+    let text = '';
+    for await (const chunk of result.body) text += new TextDecoder().decode(chunk);
+    expect(text).toBe('pinned-ok');
+    expect(seen).toEqual([{ host: `api.example.com:${port}`, sni: 'api.example.com' }]);
+  });
+
+  it('fails when the certificate host name does not match', async () => {
+    const { port } = await startServer();
+    const transport = createHttpsTransport({ ca: cert, port });
+    await expect(transport(transportRequest('other.example.com'))).rejects.toMatchObject({
+      code: 'ERR_TLS_CERT_ALTNAME_INVALID',
+    });
   });
 });
