@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'secrets.has' ? true : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : message.method === 'folders.open' ? { handle: 'fd_read', name: 'work' } : message.method === 'folders.list' ? [{ name: 'notes.txt', kind: 'file', size: 5 }] : message.method === 'folders.readText' ? { text: 'hello', size: 5 } : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'secrets.has' ? true : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : message.method === 'folders.open' ? { handle: 'fd_CCCCCCCCCCCCCCCCCCCCCC', name: 'work' } : message.method === 'folders.list' ? [{ name: 'notes.txt', kind: 'file', size: 5 }] : message.method === 'folders.readText' ? { text: 'hello', size: 5 } : null,
     });
   }
 });
@@ -250,7 +250,7 @@ describe('module pack SDK', () => {
     const folderReadParams = result.received.find(
       (message) => message['method'] === 'folders.readText',
     )?.['params'] as Record<string, unknown>;
-    expect(folderReadParams).toEqual({ handle: 'fd_read', path: 'notes.txt' });
+    expect(folderReadParams).toEqual({ handle: 'fd_CCCCCCCCCCCCCCCCCCCCCC', path: 'notes.txt' });
   });
 
   it('uses a 10-minute timeout for dialog calls and the default elsewhere', async () => {
@@ -346,7 +346,7 @@ describe('module pack SDK', () => {
       watch('save', api.files.save());
       watch('readText', api.files.readText('fh_test'));
       watch('folderOpen', api.folders.open());
-      watch('folderList', api.folders.list('fd_test'));
+      watch('folderList', api.folders.list('fd_DDDDDDDDDDDDDDDDDDDDDD'));
 
       await vi.advanceTimersByTimeAsync(9_000);
       expect(settled).toEqual({

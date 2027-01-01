@@ -45,6 +45,7 @@ import { createModulePackDialogGuard } from './modulepack-dialog-guard';
 import { createModulePackStorage } from './modulepack-storage';
 import { createModulePackSecrets } from './modulepack-secrets';
 import { createModulePackSecretHas } from './modulepack-secret-has';
+import type { ModulePackSecretHas } from './modulepack-secret-has';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -181,6 +182,7 @@ if (!primaryInstance) {
     let modulePackNetwork: ModulePackNetworkController | null = null;
     let modulePackFiles: ModulePackFilesController | null = null;
     let modulePackFolders: ModulePackFoldersController | null = null;
+    let modulePackSecretHas: ModulePackSecretHas | null = null;
     const unloadModulePack = (event: ModulePackUnloadEvent): void => {
       // The hook fires after the state change has committed (inside the
       // installer's try, for replace/uninstall); an exception here must not
@@ -191,6 +193,7 @@ if (!primaryInstance) {
         modulePackNetwork?.abortPack(event.packId);
         modulePackFiles?.abortPack(event.packId);
         modulePackFolders?.abortPack(event.packId);
+        modulePackSecretHas?.abortPack(event.packId);
         modulePackRegistry?.revoke(event.packId);
         appWindows?.broadcastModulePackUnload(event);
       } catch (error) {
@@ -513,7 +516,7 @@ if (!primaryInstance) {
 
     // Created once so the per-pack `secrets.has` rate limit (M4b) has
     // stable state; the closures read the live registry/grant cache.
-    const modulePackSecretHas = createModulePackSecretHas({
+    modulePackSecretHas = createModulePackSecretHas({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
       grantedSecrets: (packId) => modulePacks.currentGrantedSecrets(packId),

@@ -321,6 +321,14 @@ export function createModulePackFolders(
     if (isDriveRoot(realPath)) {
       fail('path-denied', 'a drive root cannot be chosen');
     }
+    // Choosing a credential directory itself (or a folder inside one)
+    // would leave no denylisted segment in the relative path, so the
+    // root's own segments are checked too — only the directory names,
+    // not extensions or `.env*`, which would false-positive on ancestors.
+    const segments = realPath.split(/[\\/]+/);
+    if (segments.some((segment) => DENYLISTED_SEGMENTS.has(segment.toLowerCase()))) {
+      fail('path-denied', 'folder is inside a credential directory');
+    }
     for (const root of await protectedRoots()) {
       if (comparator.isInside(realPath, root) || comparator.isInside(root, realPath)) {
         fail('path-denied', 'folder contains or is inside a protected directory');
@@ -533,6 +541,11 @@ export function createModulePackFolders(
       await file.close().catch(() => undefined);
     }
     reservation.bytes = total;
+    // Permission lost while reading (revoke/unload racing the read):
+    // the bytes stay charged to the budget, but no text is handed out.
+    if (!hasPermission(packId, moduleId)) {
+      fail('disposed', 'folder access was revoked while reading');
+    }
     if (total > FOLDERS_MAX_TEXT_BYTES) {
       fail('quota-exceeded', 'file exceeds 1 MiB');
     }
@@ -633,6 +646,7 @@ export function createModulePackFolders(
     },
     abortPack(packId) {
       dialogGuard.abortPack(packId);
+      readWindows.delete(packId);
       for (const [id, record] of handles) {
         if (record.packId === packId) handles.delete(id);
       }

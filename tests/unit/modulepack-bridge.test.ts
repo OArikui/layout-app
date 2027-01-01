@@ -593,7 +593,7 @@ describe('bridge folders methods (M4c)', () => {
     const { core } = makeCore(['folders'], {
       folders: async (request) => {
         seen.push(request);
-        if (request.op === 'open') return { ok: true, value: { handle: 'fd_x', name: 'work' } };
+        if (request.op === 'open') return { ok: true, value: { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', name: 'work' } };
         if (request.op === 'list') {
           return { ok: true, value: [{ name: 'notes.txt', kind: 'file', size: 6 }] };
         }
@@ -606,23 +606,23 @@ describe('bridge folders methods (M4c)', () => {
       result: { name: 'work' },
     });
     await expect(
-      core.handleMessage(request(3, 'folders.list', { handle: 'fd_x' })),
+      core.handleMessage(request(3, 'folders.list', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' })),
     ).resolves.toMatchObject({ result: [{ name: 'notes.txt', kind: 'file', size: 6 }] });
     await expect(
-      core.handleMessage(request(4, 'folders.list', { handle: 'fd_x', path: 'sub' })),
+      core.handleMessage(request(4, 'folders.list', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: 'sub' })),
     ).resolves.toMatchObject({ result: [{ name: 'notes.txt', kind: 'file', size: 6 }] });
     await expect(
-      core.handleMessage(request(5, 'folders.readText', { handle: 'fd_x', path: 'notes.txt' })),
+      core.handleMessage(request(5, 'folders.readText', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: 'notes.txt' })),
     ).resolves.toMatchObject({ result: { text: 'hi', size: 2 } });
     await expect(
-      core.handleMessage(request(6, 'folders.release', { handle: 'fd_x' })),
+      core.handleMessage(request(6, 'folders.release', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' })),
     ).resolves.toMatchObject({ result: null });
     expect(seen).toEqual([
       { op: 'open', dialogTitle: 'Acme — Open a folder' },
-      { op: 'list', handle: 'fd_x' },
-      { op: 'list', handle: 'fd_x', path: 'sub' },
-      { op: 'readText', handle: 'fd_x', path: 'notes.txt' },
-      { op: 'release', handle: 'fd_x' },
+      { op: 'list', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' },
+      { op: 'list', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: 'sub' },
+      { op: 'readText', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: 'notes.txt' },
+      { op: 'release', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' },
     ]);
   });
 
@@ -633,7 +633,7 @@ describe('bridge folders methods (M4c)', () => {
         error: { code: 'permission-denied', message: 'module is not visible or focused' },
       });
       await expect(
-        core.handleMessage(request(2, 'folders.list', { handle: 'fd_x' })),
+        core.handleMessage(request(2, 'folders.list', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' })),
       ).resolves.toMatchObject({ result: null });
     }
   });
@@ -643,12 +643,12 @@ describe('bridge folders methods (M4c)', () => {
     for (const [method, params] of [
       ['folders.open', { dialogTitle: 'spoofed' }],
       ['folders.open', { path: '/home/user' }],
-      ['folders.list', { handle: 'fd_x', path: '../secret' }],
-      ['folders.list', { handle: 'fd_x', path: '/etc' }],
-      ['folders.readText', { handle: 'fd_x', path: 'sub\\..\\secret' }],
-      ['folders.readText', { handle: 'fd_x', path: '' }],
-      ['folders.readText', { handle: 'fd_x' }],
-      ['folders.release', { handle: 'fd_x', extra: 1 }],
+      ['folders.list', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: '../secret' }],
+      ['folders.list', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: '/etc' }],
+      ['folders.readText', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: 'sub\\..\\secret' }],
+      ['folders.readText', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: '' }],
+      ['folders.readText', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' }],
+      ['folders.release', { handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', extra: 1 }],
     ] as const) {
       expect(core.handleMessage(request(1, method, { ...params }))).toMatchObject({
         error: { code: 'invalid-params' },

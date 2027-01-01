@@ -593,7 +593,7 @@ export function validateFoldersRequest(
     }
     case 'list': {
       if (!exact(['op', 'handle', 'path'], ['op', 'handle'])) return null;
-      if (!isHandleField(value['handle'])) return null;
+      if (!isValidFolderHandle(value['handle'])) return null;
       const path = value['path'];
       if (path === undefined) return { op: 'list', handle: value['handle'] };
       if (!isValidFolderRelativePath(path, true)) return null;
@@ -601,12 +601,12 @@ export function validateFoldersRequest(
     }
     case 'readText': {
       if (!exact(['op', 'handle', 'path'], ['op', 'handle', 'path'])) return null;
-      if (!isHandleField(value['handle'])) return null;
+      if (!isValidFolderHandle(value['handle'])) return null;
       if (!isValidFolderRelativePath(value['path'], false)) return null;
       return { op: 'readText', handle: value['handle'], path: value['path'] };
     }
     case 'release': {
-      if (!exact(['op', 'handle'], ['op', 'handle']) || !isHandleField(value['handle'])) {
+      if (!exact(['op', 'handle'], ['op', 'handle']) || !isValidFolderHandle(value['handle'])) {
         return null;
       }
       return { op: 'release', handle: value['handle'] };

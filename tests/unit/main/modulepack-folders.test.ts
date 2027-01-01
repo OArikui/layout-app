@@ -378,7 +378,7 @@ describe('modulepack folders (M4c)', () => {
       'invalid-handle',
     );
     await expect(
-      h.operate('acme.folders', 'panel', { op: 'release', handle: 'fd_missing' }),
+      h.operate('acme.folders', 'panel', { op: 'release', handle: 'fd_BBBBBBBBBBBBBBBBBBBBBB' }),
     ).resolves.toEqual({ ok: true, value: null });
   });
 
@@ -780,6 +780,89 @@ describe('modulepack folders (M4c)', () => {
       if (entry.handlePrefix !== undefined) expect(entry.handlePrefix).toHaveLength(6);
     }
     expect(h.logs.at(-2)).toMatchObject({ op: 'readText', bytes: 6 });
+  });
+
+  it('refuses choosing a credential directory itself or a folder inside one (M4d)', async () => {
+    const h = makeHarness();
+    h.fs.addDir('/home');
+    h.fs.addDir('/home/.ssh');
+    h.fs.addDir('/home/.ssh/keys');
+    h.fs.addDir('/home/.SSH');
+    h.fs.addDir('/home/ssh-notes');
+    h.fs.addDir('/home/.env.d');
+    for (const selected of ['/home/.ssh', '/home/.ssh/keys', '/home/.SSH']) {
+      h.queue.push({ canceled: false, filePaths: [selected] });
+      expect(reasonOf(await h.open()), selected).toBe('path-denied');
+      h.advance(7_000);
+    }
+    // Similar names and `.env*` ancestors are not refused at the root:
+    // only the credential directory names apply to ancestors.
+    await expect(h.openHandle('/home/ssh-notes')).resolves.toMatch(/^fd_/);
+    await expect(h.openHandle('/home/.env.d')).resolves.toMatch(/^fd_/);
+  });
+
+  it('rejects malformed folder handles as invalid-params (M4d)', async () => {
+    const h = makeHarness();
+    seedWork(h);
+    for (const handle of ['fd_x', 'fd_missing', 'fh_' + 'A'.repeat(22), 'fd_' + 'A'.repeat(21)]) {
+      expect(
+        reasonOf(await h.operate('acme.folders', 'panel', { op: 'list', handle })),
+        handle,
+      ).toBe('invalid-params');
+      expect(
+        reasonOf(await h.operate('acme.folders', 'panel', { op: 'release', handle })),
+        handle,
+      ).toBe('invalid-params');
+    }
+  });
+
+  it('returns disposed when permission is lost mid-read, bytes stay charged (M4d)', async () => {
+    const h = makeHarness();
+    h.fs.addFile('/work/big.txt', Buffer.alloc(MIB, 0x61));
+    const handle = await h.openHandle();
+    const originalOpen = h.fs.open.bind(h.fs);
+    h.fs.open = async (path: string) => {
+      const file = await originalOpen(path);
+      return {
+        read: async (buffer: Uint8Array, offset: number, length: number, position: number) => {
+          const result = await file.read(buffer, offset, length, position);
+          h.grants.set('acme.folders', []);
+          return result;
+        },
+        close: () => file.close(),
+      };
+    };
+    expect(
+      reasonOf(
+        await h.operate('acme.folders', 'panel', { op: 'readText', handle, path: 'big.txt' }),
+      ),
+    ).toBe('disposed');
+    h.fs.open = originalOpen;
+    h.grants.set('acme.folders', ['folders']);
+    // The disposed read consumed 1 MiB of the 32 MiB budget.
+    const read = () =>
+      h.operate('acme.folders', 'panel', { op: 'readText', handle, path: 'big.txt' });
+    for (let i = 0; i < 31; i += 1) {
+      expect((await read()).ok, `read ${i + 1}`).toBe(true);
+    }
+    expect(reasonOf(await read())).toBe('rate-limited');
+  });
+
+  it('abortPack drops the read-volume window (M4d)', async () => {
+    const h = makeHarness();
+    h.fs.addFile('/work/big.txt', Buffer.alloc(MIB, 0x61));
+    const handle = await h.openHandle();
+    const read = () =>
+      h.operate('acme.folders', 'panel', { op: 'readText', handle, path: 'big.txt' });
+    for (let i = 0; i < 32; i += 1) {
+      expect((await read()).ok).toBe(true);
+    }
+    expect(reasonOf(await read())).toBe('rate-limited');
+    h.abortPack('acme.folders');
+    const reopened = await h.openHandle();
+    await expect(
+      h.operate('acme.folders', 'panel', { op: 'readText', handle: reopened, path: 'big.txt' }),
+    ).resolves.toMatchObject({ ok: true });
   });
 
   it('shares one dialog budget and the single-dialog rule with files', async () => {
