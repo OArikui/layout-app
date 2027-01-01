@@ -640,8 +640,7 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   granted-host redirects; IPv6-only reachability handling; whether
   secret status/`has` should decrypt to surface corrupt entries, and
   keeping undecryptable entries when the data directory is synced.
-  - Isolation probe record (v0.4.0, ASTRO-PC / Windows): to be recorded
-    here by the release-prep run (date, Electron, Node,
-    `PROBE-RESULT hostResponsive=... evaluateMs=...`), next to the
-    v0.3.0 record above. If the host stops responding, stronger
-    isolation is required before widening the API.
+  - Isolation probe record (v0.4.0, ASTRO-PC / Windows): 2027-01-02,
+    Electron ^45.5.0, Node v24.18.1,
+    `PROBE-RESULT hostResponsive=true evaluateMs=4`. If the host stops
+    responding, stronger isolation is required before widening the API.
