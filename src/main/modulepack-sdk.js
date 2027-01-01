@@ -100,6 +100,33 @@
         }));
       },
     },
+    files: {
+      // User-chosen files only: the host runs the native dialog and
+      // returns an opaque handle; a path is never exposed. The request
+      // timeout is 10 minutes because a human is picking the file.
+      open(options) {
+        const params = {};
+        if (options && options.accept !== undefined) params.accept = options.accept;
+        return request('files.open', params, 600000);
+      },
+      save(options) {
+        const params = {};
+        if (options && options.suggestedName !== undefined) {
+          params.suggestedName = options.suggestedName;
+        }
+        if (options && options.accept !== undefined) params.accept = options.accept;
+        return request('files.save', params, 600000);
+      },
+      readText(handle) {
+        return request('files.readText', { handle });
+      },
+      writeText(handle, text) {
+        return request('files.writeText', { handle, text }).then(() => undefined);
+      },
+      release(handle) {
+        return request('files.release', { handle }).then(() => undefined);
+      },
+    },
     log: {
       write(level, message) {
         return request('log.write', { level, message: String(message).slice(0, 1024) });

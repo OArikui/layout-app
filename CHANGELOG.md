@@ -281,6 +281,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeout, and a real-socket unit test covers the production transport
   against a local self-signed TLS server (test-only fixture).
 
+- M3c-5: `files` permission implemented (user-chosen files only). Bridge
+  methods `files.open/save/readText/writeText/release` + SDK `api.files.*`
+  (10-minute dialog timeout). A pack never names a path: main runs the
+  native dialog (parented to the sender window; title host-built from the
+  manifest name/locale; hidden module or unfocused window refused) and
+  returns an opaque single-mode handle (`fh_` + base64url random) plus the
+  base name. Handles are pack+module bound, launch-only, max 32 per pack
+  (LRU). Every operation re-verifies realpath/lstat, so symlink swaps of
+  the file or its parent are `path-denied`. Protected roots (data
+  directory and categories, app install/executable directories, resources,
+  Electron `userData`) are refused for
+  read and write; save destinations reject executable extensions
+  (denylist), alternate-data-stream names and trailing dot/space;
+  `suggestedName`/`accept` are strictly validated, never rewritten.
+  UTF-8 text only, max 1 MiB both ways (`quota-exceeded`,
+  `invalid-encoding`, BOM stripped); writes are temp-file + rename.
+  Dialog abuse limits: one at a time globally, 10/minute per pack,
+  3 consecutive cancels impose 30 s `rate-limited`; unloading during a
+  dialog discards the selection (`disposed`) and revokes all handles.
+  `files` is no longer reserved (reserved set empty; mechanism kept);
+  newly declaring it against an older grant requires re-consent. Unit
+  tests with injected dialog/fs (no real dialogs/files), bridge/IPC/SDK/
+  settings tests, and e2e with stubbed native dialogs (open/read,
+  save/write, protected path, missing permission). Updated ADR-0010
+  (M3c-5 notes), DESIGN §8, module-api (md + d.ts), README, manual
+  checklist, E2E coverage and open questions.
+
 ## [0.2.0] - Unreleased
 
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,

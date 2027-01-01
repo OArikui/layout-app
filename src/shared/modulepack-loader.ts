@@ -295,3 +295,49 @@ export type ModulePackNetworkErrorReason =
 export type ModulePackNetworkFetchResult =
   | { ok: true; value: ModulePackNetworkFetchResponse }
   | { ok: false; reason: ModulePackNetworkErrorReason; message: string };
+
+/** One file-dialog filter a pack may suggest (M3c-5); main re-validates it. */
+export interface ModulePackFileFilter {
+  description: string;
+  /** Extensions without the dot, lowercase alphanumeric (`txt`, `md`). */
+  extensions: string[];
+}
+
+/**
+ * One user-chosen-file operation (M3c-5). A pack never supplies a path:
+ * `open`/`save` run the native dialog in main and return an opaque handle;
+ * `dialogTitle` is built by the host renderer from the manifest name, never
+ * by pack code.
+ */
+export type ModulePackFilesRequest =
+  | { op: 'open'; accept?: ModulePackFileFilter[]; dialogTitle?: string }
+  | {
+      op: 'save';
+      suggestedName?: string;
+      accept?: ModulePackFileFilter[];
+      dialogTitle?: string;
+    }
+  | { op: 'readText'; handle: string }
+  | { op: 'writeText'; handle: string; text: string }
+  | { op: 'release'; handle: string };
+
+export type ModulePackFilesErrorReason =
+  | 'permission-denied'
+  | 'invalid-params'
+  | 'invalid-handle'
+  | 'path-denied'
+  | 'file-error'
+  | 'invalid-encoding'
+  | 'quota-exceeded'
+  | 'rate-limited'
+  | 'disposed'
+  | 'unsupported';
+
+/**
+ * `value` is `{ handle, name, size } | null` for open, `{ handle, name } |
+ * null` for save, `{ text, size }` for readText, and `null` for
+ * writeText/release. A filesystem path is never included.
+ */
+export type ModulePackFilesResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: ModulePackFilesErrorReason; message: string };

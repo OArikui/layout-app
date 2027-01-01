@@ -1,5 +1,5 @@
 /**
- * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4). Copy this file into a pack for editor types;
+ * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4, files M3c-5). Copy this file into a pack for editor types;
  * the runtime object is the `api` argument passed to `activate(api)`.
  * See docs/module-api.md for the full description.
  */
@@ -96,6 +96,67 @@ export interface ModuleNetworkApi {
   fetch(url: string, init?: ModuleNetworkFetchInit): Promise<ModuleNetworkFetchResponse>;
 }
 
+export interface ModuleFileFilter {
+  /** At most 64 characters. */
+  description: string;
+  /** 1-16 extensions, lowercase alphanumeric, no dot and no `*`. */
+  extensions: string[];
+}
+
+export interface ModuleFilesOpenOptions {
+  /** At most 8 filters; narrows the dialog, never widens it. */
+  accept?: ModuleFileFilter[];
+}
+
+export interface ModuleFilesSaveOptions {
+  /**
+   * Bare file name only (no separators, `:`, control characters, Windows
+   * reserved names, trailing dot/space; at most 128 characters). The
+   * folder is always chosen by the user in the dialog.
+   */
+  suggestedName?: string;
+  accept?: ModuleFileFilter[];
+}
+
+export interface ModuleOpenedFile {
+  /** Opaque read handle for this launch; never a path. */
+  handle: string;
+  /** Base name of the chosen file. */
+  name: string;
+  size: number;
+}
+
+export interface ModuleSavedFile {
+  /** Opaque write handle for this launch; never a path. */
+  handle: string;
+  name: string;
+}
+
+export interface ModuleFilesApi {
+  /**
+   * Opens the native file picker in main. Resolves to `null` when the
+   * user cancels. The dialog title is host-built from the pack name; a
+   * hidden module or unfocused window is refused with
+   * `permission-denied`. Requires the `files` permission.
+   */
+  open(options?: ModuleFilesOpenOptions): Promise<ModuleOpenedFile | null>;
+  /** Like `open`, for a save destination. Requires the `files` permission. */
+  save(options?: ModuleFilesSaveOptions): Promise<ModuleSavedFile | null>;
+  /**
+   * Reads the whole chosen file as UTF-8 text (max 1 MiB; BOM stripped;
+   * invalid UTF-8 rejects with `invalid-encoding`).
+   * Requires the `files` permission.
+   */
+  readText(handle: string): Promise<{ text: string; size: number }>;
+  /**
+   * Atomically replaces the chosen file with UTF-8 text (max 1 MiB).
+   * Requires the `files` permission.
+   */
+  writeText(handle: string, text: string): Promise<void>;
+  /** Revokes a handle; succeeds even when it does not exist. */
+  release(handle: string): Promise<void>;
+}
+
 export interface ModuleLogApi {
   write(level: ModuleLogLevel, message: string): Promise<void>;
   debug(message: string): Promise<void>;
@@ -117,6 +178,7 @@ export interface ModuleApi {
   readonly settings: ModuleSettingsApi;
   readonly storage: ModuleStorageApi;
   readonly network: ModuleNetworkApi;
+  readonly files: ModuleFilesApi;
   readonly log: ModuleLogApi;
   onThemeChange(listener: (tokens: ModuleThemeTokens) => void): () => void;
   onLangChange(listener: (lang: ModuleLang) => void): () => void;

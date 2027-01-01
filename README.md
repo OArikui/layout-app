@@ -22,7 +22,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   アンインストールで削除）を追加する。M3c-3 は権限 `network` の宣言（許可ホスト一覧）と
   同意モデル（grant にホストを記録、ホスト追加で再同意）を追加する。M3c-4 は
   同意済みホストへの main 経由 `network.fetch`（DNS 検査＋検査済み IP へ固定接続、
-  Cookie なし）を追加する。`files` は予約権限のまま。
+  Cookie なし）を追加する。M3c-5 は権限 `files` のユーザーが選んだファイルの
+  読み書き（ネイティブダイアログ＋不透明ハンドル、パスはパックに渡らない、
+  テキスト最大 1 MiB、保護パス拒否）を追加する。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -283,7 +285,10 @@ M3c-3 adds the `network` permission declaration and consent model (declared allo
 hosts recorded in the grant; adding a host requires re-consent). M3c-4 adds
 main-proxied `network.fetch` to granted hosts only (DNS validated, connection pinned
 to a validated public IP, certificate verified by host name, no cookies/cache;
-system proxy and internal CAs are not supported). `files` stays reserved.
+system proxy and internal CAs are not supported). M3c-5 adds the `files`
+permission: read/write of user-chosen files only (native dialog in main,
+opaque single-mode handles, paths never exposed to packs, UTF-8 text up
+to 1 MiB, protected directories refused).
 Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`

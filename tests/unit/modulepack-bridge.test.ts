@@ -29,6 +29,7 @@ function makeCore(
         url: 'https://api.example.com/',
       },
     }),
+    files: async () => ({ ok: true, value: null }),
     onLog: (level, message) => logs.push([level, message]),
     onEvent: (method, params) => events.push([method, params]),
     onAbuse: vi.fn(),
@@ -360,4 +361,122 @@ describe('bridge storage methods (M3c-2)', () => {
     ).toBe(false);
   });
 
+});
+
+describe('bridge files methods (M3c-5)', () => {
+  it('needs the files permission and forwards with a host-built title', async () => {
+    const denied = makeCore(['commands']).core;
+    expect(denied.handleMessage(request(1, 'files.open'))).toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+
+    const seen: unknown[] = [];
+    const { core } = makeCore(['files'], {
+      files: async (request) => {
+        seen.push(request);
+        if (request.op === 'open') return { ok: true, value: { handle: 'fh_x', name: 'a.txt', size: 1 } };
+        if (request.op === 'readText') return { ok: true, value: { text: 'hi', size: 2 } };
+        return { ok: true, value: null };
+      },
+      fileDialogTitle: (op) => `Acme — ${op}`,
+    });
+    await expect(
+      core.handleMessage(
+        request(2, 'files.open', { accept: [{ description: 'Text', extensions: ['txt'] }] }),
+      ),
+    ).resolves.toMatchObject({ result: { name: 'a.txt' } });
+    await expect(
+      core.handleMessage(request(3, 'files.save', { suggestedName: 'out.txt' })),
+    ).resolves.toMatchObject({ result: null });
+    await expect(
+      core.handleMessage(request(4, 'files.readText', { handle: 'fh_x' })),
+    ).resolves.toMatchObject({ result: { text: 'hi', size: 2 } });
+    await expect(
+      core.handleMessage(request(5, 'files.writeText', { handle: 'fh_x', text: 'yo' })),
+    ).resolves.toMatchObject({ result: null });
+    await expect(
+      core.handleMessage(request(6, 'files.release', { handle: 'fh_x' })),
+    ).resolves.toMatchObject({ result: null });
+    expect(seen).toEqual([
+      { op: 'open', accept: [{ description: 'Text', extensions: ['txt'] }], dialogTitle: 'Acme — open' },
+      { op: 'save', suggestedName: 'out.txt', dialogTitle: 'Acme — save' },
+      { op: 'readText', handle: 'fh_x' },
+      { op: 'writeText', handle: 'fh_x', text: 'yo' },
+      { op: 'release', handle: 'fh_x' },
+    ]);
+  });
+
+  it('refuses dialogs while hidden or unfocused, but not handle operations', async () => {
+    for (const overrides of [{ isVisible: () => false }, { isWindowFocused: () => false }]) {
+      const { core } = makeCore(['files'], overrides);
+      expect(core.handleMessage(request(1, 'files.open'))).toMatchObject({
+        error: { code: 'permission-denied', message: 'module is not visible or focused' },
+      });
+      expect(core.handleMessage(request(2, 'files.save'))).toMatchObject({
+        error: { code: 'permission-denied', message: 'module is not visible or focused' },
+      });
+      await expect(
+        core.handleMessage(request(3, 'files.release', { handle: 'fh_x' })),
+      ).resolves.toMatchObject({ result: null });
+    }
+  });
+
+  it('rejects pack-supplied dialogTitle, paths and unknown fields', async () => {
+    const { core } = makeCore(['files']);
+    for (const [method, params] of [
+      ['files.open', { dialogTitle: 'spoofed' }],
+      ['files.open', { path: '/etc/passwd' }],
+      ['files.save', { defaultPath: '/tmp/x.txt' }],
+      ['files.save', { suggestedName: '../x.txt' }],
+      ['files.readText', { handle: 'fh_x', extra: 1 }],
+      ['files.writeText', { handle: 'fh_x', text: 'x', op: 'open' }],
+    ] as const) {
+      expect(core.handleMessage(request(1, method, { ...params }))).toMatchObject({
+        error: { code: 'invalid-params' },
+      });
+    }
+  });
+
+  it('maps files error reasons to bridge codes', async () => {
+    const { core } = makeCore(['files'], {
+      files: async () => ({ ok: false, reason: 'path-denied', message: 'protected' }),
+    });
+    await expect(core.handleMessage(request(1, 'files.open'))).resolves.toMatchObject({
+      error: { code: 'path-denied', message: 'protected' },
+    });
+  });
+
+  it('parseBridgeMessage bounds files params and readText results', () => {
+    expect(
+      parseBridgeMessage(request(1, 'files.writeText', { handle: 'fh_x', text: 'x'.repeat(1024 * 1024) })).ok,
+    ).toBe(true);
+    const oversized = parseBridgeMessage(
+      request(2, 'files.writeText', { handle: 'fh_x', text: 'x'.repeat(1024 * 1024 + 1) }),
+    );
+    expect(oversized).toMatchObject({ ok: false, code: 'quota-exceeded' });
+    expect(
+      parseBridgeMessage(request(3, 'files.open', { dialogTitle: 'spoofed' })),
+    ).toMatchObject({ ok: false, code: 'invalid-params' });
+    expect(
+      parseBridgeMessage(request(4, 'files.readText', { handle: 'fh_x', path: '/etc/passwd' })).ok,
+    ).toBe(false);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 5,
+        kind: 'response',
+        method: 'files.readText',
+        result: { text: 'x'.repeat(1024 * 1024), size: 1024 * 1024 },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 6,
+        kind: 'response',
+        method: 'files.readText',
+        result: { text: 'x'.repeat(1024 * 1024 + 1), size: 1024 * 1024 + 1 },
+      }).ok,
+    ).toBe(false);
+  });
 });

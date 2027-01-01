@@ -19,6 +19,8 @@ import type {
   PackPermission,
 } from '../shared/modulepack';
 import type {
+  ModulePackFilesRequest,
+  ModulePackFilesResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
@@ -37,6 +39,8 @@ export interface ExecutablePackOptions {
   networkFetch?: (
     request: ModulePackNetworkFetchRequest,
   ) => Promise<ModulePackNetworkFetchResult>;
+  /** Files forwarding to main for this pack/module instance (M3c-5). */
+  files?: (request: ModulePackFilesRequest) => Promise<ModulePackFilesResult>;
 }
 
 /**
@@ -369,6 +373,23 @@ export function createExecutableModuleEditor(
               reason: 'unsupported',
               message: 'network fetch is unavailable',
             }) as ModulePackNetworkFetchResult),
+        files:
+          options.files ??
+          (async () =>
+            ({
+              ok: false,
+              reason: 'unsupported',
+              message: 'files are unavailable',
+            }) as ModulePackFilesResult),
+        isVisible: () => visible,
+        isWindowFocused: () =>
+          typeof document === 'undefined' || document.hasFocus(),
+        // The dialog title names the pack, built here from the manifest
+        // and locale; pack code cannot set or spoof it.
+        fileDialogTitle: (op) =>
+          t(
+            op === 'open' ? 'modulepack.files.openTitle' : 'modulepack.files.saveTitle',
+          ).replace('{name}', manifest.name[getLang()]),
         onLog: (level, message) => {
           const line = `[${storedId}] ${message}`;
           if (level === 'error') console.error(line);

@@ -62,10 +62,14 @@ export function modulePackAssetMimeType(path: string): string | null {
     : null;
 }
 
-/** M3 permission vocabulary. `files` is still reserved (M3c-5); the rest are live. */
-export const PACK_PERMISSIONS = ['commands', 'settings', 'storage', 'network'] as const;
+/** M3 permission vocabulary; all five are live as of M3c-5 (`files`). */
+export const PACK_PERMISSIONS = ['commands', 'settings', 'storage', 'network', 'files'] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
-export const RESERVED_PACK_PERMISSIONS = ['files'] as const;
+/**
+ * Reserved permission names, rejected with `reserved-permission`. Empty since
+ * M3c-5 made `files` live; the mechanism stays for future capabilities.
+ */
+export const RESERVED_PACK_PERMISSIONS = [] as const;
 export const MAX_PACK_PERMISSIONS = PACK_PERMISSIONS.length;
 
 export interface LocalizedText {

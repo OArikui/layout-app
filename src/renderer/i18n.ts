@@ -373,6 +373,9 @@ const ja = {
   'settings.modulepacks.permission.settings': '設定',
   'settings.modulepacks.permission.storage': '専用ストレージ',
   'settings.modulepacks.permission.network': 'ネットワーク（宣言したホストとの HTTPS 通信）',
+  'settings.modulepacks.permission.files': 'ユーザーが選んだファイルの読み書き（選択ダイアログ経由のみ）',
+  'modulepack.files.openTitle': '{name} — ファイルを開く',
+  'modulepack.files.saveTitle': '{name} — ファイルを保存',
   'settings.modulepacks.networkHosts': '許可ホスト',
   'settings.modulepacks.consent.networkHostsNote':
     '上記のホストへの HTTPS 通信が許可されます。ホストが追加された場合は、再度同意が必要です。',
@@ -797,6 +800,10 @@ const en: Record<Key, string> = {
   'settings.modulepacks.permission.settings': 'Settings',
   'settings.modulepacks.permission.storage': 'Private storage',
   'settings.modulepacks.permission.network': 'Network (HTTPS to declared hosts)',
+  'settings.modulepacks.permission.files':
+    'Read/write user-chosen files (via the file picker only)',
+  'modulepack.files.openTitle': '{name} — Open a file',
+  'modulepack.files.saveTitle': '{name} — Save a file',
   'settings.modulepacks.networkHosts': 'Allowed hosts',
   'settings.modulepacks.consent.networkHostsNote':
     'HTTPS traffic to the hosts above will be allowed. Adding a host requires consent again.',

@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import sdkSource from '../../src/main/modulepack-sdk.js?raw';
 
 /**
@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : null,
     });
   }
 });
@@ -135,6 +135,14 @@ describe('module pack SDK', () => {
         '  api.root.dataset.netStatus = String(res.status);',
         '  api.root.dataset.netOk = String(res.ok);',
         '  api.root.dataset.netJson = String(res.json().ok);',
+        "  const opened = await api.files.open({ accept: [{ description: 'Text', extensions: ['txt'] }] });",
+        '  api.root.dataset.fileName = opened.name;',
+        '  const read = await api.files.readText(opened.handle);',
+        '  api.root.dataset.fileText = read.text;',
+        "  const saved = await api.files.save({ suggestedName: 'out.txt' });",
+        "  await api.files.writeText(saved.handle, 'written');",
+        '  await api.files.release(saved.handle);',
+        '  await api.files.release(opened.handle);',
         '}',
         '',
       ].join('\n'),
@@ -162,12 +170,19 @@ describe('module pack SDK', () => {
     expect(result.dataset['netStatus']).toBe('201');
     expect(result.dataset['netOk']).toBe('true');
     expect(result.dataset['netJson']).toBe('true');
+    expect(result.dataset['fileName']).toBe('notes.txt');
+    expect(result.dataset['fileText']).toBe('hello');
     for (const method of [
       'storage.get',
       'storage.set',
       'storage.keys',
       'storage.remove',
       'network.fetch',
+      'files.open',
+      'files.save',
+      'files.readText',
+      'files.writeText',
+      'files.release',
     ]) {
       expect(result.received.some((message) => message['method'] === method)).toBe(true);
     }
@@ -186,5 +201,123 @@ describe('module pack SDK', () => {
     expect(
       result.received.some((message) => message['kind'] === 'response' && message['id'] === 77),
     ).toBe(true);
+    // Wire params carry no path and no dialog title (host-built in main).
+    const openParams = result.received.find(
+      (message) => message['method'] === 'files.open',
+    )?.['params'] as Record<string, unknown>;
+    expect(openParams).toEqual({
+      accept: [{ description: 'Text', extensions: ['txt'] }],
+    });
+    const saveParams = result.received.find(
+      (message) => message['method'] === 'files.save',
+    )?.['params'] as Record<string, unknown>;
+    expect(saveParams).toEqual({ suggestedName: 'out.txt' });
+  });
+
+  it('uses a 10-minute timeout for files.open/save and the default elsewhere', async () => {
+    interface SdkFilesApi {
+      files: {
+        open(): Promise<unknown>;
+        save(): Promise<unknown>;
+        readText(handle: string): Promise<unknown>;
+      };
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'layoutapp-sdk-timeout-'));
+    writeFileSync(
+      join(dir, 'panel.js'),
+      'export function activate(api) { globalThis.__layoutAppSdkApi = api; }\n',
+      'utf8',
+    );
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+    const parent = { name: 'host' };
+    const globals = globalThis as Record<string, unknown>;
+    const previousWindow = globals['window'];
+    const previousDocument = globals['document'];
+    const previousApi = globals['__layoutAppSdkApi'];
+    globals['window'] = {
+      parent,
+      location: { href: 'file:///' },
+      setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+      clearTimeout: (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle),
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+    };
+    globals['document'] = {
+      querySelector: () => ({ getAttribute: () => dir.replace(/^\//, '') }),
+      getElementById: () => ({ dataset: {} }),
+      documentElement: {
+        lang: '',
+        style: { setProperty: () => undefined },
+      },
+    };
+    const channel = new MessageChannel();
+    try {
+      await import(
+        /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(`${sdkSource}\n// files-timeout-test`)}`
+      );
+      channel.port1.start();
+      const init = {
+        data: {
+          type: 'lm:init',
+          protocol: 1,
+          packId: 'acme.files',
+          moduleId: 'panel',
+          entry: 'panel.js',
+          lang: 'en',
+          theme: {},
+        },
+        source: parent,
+        ports: [channel.port2],
+      };
+      for (const fn of listeners.get('message') ?? []) fn(init);
+      for (let i = 0; i < 200 && globals['__layoutAppSdkApi'] === undefined; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const api = globals['__layoutAppSdkApi'] as SdkFilesApi | undefined;
+      if (api === undefined) throw new Error('SDK did not activate the test module');
+
+      vi.useFakeTimers();
+      const settled = { open: false, save: false, readText: false };
+      const errors: Record<string, unknown> = {};
+      const watch = (name: keyof typeof settled, promise: Promise<unknown>): void => {
+        void promise.then(
+          () => {
+            settled[name] = true;
+          },
+          (error: unknown) => {
+            settled[name] = true;
+            errors[name] = error;
+          },
+        );
+      };
+      watch('open', api.files.open());
+      watch('save', api.files.save());
+      watch('readText', api.files.readText('fh_test'));
+
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(settled).toEqual({ open: false, save: false, readText: false });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(settled).toEqual({ open: false, save: false, readText: true });
+      expect(errors['readText']).toMatchObject({ code: 'timeout' });
+
+      await vi.advanceTimersByTimeAsync(588_000); // 599 s after the calls
+      expect(settled.open).toBe(false);
+      expect(settled.save).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000); // 601 s after the calls
+      expect(settled.open).toBe(true);
+      expect(settled.save).toBe(true);
+      expect(errors['open']).toMatchObject({ code: 'timeout' });
+      expect(errors['save']).toMatchObject({ code: 'timeout' });
+    } finally {
+      vi.useRealTimers();
+      channel.port1.close();
+      channel.port2.close();
+      globals['window'] = previousWindow;
+      globals['document'] = previousDocument;
+      globals['__layoutAppSdkApi'] = previousApi;
+    }
   });
 });

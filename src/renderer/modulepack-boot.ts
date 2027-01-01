@@ -122,6 +122,7 @@ export function registerExecutablePack(
         permissions: result.permissions,
         storage: (request) => host.modulePackStorage(manifest.id, mod.id, request),
         networkFetch: (request) => host.modulePackNetworkFetch(manifest.id, request),
+        files: (request) => host.modulePackFiles(manifest.id, mod.id, request),
         onDisable: async (packId) => {
           const outcome = await host.setModulePackEnabled(packId, false);
           return outcome.ok;

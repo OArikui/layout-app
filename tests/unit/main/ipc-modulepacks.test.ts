@@ -106,6 +106,12 @@ describe('IPC listModulePacks handler', () => {
     }),
     deleteModulePackData: async () => ({ ok: true as const }),
     modulePackNetworkFetch,
+    modulePackFiles: async (
+      packId: string,
+      moduleId: string,
+      request: unknown,
+      parent: unknown,
+    ) => ({ ok: true as const, value: { packId, moduleId, request, parent } }),
     getAppMetrics: () => ({
       available: false,
       at: 0,
@@ -125,6 +131,7 @@ describe('IPC listModulePacks handler', () => {
   const storageHandler = harness.handlers.get(IPC_CHANNELS.modulePackStorage);
   const deleteDataHandler = harness.handlers.get(IPC_CHANNELS.deleteModulePackData);
   const networkHandler = harness.handlers.get(IPC_CHANNELS.modulePackNetworkFetch);
+  const filesHandler = harness.handlers.get(IPC_CHANNELS.modulePackFiles);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
@@ -261,6 +268,46 @@ describe('IPC listModulePacks handler', () => {
       networkHandler?.(untrusted, 'acme.network', { url: 'https://api.example.com/' }),
     ).toThrow('IPC sender is not the app page');
     expect(modulePackNetworkFetch).toHaveBeenCalledTimes(1);
+  });
+  it('validates files requests strictly (M3c-5)', async () => {
+    expect(filesHandler).toBeTypeOf('function');
+    // The dialog title is host-built and allowed over IPC; the parent
+    // window is resolved from the sender (null in this harness).
+    await expect(
+      filesHandler?.(trusted, 'acme.files', 'panel', {
+        op: 'open',
+        accept: [{ description: 'Text', extensions: ['txt'] }],
+        dialogTitle: 'Acme — Open a file',
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { packId: 'acme.files', moduleId: 'panel', parent: null },
+    });
+    await expect(
+      Promise.resolve(
+        filesHandler?.(trusted, 'acme.files', 'panel', {
+          op: 'writeText',
+          handle: 'fh_x',
+          text: 'x'.repeat(1024 * 1024 + 1),
+        }),
+      ),
+    ).resolves.toMatchObject({ ok: false, reason: 'quota-exceeded' });
+    for (const request of [
+      { op: 'open', path: '/etc/passwd' },
+      { op: 'open', permissions: ['files'] },
+      { op: 'save', defaultPath: '/tmp/x.txt' },
+      { op: 'save', suggestedName: '../x.txt' },
+      { op: 'readText', handle: 'fh_x', extra: 1 },
+      { op: 'writeText', handle: 'fh_x' },
+    ]) {
+      expect(() => filesHandler?.(trusted, 'acme.files', 'panel', request)).toThrow(TypeError);
+    }
+    expect(() =>
+      filesHandler?.(trusted, 'acme.files', 'panel', { op: 'open' }, 'extra'),
+    ).toThrow(TypeError);
+    expect(() => filesHandler?.(untrusted, 'acme.files', 'panel', { op: 'open' })).toThrow(
+      'IPC sender is not the app page',
+    );
   });
 
 });

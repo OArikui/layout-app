@@ -21,7 +21,10 @@ import {
   isValidStorageKey,
   parseBridgeMessage,
   storageValueBytes,
+  validateFilesRequest,
   validateNetworkFetchRequest,
+  FILES_BRIDGE_OPS,
+  FILES_MAX_TEXT_BYTES,
   STORAGE_MAX_VALUE_BYTES,
 } from '../shared/modulepack-bridge';
 import type {
@@ -32,6 +35,8 @@ import type {
 } from '../shared/modulepack-bridge';
 import type { PackPermission } from '../shared/modulepack';
 import type {
+  ModulePackFilesRequest,
+  ModulePackFilesResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
@@ -49,6 +54,20 @@ export interface ModulePackBridgeOptions {
   networkFetch: (
     request: ModulePackNetworkFetchRequest,
   ) => Promise<ModulePackNetworkFetchResult>;
+  /** Forwards one files operation to main (grant/handles re-checked there). */
+  files: (request: ModulePackFilesRequest) => Promise<ModulePackFilesResult>;
+  /**
+   * Whether this module instance is currently visible. A hidden module
+   * must not pop a native file dialog (M3c-5).
+   */
+  isVisible?: () => boolean;
+  /** Whether the host window has focus; same dialog rule as visibility. */
+  isWindowFocused?: () => boolean;
+  /**
+   * Host-built dialog title from the manifest name and locale. Pack code
+   * has no way to set it.
+   */
+  fileDialogTitle?: (op: 'open' | 'save') => string;
   /** Sink for `log.write`; already length/rate limited by the core. */
   onLog: (level: BridgeLogLevel, message: string) => void;
   /** Module -> host events (`lifecycle.ready`, `input.keydown`, ...). */
@@ -254,6 +273,41 @@ export class ModulePackBridgeCore {
         }
         return this.networkResult(request);
       }
+      case 'files.open':
+      case 'files.save':
+      case 'files.readText':
+      case 'files.writeText':
+      case 'files.release': {
+        this.requirePermission('files');
+        const op = FILES_BRIDGE_OPS[method];
+        if ('op' in params || 'dialogTitle' in params) {
+          throw bridgeError('invalid-params', `${method} params are invalid`);
+        }
+        const request = validateFilesRequest({ ...params, op }, false);
+        if (request === null) {
+          throw bridgeError('invalid-params', `${method} params are invalid`);
+        }
+        if (
+          request.op === 'writeText' &&
+          new TextEncoder().encode(request.text).length > FILES_MAX_TEXT_BYTES
+        ) {
+          throw bridgeError('quota-exceeded', 'file text exceeds 1 MiB');
+        }
+        if (request.op === 'open' || request.op === 'save') {
+          // A native dialog from a hidden module or an unfocused window
+          // would appear out of nowhere; refuse before it reaches main.
+          const visible = this.options.isVisible?.() ?? true;
+          const focused = this.options.isWindowFocused?.() ?? true;
+          if (!visible || !focused) {
+            throw bridgeError('permission-denied', 'module is not visible or focused');
+          }
+          const dialogTitle = this.options.fileDialogTitle?.(request.op);
+          return this.filesResult(
+            dialogTitle === undefined ? request : { ...request, dialogTitle },
+          );
+        }
+        return this.filesResult(request);
+      }
       case 'log.write': {
         const level = params['level'];
         const text = params['message'];
@@ -293,6 +347,17 @@ export class ModulePackBridgeCore {
     request: ModulePackNetworkFetchRequest,
   ): Promise<unknown> {
     const result = await this.options.networkFetch(request);
+    if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
+    if (!result.ok) {
+      const code: BridgeErrorCode =
+        result.reason === 'unsupported' ? 'internal' : result.reason;
+      throw bridgeError(code, result.message);
+    }
+    return result.value;
+  }
+
+  private async filesResult(request: ModulePackFilesRequest): Promise<unknown> {
+    const result = await this.options.files(request);
     if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
     if (!result.ok) {
       const code: BridgeErrorCode =

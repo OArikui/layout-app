@@ -59,9 +59,9 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 4,
+      "maxItems": 5,
       "items": { "$ref": "#/$defs/permission" },
-      "description": "Declared permissions, granted only with explicit execution consent; files is reserved."
+      "description": "Declared permissions, granted only with explicit execution consent."
     },
     "network": { "$ref": "#/$defs/network" },
     "integrity": { "$ref": "#/$defs/integrity" }
@@ -218,7 +218,7 @@
       ]
     },
     "permission": {
-      "enum": ["commands", "settings", "storage", "network"]
+      "enum": ["commands", "settings", "storage", "network", "files"]
     },
     "networkHost": {
       "type": "string",

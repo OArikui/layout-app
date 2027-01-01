@@ -1,4 +1,4 @@
-# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4）
+# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4、ファイル M3c-5）
 
 モジュールパックのコードが使える API。型定義は
 [`module-api.d.ts`](module-api.d.ts)。マニフェスト形式は
@@ -16,8 +16,9 @@
 - 配信は `lmpack://<packId>/` の専用プロトコル。宣言ファイル
   （`modules[].entry` と `assets`）だけが配信され、アセット URL には
   起動ごとのパック別トークンが付く。他パックのファイルは読めない。
-- ファイル API は無い（`files` は予約権限のまま）。ネットワークは
-  権限 `network` の宣言・同意したホストへの main 経由 fetch のみ（下記）。
+- ファイルは権限 `files` のユーザーが選んだファイルのみ（下記。パスは
+  パックに渡らない）。ネットワークは権限 `network` の宣言・同意した
+  ホストへの main 経由 fetch のみ（下記）。
   iframe 自身の外部通信は引き続き CSP で禁止。
   永続化はマニフェストで宣言した設定値と、権限 `storage` の
   モジュール専用ストレージ（下記）。
@@ -68,6 +69,11 @@ export function deactivate() {
 | `api.storage.remove(key)` | キーを削除（権限 `storage`）。Promise |
 | `api.storage.keys()` | 自モジュールのキー一覧（権限 `storage`）。Promise |
 | `api.network.fetch(url, init?)` | 同意済みホストへの HTTPS（権限 `network`）。Promise |
+| `api.files.open(options?)` | ユーザーが選んだファイルを開く（権限 `files`）。Promise |
+| `api.files.save(options?)` | ユーザーが選んだ保存先を確保する（権限 `files`）。Promise |
+| `api.files.readText(handle)` | 開いたファイルを読む（権限 `files`）。Promise |
+| `api.files.writeText(handle, text)` | 保存先へ書く（権限 `files`）。Promise |
+| `api.files.release(handle)` | ハンドルを失効させる（権限 `files`）。Promise |
 | `api.log.debug/info/warn/error(msg)` | ホストのコンソールへ（権限不要、1024 文字まで） |
 | `api.onVisibilityChange(fn)` | エリアの表示/非表示 |
 | `api.onDispose(fn)` | 破棄直前通知 |
@@ -152,6 +158,65 @@ if (res.ok) render(res.json());
   `rate-limited`、`invalid-params`、`disposed`。
 - API キーは当面 `storage` に平文で置くしかない。取り扱いに注意。
 
+## ファイル（M3c-5、権限 `files`）
+
+マニフェストの `permissions` に `files` を宣言し、実行同意で付与された
+パックだけが使える。**パックはパスを指定できない**。ファイル選択は常に
+main のネイティブダイアログで、返るのは不透明なハンドルとファイル名
+（basename）だけ。ハンドルは読み取り用／書き込み用のどちらか一方で、
+この起動の間だけ有効（永続化されない）。1 パック最大 32 件で、超えると
+最も古く使ったものが失効する。他パック・他モジュールのハンドルは
+`invalid-handle`。
+
+```js
+const opened = await api.files.open({
+  accept: [{ description: 'テキスト', extensions: ['txt', 'md'] }],
+});
+if (opened !== null) {
+  const { text, size } = await api.files.readText(opened.handle);
+  await api.files.release(opened.handle);
+}
+const saved = await api.files.save({ suggestedName: 'notes.txt' });
+if (saved !== null) {
+  await api.files.writeText(saved.handle, 'hello\n');
+  await api.files.release(saved.handle);
+}
+```
+
+- `open(options?)` → `{ handle, name, size } | null`（キャンセル時
+  `null`）。`save(options?)` → `{ handle, name } | null`。
+  `readText(handle)` → `{ text, size }`。`writeText(handle, text)` /
+  `release(handle)` → `void`（`release` は存在しないハンドルでも成功）。
+- `options.accept`: 最大 8 フィルタ。各 `{ description（64 文字まで）,
+  extensions（1〜16 件、小文字英数字 1〜16 文字、`.` や `*` は不可） }`。
+  ダイアログを狭めるだけで、全ファイル許可にはできない。
+- `options.suggestedName`（save のみ）: パス区切り・`:`・制御文字・
+  Windows 予約名（`CON` 等、拡張子付き含む）・末尾ドット/空白・128 文字超
+  は `invalid-params`（黙って書き換えない）。保存フォルダは常に
+  ユーザーがダイアログで選ぶ。
+- ダイアログのタイトルはホストがマニフェスト名とロケールから作る
+  （パックは指定できない）。モジュールが非表示、またはウィンドウに
+  フォーカスが無いときは `permission-denied` でダイアログを開かない。
+  ダイアログは全体で同時 1 つ、パック毎 10 回/分、3 回連続キャンセルで
+  30 秒間 `rate-limited`。ダイアログ表示中にパックが停止したら結果は
+  破棄され `disposed`。
+- テキストのみ、UTF-8、最大 1 MiB（読み書きとも。超過は
+  `quota-exceeded`）。不正な UTF-8 は `invalid-encoding`、BOM は除かれる。
+  書き込みは同じフォルダの一時ファイル＋rename で原子的に置き換える。
+- 保護パス（データディレクトリ、アプリのインストール先、リソース内）は
+  ユーザーが選んでも読み書きとも `path-denied`。保存先の実行系拡張子
+  （`.exe` `.bat` `.ps1` `.lnk` 等）・代替データストリーム（`:` 含み）・
+  末尾ドット/空白の名前も `path-denied`。選択後にシンボリックリンクへ
+  差し替えられたファイルや親フォルダの差し替えも、操作ごとの再検証で
+  `path-denied` になる。
+- エラー（`error.code`）: `permission-denied`、`invalid-params`、
+  `invalid-handle`、`path-denied`、`file-error`（メッセージは errno
+  コードのみ）、`invalid-encoding`、`quota-exceeded`、`rate-limited`、
+  `disposed`。
+- 既存の同意に `files` が無いパックが新しく宣言した場合は再同意が必要。
+  フォルダ選択・バイナリ・読み書き両用ハンドル・ハンドルの永続化は
+  対象外（後続）。
+
 ## コマンドとキーマップ
 
 - マニフェストの `keymap[]`（`{ key, command }`）は、モジュールが
@@ -182,15 +247,19 @@ if (res.ok) render(res.json());
 - iframe → host requests: `commands.register`, `commands.unregister`
   （権限 `commands`）、`settings.get`（権限 `settings`）、
   `storage.get` / `storage.set` / `storage.remove` / `storage.keys`
-  （権限 `storage`）、`network.fetch`（権限 `network`）、`log.write`
+  （権限 `storage`）、`network.fetch`（権限 `network`）、
+  `files.open` / `files.save` / `files.readText` / `files.writeText` /
+  `files.release`（権限 `files`）、`log.write`
 - host → iframe events: `command.invoke`, `settings.changed`,
   `lifecycle.visible`, `lifecycle.dispose`, `theme.changed`, `lang.changed`
 - エラーコード: `bad-request`, `unknown-method`, `invalid-params`,
   `permission-denied`, `quota-exceeded`, `host-not-allowed`,
-  `network-error`, `rate-limited`, `timeout`, `disposed`, `internal`
+  `network-error`, `invalid-handle`, `path-denied`, `file-error`,
+  `invalid-encoding`, `rate-limited`, `timeout`, `disposed`, `internal`
 - 制限: 200 メッセージ/秒を超えると `rate-limited`、継続的な洪水で切断。
   リクエストのタイムアウトは 10 秒（`network.fetch` は fetch の
-  タイムアウト＋5 秒）。ホストは 5 秒ごとに ping し、
+  タイムアウト＋5 秒、`files.open` / `files.save` はダイアログ待ちの
+  ため 10 分）。ホストは 5 秒ごとに ping し、
   15 秒応答が無いモジュールは「応答していません」表示になる
   （再読み込み / パック無効化を選べる）。
 

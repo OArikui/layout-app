@@ -1,7 +1,8 @@
 import { dirname, join } from 'node:path';
 import { setPriority, constants as osConstants } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { app, Notification, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, Notification, protocol, session } from 'electron';
+import type { OpenDialogOptions, SaveDialogOptions } from 'electron';
 import {
   readResourceValues,
   RESOURCE_DEFAULTS,
@@ -28,6 +29,8 @@ import type { ModulePackUnloadEvent } from '../shared/modulepack-loader';
 import { createModulePackController, createModulePackQueue } from './modulepack-state';
 import { createModulePackNetwork } from './modulepack-network';
 import type { ModulePackNetworkController } from './modulepack-network';
+import { createModulePackFiles } from './modulepack-files';
+import type { ModulePackFilesController } from './modulepack-files';
 import { createModulePackStorage } from './modulepack-storage';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
@@ -163,13 +166,16 @@ if (!primaryInstance) {
     // only fires from IPC-driven changes after windows exist (M3c-1).
     let modulePackRegistry: ModulePackRegistry | null = null;
     let modulePackNetwork: ModulePackNetworkController | null = null;
+    let modulePackFiles: ModulePackFilesController | null = null;
     const unloadModulePack = (event: ModulePackUnloadEvent): void => {
       // The hook fires after the state change has committed (inside the
       // installer's try, for replace/uninstall); an exception here must not
       // turn a committed change into a reported failure (M3c-1 review).
       try {
-        // Abort in-flight network requests first (M3c-4), then stop serving.
+        // Abort in-flight network requests (M3c-4) and revoke file
+        // handles (M3c-5) first, then stop serving.
         modulePackNetwork?.abortPack(event.packId);
+        modulePackFiles?.abortPack(event.packId);
         modulePackRegistry?.revoke(event.packId);
         appWindows?.broadcastModulePackUnload(event);
       } catch (error) {
@@ -197,6 +203,44 @@ if (!primaryInstance) {
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
       grantedHosts: (packId) => modulePacks.currentGrantedHosts(packId),
       appVersion: app.getVersion(),
+    });
+    modulePackFiles = createModulePackFiles({
+      isServed: (packId) => modulePackRegistry?.has(packId) === true,
+      grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
+      // Looked up on the dialog object at call time so e2e can stub it.
+      showOpenDialog: (options, parent) => {
+        const electronOptions: OpenDialogOptions = {
+          properties: ['openFile'],
+          ...(options.title === undefined ? {} : { title: options.title }),
+          ...(options.filters === undefined ? {} : { filters: options.filters }),
+        };
+        return parent instanceof BrowserWindow
+          ? dialog.showOpenDialog(parent, electronOptions)
+          : dialog.showOpenDialog(electronOptions);
+      },
+      showSaveDialog: (options, parent) => {
+        const electronOptions: SaveDialogOptions = {
+          ...(options.title === undefined ? {} : { title: options.title }),
+          ...(options.defaultPath === undefined
+            ? {}
+            : { defaultPath: options.defaultPath }),
+          ...(options.filters === undefined ? {} : { filters: options.filters }),
+        };
+        return parent instanceof BrowserWindow
+          ? dialog.showSaveDialog(parent, electronOptions)
+          : dialog.showSaveDialog(electronOptions);
+      },
+      // Packs may never read or write inside the data directory (their
+      // own storage, grants, other packs), the app install, or the
+      // bundled resources, even if the user picks a file there.
+      protectedRoots: [
+        runtime.base,
+        ...Object.values(categoryDirs),
+        app.getAppPath(),
+        process.resourcesPath,
+        dirname(process.execPath),
+        app.getPath('userData'),
+      ],
     });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,
@@ -428,6 +472,13 @@ if (!primaryInstance) {
           ok: false as const,
           reason: 'unsupported' as const,
           message: 'network fetch is unavailable',
+        }),
+      modulePackFiles: (packId, moduleId, request, parent) =>
+        modulePackFiles?.operate(packId, moduleId, request, parent) ??
+        Promise.resolve({
+          ok: false as const,
+          reason: 'unsupported' as const,
+          message: 'files are unavailable',
         }),
       e2e: e2eMode,
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),

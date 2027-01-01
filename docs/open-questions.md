@@ -499,3 +499,13 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   a wider strip list; and how IPv6-only reachability should be handled
   (address-family preference / fallback ordering when DNS returns both
   families) is unexamined.
+- 2027-01-01 (M3c-5): `files` permission implemented as user-chosen files
+  only (ADR-0010 M3c-5 notes): native dialog in main, opaque single-mode
+  launch-only handles, paths never exposed, protected roots refused,
+  save-extension denylist, UTF-8 text max 1 MiB, temp-file + rename.
+  Accepted limits: check-then-rename TOCTOU against a local process that
+  can already write the chosen folder; denylist (not allowlist) for save
+  extensions. Open: folder picking, binary data, read/write handles,
+  handle persistence across launches, per-pack denylist exceptions,
+  bridge message size bound, per-module permission granularity,
+  real-machine dialog check (manual-checklist M3c-5).

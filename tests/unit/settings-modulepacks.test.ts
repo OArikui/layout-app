@@ -28,7 +28,7 @@ function validPack(
     enabled?: boolean;
     name?: { ja: string; en: string };
     shortcutWarnings?: string[];
-    permissions?: ('commands' | 'settings' | 'storage' | 'network')[];
+    permissions?: ('commands' | 'settings' | 'storage' | 'network' | 'files')[];
     networkHosts?: string[];
     storageBytes?: number;
     assetCount?: number;
@@ -733,6 +733,36 @@ describe('module packs settings section', () => {
     expect(dialog?.querySelector('[data-consent-network-note]')?.textContent).toContain(
       'ホストが追加された場合は、再度同意が必要です',
     );
+    dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
+    await flush();
+    section.dispose();
+  });
+
+  it('labels the files permission in the row and consent dialog (M3c-5)', async () => {
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [validPack('acme.tools', { permissions: ['files'] })],
+        warnings: [],
+      }),
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    expect(row('acme.tools').textContent).toContain(
+      'ユーザーが選んだファイルの読み書き（選択ダイアログ経由のみ）',
+    );
+    row('acme.tools')
+      .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
+      ?.click();
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
+    const item = dialog?.querySelector('[data-consent-permission="files"]');
+    expect(item).not.toBeNull();
+    expect(item?.textContent).toContain('ユーザーが選んだファイルの読み書き');
     dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
     await flush();
     section.dispose();

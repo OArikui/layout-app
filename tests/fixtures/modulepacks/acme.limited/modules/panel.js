@@ -22,4 +22,13 @@ export async function activate(api) {
   } catch (error) {
     storageOut.textContent = `storage=denied code=${error.code || 'unknown'}`;
   }
+  const filesOut = document.createElement('div');
+  filesOut.id = 'fixture-files-result';
+  root.append(filesOut);
+  try {
+    await api.files.open();
+    filesOut.textContent = 'files=ok';
+  } catch (error) {
+    filesOut.textContent = `files=denied code=${error.code || 'unknown'}`;
+  }
 }

@@ -18,6 +18,8 @@ import type {
   ModulePackDeleteDataResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
+  ModulePackFilesRequest,
+  ModulePackFilesResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
@@ -112,6 +114,17 @@ export interface HostAPI {
     packId: string,
     request: ModulePackNetworkFetchRequest,
   ): Promise<ModulePackNetworkFetchResult>;
+  /**
+   * One user-chosen-file operation for a running module (M3c-5). Main runs
+   * the native dialog and checks the live grant; the renderer only
+   * forwards the bridge request for its own pack/module instance and adds
+   * the host-built dialog title. Paths never reach the renderer.
+   */
+  modulePackFiles(
+    packId: string,
+    moduleId: string,
+    request: ModulePackFilesRequest,
+  ): Promise<ModulePackFilesResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;
