@@ -26,6 +26,8 @@ import {
 import type { ModulePackRegistry } from './modulepack-protocol';
 import type { ModulePackUnloadEvent } from '../shared/modulepack-loader';
 import { createModulePackController, createModulePackQueue } from './modulepack-state';
+import { createModulePackNetwork } from './modulepack-network';
+import type { ModulePackNetworkController } from './modulepack-network';
 import { createModulePackStorage } from './modulepack-storage';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
@@ -160,11 +162,14 @@ if (!primaryInstance) {
     // Filled in once the startup scan builds the registry; the unload hook
     // only fires from IPC-driven changes after windows exist (M3c-1).
     let modulePackRegistry: ModulePackRegistry | null = null;
+    let modulePackNetwork: ModulePackNetworkController | null = null;
     const unloadModulePack = (event: ModulePackUnloadEvent): void => {
       // The hook fires after the state change has committed (inside the
       // installer's try, for replace/uninstall); an exception here must not
       // turn a committed change into a reported failure (M3c-1 review).
       try {
+        // Abort in-flight network requests first (M3c-4), then stop serving.
+        modulePackNetwork?.abortPack(event.packId);
         modulePackRegistry?.revoke(event.packId);
         appWindows?.broadcastModulePackUnload(event);
       } catch (error) {
@@ -186,6 +191,12 @@ if (!primaryInstance) {
       canAccess: (packId) =>
         modulePackRegistry?.has(packId) === true &&
         modulePacks.currentGrantedPermissions(packId).includes('storage'),
+    });
+    modulePackNetwork = createModulePackNetwork({
+      isServed: (packId) => modulePackRegistry?.has(packId) === true,
+      grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
+      grantedHosts: (packId) => modulePacks.currentGrantedHosts(packId),
+      appVersion: app.getVersion(),
     });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,
@@ -402,7 +413,8 @@ if (!primaryInstance) {
         return { packs, warnings: scan.warnings };
       },
       setModulePackEnabled: (packId, enabled) => modulePacks.setEnabled(packId, enabled),
-      setModulePackConsent: (packId, granted) => modulePacks.setConsent(packId, granted),
+      setModulePackConsent: (packId, granted, expected) =>
+        modulePacks.setConsent(packId, granted, expected),
       prepareModulePackImport: (sourcePath) => modulePackInstaller.prepare(sourcePath),
       confirmModulePackImport: (token) => modulePackInstaller.confirm(token),
       cancelModulePackImport: (token) => modulePackInstaller.cancel(token),
@@ -410,6 +422,13 @@ if (!primaryInstance) {
       modulePackStorage: (packId, moduleId, request) =>
         modulePackStorage.operate(packId, moduleId, request),
       deleteModulePackData: (packId) => modulePackStorage.deletePackData(packId),
+      modulePackNetworkFetch: (packId, request) =>
+        modulePackNetwork?.fetch(packId, request) ??
+        Promise.resolve({
+          ok: false as const,
+          reason: 'unsupported' as const,
+          message: 'network fetch is unavailable',
+        }),
       e2e: e2eMode,
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),
       ackQuitFrom: windowManager.ackQuitFrom,

@@ -14,7 +14,10 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackConsentExpected,
   ModulePackDeleteDataResult,
+  ModulePackNetworkFetchRequest,
+  ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
@@ -60,12 +63,17 @@ export interface HostAPI {
    */
   setModulePackEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
   /**
-   * Persists execution consent for a pack. The renderer sends only the id and
-   * the boolean; main derives permissions/version from its own scan.
+   * Persists execution consent for a pack. When granting, `expected` is what
+   * the consent dialog showed; main records only if its own fresh scan still
+   * matches it exactly ('changed' otherwise) and always records scan values.
    * Revoking stops running instances immediately; granting applies after
    * restart.
    */
-  setModulePackConsent(packId: string, granted: boolean): Promise<ModulePackSetConsentResult>;
+  setModulePackConsent(
+    packId: string,
+    granted: boolean,
+    expected?: ModulePackConsentExpected,
+  ): Promise<ModulePackSetConsentResult>;
   /**
    * Runs when main stops a pack live (consent revoked, disabled,
    * uninstalled, or replaced). Every window receives it, including the one
@@ -95,6 +103,15 @@ export interface HostAPI {
   ): Promise<ModulePackStorageResult>;
   /** Deletes a pack's private storage data (settings user action). */
   deleteModulePackData(packId: string): Promise<ModulePackDeleteDataResult>;
+  /**
+   * One main-proxied HTTPS request for a running module (M3c-4). Main checks
+   * the live grant and granted hosts; the renderer only forwards the bridge
+   * request for its own pack instance.
+   */
+  modulePackNetworkFetch(
+    packId: string,
+    request: ModulePackNetworkFetchRequest,
+  ): Promise<ModulePackNetworkFetchResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

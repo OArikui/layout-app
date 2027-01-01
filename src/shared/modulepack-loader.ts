@@ -123,7 +123,21 @@ export type ModulePackSetEnabledResult =
   | { ok: true }
   | { ok: false; reason: ModulePackSetEnabledErrorReason };
 
-export type ModulePackSetConsentResult = ModulePackSetEnabledResult;
+/** What the consent dialog showed; main compares it with its own fresh scan. */
+export interface ModulePackConsentExpected {
+  version: string;
+  permissions: PackPermission[];
+  networkHosts: string[];
+}
+
+export type ModulePackSetConsentErrorReason =
+  | ModulePackSetEnabledErrorReason
+  /** The pack changed between the consent dialog and the confirmation. */
+  | 'changed';
+
+export type ModulePackSetConsentResult =
+  | { ok: true }
+  | { ok: false; reason: ModulePackSetConsentErrorReason };
 
 export type ModulePackImportErrorReason =
   | 'cancelled'
@@ -248,3 +262,36 @@ export type ModulePackStorageResult =
 export type ModulePackDeleteDataResult =
   | { ok: true }
   | { ok: false; reason: 'invalid-pack-id' | 'builtin' | 'write-failed' | 'unsupported' };
+
+/** One `network.fetch` request from a running module (M3c-4). */
+export interface ModulePackNetworkFetchRequest {
+  url: string;
+  method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+}
+
+export interface ModulePackNetworkFetchResponse {
+  status: number;
+  statusText: string;
+  /** Lowercase header names; `set-cookie` is never included. */
+  headers: Record<string, string>;
+  body: string;
+  /** Final URL after redirects. */
+  url: string;
+}
+
+export type ModulePackNetworkErrorReason =
+  | 'host-not-allowed'
+  | 'network-error'
+  | 'timeout'
+  | 'permission-denied'
+  | 'rate-limited'
+  | 'invalid-params'
+  | 'disposed'
+  | 'unsupported';
+
+export type ModulePackNetworkFetchResult =
+  | { ok: true; value: ModulePackNetworkFetchResponse }
+  | { ok: false; reason: ModulePackNetworkErrorReason; message: string };

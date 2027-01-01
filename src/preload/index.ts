@@ -10,6 +10,7 @@ import type {
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
   ModulePackDeleteDataResult,
+  ModulePackNetworkFetchResult,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
@@ -129,11 +130,12 @@ const host: HostAPI = {
       packId,
       enabled,
     ) as Promise<ModulePackSetEnabledResult>,
-  setModulePackConsent: (packId, granted) =>
+  setModulePackConsent: (packId, granted, expected) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.setModulePackConsent,
       packId,
       granted,
+      expected,
     ) as Promise<ModulePackSetConsentResult>,
   prepareModulePackImport: (kind) =>
     ipcRenderer.invoke(
@@ -167,6 +169,12 @@ const host: HostAPI = {
       IPC_CHANNELS.deleteModulePackData,
       packId,
     ) as Promise<ModulePackDeleteDataResult>,
+  modulePackNetworkFetch: (packId, request) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackNetworkFetch,
+      packId,
+      request,
+    ) as Promise<ModulePackNetworkFetchResult>,
 
   onModulePackUnload: (handler) => {
     modulePackUnloadHandlers.push(handler);

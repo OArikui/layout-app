@@ -15,7 +15,10 @@ import type {
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
+  ModulePackConsentExpected,
   ModulePackDeleteDataResult,
+  ModulePackNetworkFetchRequest,
+  ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
@@ -128,6 +131,7 @@ export class BrowserHost implements HostAPI {
   async setModulePackConsent(
     _packId: string,
     _granted: boolean,
+    _expected?: ModulePackConsentExpected,
   ): Promise<ModulePackSetConsentResult> {
     return { ok: false, reason: 'unsupported' };
   }
@@ -160,6 +164,13 @@ export class BrowserHost implements HostAPI {
 
   async deleteModulePackData(_packId: string): Promise<ModulePackDeleteDataResult> {
     return { ok: false, reason: 'unsupported' };
+  }
+
+  async modulePackNetworkFetch(
+    _packId: string,
+    _request: ModulePackNetworkFetchRequest,
+  ): Promise<ModulePackNetworkFetchResult> {
+    return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
   }
 
   onModulePackUnload(_handler: (event: ModulePackUnloadEvent) => void): void {

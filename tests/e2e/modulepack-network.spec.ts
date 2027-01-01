@@ -86,7 +86,7 @@ test('network pack needs consent showing hosts, then runs after restart (M3c-3)'
     const frame = page.frameLocator(
       `#screen .area[data-area-id="${areaId2}"] iframe.ed-modulepack-frame`,
     );
-    await expect(frame.locator('body')).toContainText('network-ran');
+    await expect(frame.locator('body')).toContainText('network-ran fetch=host-not-allowed');
     await closeApp(app);
   } finally {
     await removeDataDir(dataDir);

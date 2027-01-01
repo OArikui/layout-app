@@ -77,6 +77,29 @@
         return request('storage.keys', {});
       },
     },
+    network: {
+      fetch(url, init) {
+        const options = init || {};
+        const params = { url };
+        if (options.method !== undefined) params.method = options.method;
+        if (options.headers !== undefined) params.headers = options.headers;
+        if (options.body !== undefined) params.body = options.body;
+        if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
+        // The bridge timeout must outlast the fetch timeout (up to 60s).
+        const waitMs = (typeof params.timeoutMs === 'number' ? params.timeoutMs : 30000) + 5000;
+        return request('network.fetch', params, waitMs).then((result) => ({
+          status: result.status,
+          ok: result.status >= 200 && result.status < 300,
+          statusText: result.statusText,
+          headers: result.headers,
+          body: result.body,
+          url: result.url,
+          json() {
+            return JSON.parse(result.body);
+          },
+        }));
+      },
+    },
     log: {
       write(level, message) {
         return request('log.write', { level, message: String(message).slice(0, 1024) });
@@ -116,7 +139,7 @@
     if (port && !disposed) port.postMessage(message);
   }
 
-  function request(method, params) {
+  function request(method, params, timeoutMs) {
     if (!port || disposed) {
       const error = new Error('bridge disposed');
       error.code = 'disposed';
@@ -130,7 +153,7 @@
         const error = new Error(`request timed out: ${method}`);
         error.code = 'timeout';
         reject(error);
-      }, 10000);
+      }, timeoutMs === undefined ? 10000 : timeoutMs);
       pending.set(id, { resolve, reject, timer });
       send({ v: 1, id, kind: 'request', method, params });
     });

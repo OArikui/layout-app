@@ -20,8 +20,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   インポートは再起動後）。M3c-2 は権限 `storage` のモジュール専用ストレージ
   （モジュール別名前空間、上限つき、設定画面で使用量表示・データ削除、
   アンインストールで削除）を追加する。M3c-3 は権限 `network` の宣言（許可ホスト一覧）と
-  同意モデル（grant にホストを記録、ホスト追加で再同意）を追加する。通信そのものは
-  まだ無く、`files` は予約権限のまま。
+  同意モデル（grant にホストを記録、ホスト追加で再同意）を追加する。M3c-4 は
+  同意済みホストへの main 経由 `network.fetch`（DNS 検査＋検査済み IP へ固定接続、
+  Cookie なし）を追加する。`files` は予約権限のまま。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -278,9 +279,11 @@ revoking consent, disabling, uninstalling, or replacing a pack stop its running 
 in every window and stop `lmpack://` serving (granting/enabling/fresh imports still apply after
 restart). M3c-2 adds per-module private storage behind the `storage` permission (per-module
 namespace, quotas, usage display and data deletion in Settings, deleted on uninstall).
-M3c-3 adds the `network` permission as a declaration and consent model only (declared
-allowed hosts recorded in the grant; adding a host requires re-consent) — no traffic
-yet, and `files` stays reserved.
+M3c-3 adds the `network` permission declaration and consent model (declared allowed
+hosts recorded in the grant; adding a host requires re-consent). M3c-4 adds
+main-proxied `network.fetch` to granted hosts only (DNS validated, connection pinned
+to a validated public IP, certificate verified by host name, no cookies/cache;
+system proxy and internal CAs are not supported). `files` stays reserved.
 Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`

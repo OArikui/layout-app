@@ -1,4 +1,4 @@
-# モジュール API v1（M3b-2、ストレージは M3c-2、ネットワーク宣言は M3c-3）
+# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4）
 
 モジュールパックのコードが使える API。型定義は
 [`module-api.d.ts`](module-api.d.ts)。マニフェスト形式は
@@ -17,7 +17,8 @@
   （`modules[].entry` と `assets`）だけが配信され、アセット URL には
   起動ごとのパック別トークンが付く。他パックのファイルは読めない。
 - ファイル API は無い（`files` は予約権限のまま）。ネットワークは
-  権限 `network` の宣言と同意のみで、通信 API はまだ無い（下記）。
+  権限 `network` の宣言・同意したホストへの main 経由 fetch のみ（下記）。
+  iframe 自身の外部通信は引き続き CSP で禁止。
   永続化はマニフェストで宣言した設定値と、権限 `storage` の
   モジュール専用ストレージ（下記）。
 - **即時停止（M3c-1）**: 実行の許可が取り消されたり、パックが無効化・
@@ -66,6 +67,7 @@ export function deactivate() {
 | `api.storage.set(key, value)` | 専用ストレージへ書く（権限 `storage`）。Promise |
 | `api.storage.remove(key)` | キーを削除（権限 `storage`）。Promise |
 | `api.storage.keys()` | 自モジュールのキー一覧（権限 `storage`）。Promise |
+| `api.network.fetch(url, init?)` | 同意済みホストへの HTTPS（権限 `network`）。Promise |
 | `api.log.debug/info/warn/error(msg)` | ホストのコンソールへ（権限不要、1024 文字まで） |
 | `api.onVisibilityChange(fn)` | エリアの表示/非表示 |
 | `api.onDispose(fn)` | 破棄直前通知 |
@@ -91,7 +93,7 @@ export function deactivate() {
 - 既存の同意に `storage` が無いパックが新しく宣言した場合は再同意が
   必要（宣言 ⊆ 付与でなければ実行されない）。
 
-## ネットワーク宣言（M3c-3、権限 `network`、通信はまだ無い）
+## ネットワーク（M3c-3 宣言・同意、M3c-4 fetch、権限 `network`）
 
 マニフェストの `permissions` に `network` を宣言する場合は
 `network: { hosts: [...] }` が必須（宣言しない場合は書けない）。
@@ -102,10 +104,53 @@ hosts は 1〜8 件の完全一致ホスト名（小文字 ASCII、ドット必�
 - 実行同意の際、許可ホスト一覧が確認ダイアログに表示され、同意した
   ホストが grant に記録される。マニフェストのホストを後から増やすと
   再同意が必要になる（減らす場合は不要）。
-- **現時点では通信手段は無い**。ブリッジ method も SDK API も無く、
-  iframe の CSP（`connect-src 'none'`）も従来どおり。M3c-4 で
-  main 経由の fetch が追加される予定で、その際も判定はマニフェスト
-  ではなく grant に記録されたホストで行われる。
+- 同意確認ダイアログに表示された内容（バージョン・権限・ホスト）と
+  確認時点のマニフェストが食い違う場合、同意は記録されず
+  「パックの内容が変わりました」と表示して一覧が再読込される。
+
+### `api.network.fetch(url, init?)`
+
+iframe は直接通信できない（CSP `connect-src 'none'`）。fetch は main が
+代行し、判定はマニフェストではなく **grant に記録されたホスト**で行う。
+
+```js
+const res = await api.network.fetch('https://api.example.com/v1/items', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ q: 'x' }),
+  timeoutMs: 10000,
+});
+if (res.ok) render(res.json());
+```
+
+- `init`: `method`（`GET`/`HEAD`/`POST`/`PUT`/`PATCH`/`DELETE`、既定
+  `GET`）、`headers`（最大 32 件、名前 64 文字・値 1024 文字まで。
+  `Host`/`Cookie`/`Origin`/`Referer`/`Content-Length`/
+  `Transfer-Encoding`/`Upgrade`/`Connection`/`Proxy-*`/`Sec-*`/
+  `Accept-Encoding`/`User-Agent` は指定不可）、`body`（文字列のみ最大
+  1 MiB、`GET`/`HEAD` には不可）、`timeoutMs`（1000〜60000、既定 30000、
+  リダイレクト含む全体）。
+- URL は https のみ（ポートは無しまたは 443）、userinfo・フラグメント
+  不可、ホストは小文字 ASCII で grant ホストと完全一致（サブドメイン
+  不可）。main が DNS を解決し、解決先が全て公開アドレスでない場合は
+  拒否する。接続は検査済み IP に固定され、証明書検証はホスト名で行う。
+  システムプロキシと社内 CA は使えない。
+- リダイレクトは最大 5 回、各ホップで再検証する。ホストが変わると
+  `Authorization` は落とされる。Cookie は送受信・保存しない。
+  キャッシュも無い。`Accept-Encoding: identity` と固定 User-Agent
+  `LayoutApp-ModulePack/<version> (<packId>)` が送られる。
+- 応答: `{ status, ok, statusText, headers, body, url, json() }`。
+  `headers` は小文字名で `set-cookie` を含まない。`body` は UTF-8
+  テキスト最大 2 MiB（超過は打ち切ってエラー）。`url` は最終 URL。
+  `json()` は `body` を parse する（失敗時は例外）。
+- 制限: パック毎同時 4、全体同時 16、パック毎 60 回/分。超過は
+  `rate-limited`。許可取り消し・無効化・アンインストール・置換で
+  進行中リクエストは中断され `disposed` になる。
+- エラー（`error.code`）: `host-not-allowed`（未許可ホスト・非公開
+  アドレス・不許可リダイレクト）、`network-error`（DNS/TLS/接続・
+  応答過大・リダイレクト過多）、`timeout`、`permission-denied`、
+  `rate-limited`、`invalid-params`、`disposed`。
+- API キーは当面 `storage` に平文で置くしかない。取り扱いに注意。
 
 ## コマンドとキーマップ
 
@@ -137,14 +182,15 @@ hosts は 1〜8 件の完全一致ホスト名（小文字 ASCII、ドット必�
 - iframe → host requests: `commands.register`, `commands.unregister`
   （権限 `commands`）、`settings.get`（権限 `settings`）、
   `storage.get` / `storage.set` / `storage.remove` / `storage.keys`
-  （権限 `storage`）、`log.write`
+  （権限 `storage`）、`network.fetch`（権限 `network`）、`log.write`
 - host → iframe events: `command.invoke`, `settings.changed`,
   `lifecycle.visible`, `lifecycle.dispose`, `theme.changed`, `lang.changed`
 - エラーコード: `bad-request`, `unknown-method`, `invalid-params`,
-  `permission-denied`, `quota-exceeded`, `rate-limited`, `timeout`,
-  `disposed`, `internal`
+  `permission-denied`, `quota-exceeded`, `host-not-allowed`,
+  `network-error`, `rate-limited`, `timeout`, `disposed`, `internal`
 - 制限: 200 メッセージ/秒を超えると `rate-limited`、継続的な洪水で切断。
-  リクエストのタイムアウトは 10 秒。ホストは 5 秒ごとに ping し、
+  リクエストのタイムアウトは 10 秒（`network.fetch` は fetch の
+  タイムアウト＋5 秒）。ホストは 5 秒ごとに ping し、
   15 秒応答が無いモジュールは「応答していません」表示になる
   （再読み込み / パック無効化を選べる）。
 

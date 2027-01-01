@@ -19,6 +19,8 @@ import type {
   PackPermission,
 } from '../shared/modulepack';
 import type {
+  ModulePackNetworkFetchRequest,
+  ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadReason,
@@ -31,6 +33,10 @@ export interface ExecutablePackOptions {
   onDisable?: (packId: string) => Promise<boolean>;
   /** Private-storage forwarding to main for this pack/module instance. */
   storage?: (request: ModulePackStorageRequest) => Promise<ModulePackStorageResult>;
+  /** Network forwarding to main for this pack instance (M3c-4). */
+  networkFetch?: (
+    request: ModulePackNetworkFetchRequest,
+  ) => Promise<ModulePackNetworkFetchResult>;
 }
 
 /**
@@ -355,6 +361,14 @@ export function createExecutableModuleEditor(
         storage:
           options.storage ??
           (async () => ({ ok: false, reason: 'unsupported' }) as ModulePackStorageResult),
+        networkFetch:
+          options.networkFetch ??
+          (async () =>
+            ({
+              ok: false,
+              reason: 'unsupported',
+              message: 'network fetch is unavailable',
+            }) as ModulePackNetworkFetchResult),
         onLog: (level, message) => {
           const line = `[${storedId}] ${message}`;
           if (level === 'error') console.error(line);

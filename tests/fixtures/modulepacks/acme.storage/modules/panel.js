@@ -22,4 +22,14 @@ export async function activate(api) {
   } catch (error) {
     out.textContent = `storage=denied code=${error.code || 'unknown'}`;
   }
+  // No network permission declared: the bridge must deny this (M3c-4 e2e).
+  const net = document.createElement('div');
+  net.id = 'fixture-network-result';
+  root.append(net);
+  try {
+    await api.network.fetch('https://api.example.com/');
+    net.textContent = 'network=allowed';
+  } catch (error) {
+    net.textContent = `network=${error.code || 'unknown'}`;
+  }
 }

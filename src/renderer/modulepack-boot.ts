@@ -121,6 +121,7 @@ export function registerExecutablePack(
       create: createExecutableModuleEditor(manifest, mod, bindings, {
         permissions: result.permissions,
         storage: (request) => host.modulePackStorage(manifest.id, mod.id, request),
+        networkFetch: (request) => host.modulePackNetworkFetch(manifest.id, request),
         onDisable: async (packId) => {
           const outcome = await host.setModulePackEnabled(packId, false);
           return outcome.ok;

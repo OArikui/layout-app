@@ -66,6 +66,20 @@ async function writePack(
   await writeFile(join(dir, 'modules', 'scratchpad.js'), ENTRY, 'utf8');
 }
 
+/** Grants consent with the expected snapshot the dialog would have shown. */
+async function grant(
+  controller: ReturnType<typeof createModulePackController>,
+  packId: string,
+) {
+  const listed = await controller.list();
+  const pack = listed.packs.find((candidate) => candidate.manifest?.id === packId);
+  return controller.setConsent(packId, true, {
+    version: pack?.manifest?.version ?? '1.0.0',
+    permissions: [...(pack?.permissions ?? [])],
+    networkHosts: [...(pack?.manifest?.network?.hosts ?? [])].sort(),
+  });
+}
+
 async function stateText(): Promise<string> {
   return readFile(join(root, `${MODULEPACK_STATE_DATA_NAME}.json`), 'utf8');
 }
@@ -241,7 +255,7 @@ describe('createModulePackController', () => {
     let listed = await controller.list();
     expect(listed.packs[0]?.consent).toBe('required');
 
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     const saved = JSON.parse(
       await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8'),
     ) as {
@@ -284,7 +298,7 @@ describe('createModulePackController', () => {
     expect(listed.packs[0]?.permissions).toEqual([]);
     expect(listed.packs[0]?.consent).toBe('required');
     expect(isModulePackExecutable(listed.packs[0] as never, undefined)).toBe(false);
-    await controller.setConsent('acme.tools', true);
+    await grant(controller, 'acme.tools');
     const granted = await controller.list();
     expect(granted.packs[0]?.consent).toBe('granted');
   });
@@ -293,7 +307,7 @@ describe('createModulePackController', () => {
     await writePack('acme.tools');
     await mkdir(join(root, 'broken.pack'), { recursive: true });
     const controller = createModulePackController({ store, packsDir: root });
-    await expect(controller.setConsent('builtin', true)).resolves.toEqual({
+    await expect(grant(controller, 'builtin')).resolves.toEqual({
       ok: false,
       reason: 'builtin',
     });
@@ -301,11 +315,11 @@ describe('createModulePackController', () => {
       ok: false,
       reason: 'invalid-pack-id',
     });
-    await expect(controller.setConsent('missing.pack', true)).resolves.toEqual({
+    await expect(grant(controller, 'missing.pack')).resolves.toEqual({
       ok: false,
       reason: 'unknown-pack',
     });
-    await expect(controller.setConsent('broken.pack', true)).resolves.toEqual({
+    await expect(grant(controller, 'broken.pack')).resolves.toEqual({
       ok: false,
       reason: 'unknown-pack',
     });
@@ -325,7 +339,7 @@ describe('createModulePackController', () => {
     ).toBe(raw);
     expect(await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8')).toBe(raw);
 
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     expect(
       JSON.parse(await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8')),
     ).toMatchObject({ version: 1 });
@@ -363,9 +377,10 @@ describe('createModulePackController', () => {
     await writePack('example.notes', 'shift+f6');
     const queue = createModulePackQueue();
     const controller = createModulePackController({ store, packsDir: root, queue });
+    const expected = { version: '1.0.0', permissions: [], networkHosts: [] };
     const results = await Promise.all([
-      controller.setConsent('acme.tools', true),
-      controller.setConsent('example.notes', true),
+      controller.setConsent('acme.tools', true, expected),
+      controller.setConsent('example.notes', true, expected),
       controller.setConsent('acme.tools', false),
     ]);
     expect(results).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
@@ -514,7 +529,7 @@ describe('createModulePackController', () => {
     // overwrites it with the current version.
     expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
 
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     listed = await controller.list();
     expect(listed.packs[0]?.consent).toBe('granted');
     const saved = (await readGrants())['acme.tools'] as { version: string };
@@ -527,7 +542,7 @@ describe('createModulePackController', () => {
     const controller = createModulePackController({ store, packsDir: root });
     let listed = await controller.list();
     expect(listed.packs[0]?.consent).toBe('required');
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     listed = await controller.list();
     expect(listed.packs[0]?.consent).toBe('granted');
     expect(controller.currentGrantedPermissions('acme.tools')).toContain('storage');
@@ -544,7 +559,7 @@ describe('createModulePackController', () => {
     await controller.list();
     expect(controller.currentGrantedPermissions('acme.tools')).toEqual([]);
 
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     expect(events).toEqual([]);
     expect(controller.currentGrantedPermissions('acme.tools')).toEqual([
       'commands',
@@ -589,7 +604,7 @@ describe('createModulePackController', () => {
       onUnload: (event) => events.push(event),
     });
     await controller.list();
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
 
     failWrites = true;
     await expect(controller.setEnabled('acme.tools', false)).resolves.toEqual({
@@ -615,7 +630,7 @@ describe('createModulePackController', () => {
     expect(listed.packs[0]?.consent).toBe('required');
     expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
 
-    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     listed = await controller.list();
     expect(listed.packs[0]?.consent).toBe('granted');
     expect(controller.currentGrantedHosts('acme.tools')).toEqual([
@@ -684,4 +699,53 @@ describe('createModulePackController', () => {
       expect(parseModulePackGrants(file(grant)).corrupt).toBe(true);
     }
   });
+  it('records consent only when the pack still matches the dialog (M3c-4 A0)', async () => {
+    await writePack('acme.tools', 'shift+f5', ['network'], '1.0.0', ['a.example.com']);
+    const controller = createModulePackController({ store, packsDir: root });
+    await controller.list();
+    const shown = {
+      version: '1.0.0',
+      permissions: ['network'] as PackPermission[],
+      networkHosts: ['a.example.com'],
+    };
+    // Host added after the dialog was shown.
+    await writePack('acme.tools', 'shift+f5', ['network'], '1.0.0', [
+      'a.example.com',
+      'b.example.com',
+    ]);
+    await expect(controller.setConsent('acme.tools', true, shown)).resolves.toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
+    // Permission changed.
+    await writePack('acme.tools', 'shift+f5', ['network', 'storage'], '1.0.0', [
+      'a.example.com',
+    ]);
+    await expect(controller.setConsent('acme.tools', true, shown)).resolves.toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    // Version changed.
+    await writePack('acme.tools', 'shift+f5', ['network'], '1.0.1', ['a.example.com']);
+    await expect(controller.setConsent('acme.tools', true, shown)).resolves.toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
+    // Missing expected never records.
+    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    // Exact match records the scanned values.
+    await expect(
+      controller.setConsent('acme.tools', true, { ...shown, version: '1.0.1' }),
+    ).resolves.toEqual({ ok: true });
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual(['a.example.com']);
+    // Revoke needs no expected.
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
+  });
+
 });

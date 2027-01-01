@@ -423,6 +423,7 @@ const ja = {
   'settings.modulepacks.reason.too-many': '無効化できるパック数の上限を超えています',
   'settings.modulepacks.reason.write-failed': '状態ファイルを書き込めませんでした',
   'settings.modulepacks.reason.unsupported': 'この環境では切り替えできません',
+  'settings.modulepacks.reason.changed': 'パックの内容が変わりました。もう一度確認してください',
 } as const;
 
 export type Key = keyof typeof ja;
@@ -846,6 +847,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.reason.too-many': 'Too many disabled packs',
   'settings.modulepacks.reason.write-failed': 'Could not write the state file',
   'settings.modulepacks.reason.unsupported': 'Not supported in this environment',
+  'settings.modulepacks.reason.changed': 'The pack contents changed. Please review them again',
 };
 
 export const dicts: Record<Lang, Record<Key, string>> = { ja, en };
