@@ -248,7 +248,7 @@ test('secret is injected into network.fetch only for its hosts (M4a-2)', async (
       '設定済み',
     );
     expect(readFileSync(secretsFile, 'utf8')).not.toContain('sk-e2e-inject-789');
-    await page.keyboard.press('Escape');
+    await settings.dialog.getByRole('button', { name: /閉じる|Close/ }).click();
     await expect(settings.dialog).toHaveCount(0);
 
     await frame.locator('#secrets-rerun').click();
