@@ -424,9 +424,10 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   opaque-origin requests carry no Referer). Infinite-loop probe
   (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`):
   on the Linux VM (xvfb) the host stayed responsive (`hostResponsive=true`, evaluate 5 ms),
-  i.e. the iframe got its own process there. **ASTRO-PC (Windows) probe result still to be
-  recorded**; if the host freezes there, stronger isolation (separate process) is the
-  follow-up, not an M3b-2 fix. Open: per-module dedicated storage and file/network APIs
+  i.e. the iframe got its own process there. The ASTRO-PC (Windows) probe
+  is re-run for v0.3.0; record the result in the v0.3.0 entry at the end
+  of this file. If the host freezes there, stronger isolation (separate
+  process) is the follow-up. Open: per-module dedicated storage and file/network APIs
   (M3c), immediate consent revocation, per-module permission granularity.
 
 - 2027-01-01 (M3b-2 review): forged `input.keydown` containment implemented
@@ -509,3 +510,25 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   handle persistence across launches, per-pack denylist exceptions,
   bridge message size bound, per-module permission granularity,
   real-machine dialog check (manual-checklist M3c-5).
+
+- 2027-01-01 (v0.3.0 release prep): module-pack execution is implemented
+  end to end (M1-M3c-5, ADR-0010): loader, import/uninstall, version-bound
+  execution consent with content cross-check, sandboxed iframe runtime +
+  bridge API v1 (`apiVersion: 1`), live revocation, and the `storage` /
+  `network` (declared hosts only, transport A) / `files` (user-chosen
+  only) permissions. Earlier entries above that call these unresolved or
+  reserved are superseded by the M3a-M3c-5 entries. Still open: folder
+  picking, binary data, read/write handles, handle persistence across
+  launches, per-pack save-extension denylist exceptions, API-key storage
+  (`safeStorage`-backed `secrets` permission candidate; keys sit in
+  plaintext `storage` for now), per-module permission granularity,
+  bridge message receive-size bound, system proxy / internal CA support
+  for `network.fetch` (transport A limit), custom auth headers kept
+  across granted-host redirects, IPv6-only reachability handling,
+  grant/enable/fresh-import immediate effect, orphaned storage data and
+  storage-declaration-removal cleanup, and the replace-window gap
+  (old code briefly served new files / new grant between swap and
+  `onUnload`).
+  - Isolation probe record (v0.3.0, ASTRO-PC / Windows): date: 2027-01-01,
+    Electron: ^45.5.0 (package.json), Node: v24.18.1,
+    `PROBE-RESULT hostResponsive=true evaluateMs=3`, host responsive: yes.
