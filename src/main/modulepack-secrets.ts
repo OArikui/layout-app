@@ -170,6 +170,13 @@ export interface ModulePackSecrets {
    * exactly like an unset secret.
    */
   resolve(packId: string, secretId: string): Promise<string | null>;
+  /**
+   * Presence for the pack-facing `secrets.has` (M4a-2): true only when an
+   * entry is stored and encryption is usable right now. Never decrypts.
+   * Authorization (live grant, declared id) is the caller's job, as with
+   * `resolve`.
+   */
+  has(packId: string, secretId: string): Promise<boolean>;
 }
 
 export function createModulePackSecrets(options: ModulePackSecretsOptions): ModulePackSecrets {
@@ -386,6 +393,19 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
           return null;
         }
         return value;
+      }),
+
+    has: (packId, secretId) =>
+      queue(async (): Promise<boolean> => {
+        if (!isValidPackId(packId) || !isValidSecretId(secretId)) return false;
+        if (!isAvailable()) return false;
+        const loaded = await loadEntries(packId);
+        if (loaded.kind === 'error') return false;
+        if (loaded.kind === 'corrupt') {
+          await deleteAll(packId);
+          return false;
+        }
+        return Object.hasOwn(loaded.entries, secretId);
       }),
   };
 }

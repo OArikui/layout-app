@@ -30,6 +30,7 @@ function makeCore(
       },
     }),
     files: async () => ({ ok: true, value: null }),
+    secretsHas: async () => ({ ok: true, value: true }),
     onLog: (level, message) => logs.push([level, message]),
     onEvent: (method, params) => events.push([method, params]),
     onAbuse: vi.fn(),
@@ -361,6 +362,105 @@ describe('bridge storage methods (M3c-2)', () => {
     ).toBe(false);
   });
 
+});
+
+describe('bridge secrets methods (M4a-2)', () => {
+  it('secrets.has needs the secrets permission and forwards the id', async () => {
+    const denied = makeCore(['network']).core;
+    expect(denied.handleMessage(request(1, 'secrets.has', { id: 'api_key' }))).toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+
+    const seen: string[] = [];
+    const { core } = makeCore(['network', 'secrets'], {
+      secretsHas: async (id) => {
+        seen.push(id);
+        return { ok: true, value: false };
+      },
+    });
+    await expect(core.handleMessage(request(2, 'secrets.has', { id: 'api_key' }))).resolves.toMatchObject(
+      { result: false },
+    );
+    expect(seen).toEqual(['api_key']);
+    for (const params of [{}, { id: 'API_KEY' }, { id: 42 }, { id: 'api_key', extra: 1 }]) {
+      expect(
+        core.handleMessage(request(3, 'secrets.has', params as Record<string, unknown>)),
+      ).toMatchObject({ error: { code: 'invalid-params' } });
+    }
+  });
+
+  it('secrets.has propagates undeclared as invalid-params', async () => {
+    const { core } = makeCore(['secrets'], {
+      secretsHas: async () => ({
+        ok: false,
+        reason: 'invalid-params',
+        message: 'secret is not declared by this pack',
+      }),
+    });
+    await expect(
+      core.handleMessage(request(1, 'secrets.has', { id: 'nope' })),
+    ).resolves.toMatchObject({ error: { code: 'invalid-params' } });
+    expect(
+      parseBridgeMessage({ v: 1, id: 2, kind: 'request', method: 'secrets.has', params: 'x' }),
+    ).toMatchObject({ ok: false, code: 'invalid-params' });
+  });
+
+  it('network.fetch auth needs both network and secrets permissions', async () => {
+    const auth = { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' };
+    const params = { url: 'https://api.example.com/', auth };
+    const networkOnly = makeCore(['network']).core;
+    expect(networkOnly.handleMessage(request(1, 'network.fetch', params))).toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+
+    const forwarded: unknown[] = [];
+    const { core } = makeCore(['network', 'secrets'], {
+      networkFetch: async (fetchRequest) => {
+        forwarded.push(fetchRequest);
+        return {
+          ok: true,
+          value: {
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            body: '{}',
+            url: 'https://api.example.com/',
+          },
+        };
+      },
+    });
+    await expect(core.handleMessage(request(2, 'network.fetch', params))).resolves.toMatchObject({
+      result: { status: 200 },
+    });
+    expect(forwarded).toEqual([{ url: 'https://api.example.com/', auth }]);
+    // A colliding pack header is invalid-params at the bridge too.
+    expect(
+      core.handleMessage(
+        request(3, 'network.fetch', {
+          ...params,
+          headers: { authorization: 'Bearer <redacted>' },
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'invalid-params' } });
+  });
+
+  it('propagates secret-unavailable as its own bridge code', async () => {
+    const { core } = makeCore(['network', 'secrets'], {
+      networkFetch: async () => ({
+        ok: false,
+        reason: 'secret-unavailable',
+        message: 'secret is unavailable',
+      }),
+    });
+    await expect(
+      core.handleMessage(
+        request(1, 'network.fetch', {
+          url: 'https://api.example.com/',
+          auth: { secret: 'api_key', header: 'Authorization' },
+        }),
+      ),
+    ).resolves.toMatchObject({ error: { code: 'secret-unavailable' } });
+  });
 });
 
 describe('bridge files methods (M3c-5)', () => {

@@ -9,6 +9,7 @@
  * responses, and `null` for events.
  */
 
+import { isValidSecretId } from './modulepack';
 import type {
   ModulePackFileFilter,
   ModulePackFilesRequest,
@@ -59,6 +60,7 @@ export type BridgeErrorCode =
   | 'rate-limited'
   | 'quota-exceeded'
   | 'host-not-allowed'
+  | 'secret-unavailable'
   | 'network-error'
   | 'invalid-handle'
   | 'path-denied'
@@ -95,6 +97,7 @@ export const BRIDGE_HOST_METHODS = [
   'storage.remove',
   'storage.keys',
   'network.fetch',
+  'secrets.has',
   'files.open',
   'files.save',
   'files.readText',
@@ -217,12 +220,38 @@ const NETWORK_HEADER_DENYLIST = new Set([
   'user-agent',
 ]);
 
+/** Secret injection request (M4a-2): main adds `prefix + value` as `header`. */
+export interface NetworkFetchAuth {
+  /** Declared secret id; the value itself never crosses the bridge. */
+  secret: string;
+  header: string;
+  /** Printable ASCII, at most 32 chars (for example `Bearer `). */
+  prefix?: string;
+}
+
+export const NETWORK_AUTH_PREFIX_MAX_LENGTH = 32;
+
 export interface ValidatedNetworkFetchRequest {
   url: string;
   method?: NetworkMethod;
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  auth?: NetworkFetchAuth;
+}
+
+/** Same header-name rules for pack headers and the injection header. */
+export function isValidNetworkHeaderName(name: unknown): name is string {
+  if (typeof name !== 'string') return false;
+  const lower = name.toLowerCase();
+  return (
+    name.length > 0 &&
+    name.length <= NETWORK_MAX_HEADER_NAME_LENGTH &&
+    NETWORK_HEADER_NAME_RE.test(name) &&
+    !NETWORK_HEADER_DENYLIST.has(lower) &&
+    !lower.startsWith('proxy-') &&
+    !lower.startsWith('sec-')
+  );
 }
 
 /**
@@ -235,7 +264,7 @@ export function validateNetworkFetchRequest(
   value: unknown,
 ): ValidatedNetworkFetchRequest | null {
   if (!isRecord(value)) return null;
-  const allowed = new Set(['url', 'method', 'headers', 'body', 'timeoutMs']);
+  const allowed = new Set(['url', 'method', 'headers', 'body', 'timeoutMs', 'auth']);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) return null;
   }
@@ -259,12 +288,7 @@ export function validateNetworkFetchRequest(
     for (const [name, headerValue] of entries) {
       const lower = name.toLowerCase();
       if (
-        name.length === 0 ||
-        name.length > NETWORK_MAX_HEADER_NAME_LENGTH ||
-        !NETWORK_HEADER_NAME_RE.test(name) ||
-        NETWORK_HEADER_DENYLIST.has(lower) ||
-        lower.startsWith('proxy-') ||
-        lower.startsWith('sec-') ||
+        !isValidNetworkHeaderName(name) ||
         seen.has(lower) ||
         typeof headerValue !== 'string' ||
         headerValue.length > NETWORK_MAX_HEADER_VALUE_LENGTH ||
@@ -297,6 +321,44 @@ export function validateNetworkFetchRequest(
       return null;
     }
     result.timeoutMs = timeoutMs;
+  }
+  const auth = value['auth'];
+  if (auth !== undefined) {
+    if (!isRecord(auth)) return null;
+    const keys = Object.keys(auth);
+    // Exact field set: secret and header are required, prefix optional.
+    if (
+      !keys.every((key) => key === 'secret' || key === 'header' || key === 'prefix') ||
+      !('secret' in auth) ||
+      !('header' in auth)
+    ) {
+      return null;
+    }
+    if (!isValidSecretId(auth['secret'])) return null;
+    if (!isValidNetworkHeaderName(auth['header'])) return null;
+    const prefix = auth['prefix'];
+    if (
+      prefix !== undefined &&
+      (typeof prefix !== 'string' ||
+        prefix.length > NETWORK_AUTH_PREFIX_MAX_LENGTH ||
+        !/^[\x20-\x7e]*$/.test(prefix))
+    ) {
+      return null;
+    }
+    // The injected header must not collide with a pack-supplied one
+    // (case-insensitive): which value would win must never be ambiguous.
+    const headerLower = (auth['header'] as string).toLowerCase();
+    if (
+      result.headers !== undefined &&
+      Object.keys(result.headers).some((name) => name.toLowerCase() === headerLower)
+    ) {
+      return null;
+    }
+    result.auth = {
+      secret: auth['secret'],
+      header: auth['header'],
+      ...(prefix === undefined ? {} : { prefix }),
+    };
   }
   return result;
 }
@@ -560,6 +622,7 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
         'invalid params',
         method.startsWith('storage.') ||
           method.startsWith('files.') ||
+          method.startsWith('secrets.') ||
           method === 'network.fetch'
           ? 'invalid-params'
           : 'bad-request',

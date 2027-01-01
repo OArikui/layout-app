@@ -33,12 +33,14 @@ import type {
   BridgeLogLevel,
   BridgeMessage,
 } from '../shared/modulepack-bridge';
+import { isValidSecretId } from '../shared/modulepack';
 import type { PackPermission } from '../shared/modulepack';
 import type {
   ModulePackFilesRequest,
   ModulePackFilesResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
+  ModulePackSecretHasResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
 } from '../shared/modulepack-loader';
@@ -56,6 +58,8 @@ export interface ModulePackBridgeOptions {
   ) => Promise<ModulePackNetworkFetchResult>;
   /** Forwards one files operation to main (grant/handles re-checked there). */
   files: (request: ModulePackFilesRequest) => Promise<ModulePackFilesResult>;
+  /** Secret presence check forwarded to main (grant/declared re-checked there). */
+  secretsHas: (secretId: string) => Promise<ModulePackSecretHasResult>;
   /**
    * Whether this module instance is currently visible. A hidden module
    * must not pop a native file dialog (M3c-5).
@@ -271,7 +275,18 @@ export class ModulePackBridgeCore {
         if (request === null) {
           throw bridgeError('invalid-params', 'network.fetch params are invalid');
         }
+        // Injection additionally needs the `secrets` permission; main
+        // re-checks the live grant, declaration and host regardless.
+        if (request.auth !== undefined) this.requirePermission('secrets');
         return this.networkResult(request);
+      }
+      case 'secrets.has': {
+        this.requirePermission('secrets');
+        const id = params['id'];
+        if (!isValidSecretId(id) || Object.keys(params).length !== 1) {
+          throw bridgeError('invalid-params', 'secrets.has expects { id }');
+        }
+        return this.secretsHasResult(id);
       }
       case 'files.open':
       case 'files.save':
@@ -347,6 +362,17 @@ export class ModulePackBridgeCore {
     request: ModulePackNetworkFetchRequest,
   ): Promise<unknown> {
     const result = await this.options.networkFetch(request);
+    if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
+    if (!result.ok) {
+      const code: BridgeErrorCode =
+        result.reason === 'unsupported' ? 'internal' : result.reason;
+      throw bridgeError(code, result.message);
+    }
+    return result.value;
+  }
+
+  private async secretsHasResult(secretId: string): Promise<unknown> {
+    const result = await this.options.secretsHas(secretId);
     if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
     if (!result.ok) {
       const code: BridgeErrorCode =

@@ -557,3 +557,20 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   original machine. Whether to keep undecryptable entries (and how to
   surface them) is undecided; data-directory sync is not a supported
   way to move secrets.
+
+- 2027-01-02 (M4a-2): secret injection into `network.fetch` plus
+  `api.secrets.has` implemented (ADR-0010 M4a-2 notes). Assumptions made
+  where the design was open: the declared side of the granted ∩ declared
+  host check is the served registry snapshot, so a manifest hand-edit
+  mid-launch changes injection only after restart (same snapshot rule as
+  pack code); a stored non-ASCII value reads as `secret-unavailable` at
+  injection (printable ASCII only may be sent); the request timeout
+  covers the secret-resolve queue wait; `secrets.has` is `false` while
+  OS encryption is unavailable; an undeclared `auth` secret is
+  `invalid-params` and a declared-but-ungranted one is
+  `permission-denied`. Still open: Basic authentication and query/body
+  injection (not supported), per-module permission granularity, the
+  real-machine DPAPI + real-API injection check (manual-checklist
+  M4a-1/M4a-2), and whether `has`/status should attempt a decrypt to
+  surface corrupt entries (they never decrypt, so a corrupt-but-parseable
+  entry shows as set until injection deletes it).

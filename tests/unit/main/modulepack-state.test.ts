@@ -814,6 +814,7 @@ describe('createModulePackController', () => {
       snapshotWithinExclusive: async () => null,
       restoreWithinExclusive: async () => ({ ok: true }),
       resolve: async () => null,
+      has: async () => false,
     };
     return secrets;
   }

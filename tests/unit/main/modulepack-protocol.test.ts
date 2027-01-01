@@ -74,6 +74,31 @@ function makeRegistry(...packs: ModulePackLoadResult[]) {
 }
 
 describe('lmpack protocol', () => {
+
+  it('snapshots declared secrets for injection and drops them on revoke (M4a-2)', async () => {
+    await writePack('acme.secrets');
+    const manifest = manifestFor('acme.secrets');
+    manifest.permissions = ['network', 'secrets'];
+    manifest.network = { hosts: ['api.example.com', 'other.example.com'] };
+    manifest.secrets = [
+      {
+        id: 'api_key',
+        label: { ja: 'APIキー', en: 'API key' },
+        hosts: ['other.example.com', 'api.example.com'],
+      },
+    ];
+    const registry = makeRegistry(
+      loadResult('acme.secrets', { manifest, permissions: ['network', 'secrets'] }),
+    );
+    // Normalized {id, hosts} only: no label, no value.
+    expect(registry.declaredSecrets('acme.secrets')).toEqual([
+      { id: 'api_key', hosts: ['api.example.com', 'other.example.com'] },
+    ]);
+    expect(registry.declaredSecrets('acme.missing')).toEqual([]);
+    registry.revoke('acme.secrets');
+    expect(registry.declaredSecrets('acme.secrets')).toEqual([]);
+  });
+
   it('serves the SDK shell with a per-response nonce CSP and pack token', async () => {
     await writePack('acme.tools');
     const registry = makeRegistry(loadResult('acme.tools'));

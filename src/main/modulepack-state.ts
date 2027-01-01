@@ -317,9 +317,9 @@ export interface ModulePackController {
   currentGrantedHosts(packId: string): readonly string[];
   /**
    * Secret declarations currently granted to a pack (M4a-1), from the same
-   * cache. M4a-2 injection must check the destination host against these,
-   * never the manifest; empty after consent is revoked. Values are never
-   * exposed here.
+   * cache. M4a-2 injection requires the destination host in these granted
+   * hosts and in the served declaration's hosts (intersection); empty
+   * after consent is revoked. Values are never exposed here.
    */
   currentGrantedSecrets(packId: string): readonly ModulePackSecretGrant[];
   /**

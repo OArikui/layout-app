@@ -64,7 +64,7 @@ export function modulePackAssetMimeType(path: string): string | null {
     : null;
 }
 
-/** Permission vocabulary; `secrets` (M4a-1) is storage/consent only until M4a-2 injection. */
+/** Permission vocabulary; `secrets` (M4a-1 storage, M4a-2 injection) also needs `network`. */
 export const PACK_PERMISSIONS = [
   'commands',
   'settings',

@@ -112,6 +112,14 @@ describe('IPC listModulePacks handler', () => {
     }),
     modulePackSecretSet: async () => ({ ok: true as const }),
     modulePackSecretClear: async () => ({ ok: true as const }),
+    modulePackSecretHas: async (packId: string, secretId: string) =>
+      secretId === 'api_key'
+        ? { ok: true as const, value: packId === 'acme.tools' }
+        : {
+            ok: false as const,
+            reason: 'invalid-params' as const,
+            message: 'secret is not declared by this pack',
+          },
     modulePackFiles: async (
       packId: string,
       moduleId: string,
@@ -141,6 +149,7 @@ describe('IPC listModulePacks handler', () => {
   const secretStatusHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretStatus);
   const secretSetHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretSet);
   const secretClearHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretClear);
+  const secretHasHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretHas);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
@@ -366,5 +375,43 @@ describe('IPC listModulePacks handler', () => {
     expect(() => secretSetHandler?.(untrusted, 'acme.tools', 'api_key', 'sk-1')).toThrow(
       'IPC sender is not the app page',
     );
+  });
+
+  it('validates secret presence IPC and auth fetch IPC (M4a-2)', async () => {
+    expect(secretHasHandler).toBeTypeOf('function');
+    await expect(secretHasHandler?.(trusted, 'acme.tools', 'api_key')).resolves.toEqual({
+      ok: true,
+      value: true,
+    });
+    await expect(secretHasHandler?.(trusted, 'acme.tools', 'nope')).resolves.toMatchObject({
+      ok: false,
+      reason: 'invalid-params',
+    });
+    expect(() => secretHasHandler?.(trusted, 'acme.tools', 'Bad Id')).toThrow(TypeError);
+    expect(() => secretHasHandler?.(trusted, 'acme.tools', 'api_key', 'extra')).toThrow(TypeError);
+    expect(() => secretHasHandler?.(untrusted, 'acme.tools', 'api_key')).toThrow(
+      'IPC sender is not the app page',
+    );
+    // Auth is validated again at the IPC boundary (exact fields, denylist,
+    // collision); only id/header/prefix reach main's network controller.
+    const auth = { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' };
+    await expect(
+      networkHandler?.(trusted, 'acme.tools', { url: 'https://api.example.com/', auth }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(modulePackNetworkFetch).toHaveBeenLastCalledWith('acme.tools', {
+      url: 'https://api.example.com/',
+      auth,
+    });
+    for (const request of [
+      { url: 'https://api.example.com/', auth: { ...auth, value: 'sk-1' } },
+      { url: 'https://api.example.com/', auth: { secret: 'api_key', header: 'Cookie' } },
+      {
+        url: 'https://api.example.com/',
+        headers: { authorization: 'Bearer <redacted>' },
+        auth,
+      },
+    ]) {
+      expect(() => networkHandler?.(trusted, 'acme.tools', request)).toThrow(TypeError);
+    }
   });
 });

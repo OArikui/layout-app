@@ -20,6 +20,7 @@ import type {
   ModulePackNetworkFetchResult,
   ModulePackFilesRequest,
   ModulePackFilesResult,
+  ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
   ModulePackStorageRequest,
@@ -153,6 +154,10 @@ export interface IpcDependencies {
     packId: string,
     secretId: string,
   ) => Promise<ModulePackSecretWriteResult>;
+  readonly modulePackSecretHas?: (
+    packId: string,
+    secretId: string,
+  ) => Promise<ModulePackSecretHasResult>;
   /** Only true when the app was launched by the E2E harness. */
   readonly e2e?: boolean;
   readonly getAppMetrics: () => AppMetrics;
@@ -492,6 +497,20 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const clear = deps.modulePackSecretClear;
     if (!clear) return { ok: false, reason: 'unsupported' };
     return clear(id, secretId);
+  });
+
+  // Pack-facing presence check (M4a-2): forwarded by the bridge for the
+  // caller's own pack instance. Main re-checks the live grant and the
+  // served declaration; only a boolean ever comes back.
+  handle(IPC_CHANNELS.modulePackSecretHas, (_event, packId, secretId, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackSecretHas takes two arguments');
+    const id = requireString(packId, 'packId');
+    if (!isValidSecretId(secretId)) throw new TypeError('secretId is invalid');
+    const has = deps.modulePackSecretHas;
+    if (!has) {
+      return { ok: false, reason: 'unsupported', message: 'secrets are unavailable' };
+    }
+    return has(id, secretId);
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

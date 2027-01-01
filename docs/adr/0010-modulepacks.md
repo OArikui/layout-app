@@ -3,8 +3,9 @@
 - Status: accepted (2026-12-20, M1); implemented through M3c-5 for v0.3.0
   (loader, import/uninstall, consent, sandboxed iframe runtime, live
   revocation, storage, network, files; see implementation notes below);
-  M4a-1 (secrets storage foundation) is implemented for v0.4.0
-  (unreleased; injection into `network.fetch` is M4a-2; see notes below)
+  M4a-1 (secrets storage foundation) and M4a-2 (secret injection into
+  `network.fetch` plus `api.secrets.has`) are implemented for v0.4.0
+  (unreleased; see notes below)
 - Context: the UI called a window feature an “editor / エディタ”. Extending the
   app means adding new window features, and they need a distributable unit that
   can group several features and carry metadata, settings and later services.
@@ -1017,6 +1018,62 @@ there is no pack-facing API yet — injection into `network.fetch` (and any
   hosts, with live grant/host re-checks around `resolve`. Basic
   authentication and query/body injection are not supported (see
   open-questions). Per-module permission granularity stays deferred.
+
+### M4a-2 実装メモ (2027-01-02)
+
+M4a-2 adds header injection into `network.fetch` and the presence check
+`api.secrets.has(id)`. The pack still never receives a plaintext value:
+only the declared id, a header name and an optional prefix cross the
+bridge. `apiVersion` stays `1`.
+
+- **Request shape:** `auth?: {secret, header, prefix?}` on
+  `network.fetch`, validated with an exact field set at the bridge, the
+  IPC boundary and main (one shared validator). `secret` must match the
+  secret-id format; `header` follows the pack-header name rules including
+  the denylist (`Host`, `Cookie`, `Content-Length`, `Proxy-*`, `Sec-*`,
+  `User-Agent`, …); `prefix` is 0–32 printable ASCII characters. A pack
+  header colliding with the injection header (case-insensitive) is
+  `invalid-params`. Using `auth` needs both `network` and `secrets`.
+- **Eligibility, per hop:** main checks the live grant (never renderer
+  input): `secrets` granted, the id declared in the served manifest
+  snapshot and present in the grant, and the hop's host in
+  granted ∩ declared hosts for that secret. The intersection means a
+  declaration that shrank since consent narrows injection without
+  re-consent, and neither a hand-edited manifest nor a stale grant can
+  widen it. The declared side is the startup registry snapshot (the same
+  snapshot that serves the pack's code), so mid-launch manifest edits
+  change nothing until restart. First hop outside the set fails with
+  `host-not-allowed`; a redirect hop outside the set is sent without the
+  header (the redirect itself is judged by the network grant rules), and
+  a later hop back inside is injected again. Losing the permission or
+  declaration mid-flight fails instead of sending.
+- **Injection:** after DNS/address validation, just before sending, main
+  decrypts via the M4a-1 `resolve` (shared queue, no cache) and re-checks
+  permission, granted host and eligibility after it resolves. Unset,
+  undecryptable or unavailable encryption is the new reason
+  `secret-unavailable` (bridge code, SDK error, docs). Only printable
+  ASCII may be sent: a stored non-ASCII value (allowed at rest) reads as
+  `secret-unavailable` rather than being mangled into header bytes or
+  letting Node throw with the value in its message. With `auth` present,
+  transport/unknown error text is replaced by a generic message, and the
+  value never appears in logs, errors or the response.
+- **Timing:** the request timeout starts when the fetch is accepted and
+  covers DNS, the secret-resolve queue wait, transport and redirects as
+  one budget. An unload during the queue wait settles the fetch as
+  `disposed` without sending; the queued decrypt itself cannot be
+  cancelled, but its result is discarded.
+- **`api.secrets.has(id)`:** bridge `secrets.has`, `secrets` permission
+  required, declared ids only (undeclared is `invalid-params`). Returns
+  true only when a value is stored and OS encryption is usable, so
+  `false` also covers the unavailable case. It never decrypts, and there
+  is deliberately no method that returns a value.
+- **E2E seam:** with `LAYOUTAPP_E2E` set, main exposes a DNS/transport
+  stub setter on the existing `__layoutAppE2E` global (main-process only,
+  unreachable from renderer or pack code) so e2e can observe the headers
+  main sends without real traffic. Production always uses the real
+  resolver and HTTPS transport.
+- **Still not supported:** Basic authentication and query/body injection
+  (see open-questions). Per-module permission granularity stays deferred.
 
 ## Example manifest (two modules)
 

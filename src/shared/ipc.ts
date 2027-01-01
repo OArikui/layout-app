@@ -29,6 +29,7 @@ export const IPC_CHANNELS = {
   modulePackSecretStatus: 'host:modulepacks-secret-status',
   modulePackSecretSet: 'host:modulepacks-secret-set',
   modulePackSecretClear: 'host:modulepacks-secret-clear',
+  modulePackSecretHas: 'host:modulepacks-secret-has',
   /** Main -> renderer: stop running instances of a pack now (M3c-1). */
   modulePackUnload: 'host:modulepacks-unload',
   setFullscreen: 'host:set-fullscreen',

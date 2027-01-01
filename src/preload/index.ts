@@ -15,6 +15,7 @@ import type {
   ModulePackStorageResult,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
+  ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
@@ -204,6 +205,12 @@ const host: HostAPI = {
       packId,
       secretId,
     ) as Promise<ModulePackSecretWriteResult>,
+  modulePackSecretHas: (packId, secretId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackSecretHas,
+      packId,
+      secretId,
+    ) as Promise<ModulePackSecretHasResult>,
 
   onModulePackUnload: (handler) => {
     modulePackUnloadHandlers.push(handler);

@@ -23,6 +23,7 @@ import type {
   ModulePackFilesResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
+  ModulePackSecretHasResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadReason,
@@ -41,6 +42,8 @@ export interface ExecutablePackOptions {
   ) => Promise<ModulePackNetworkFetchResult>;
   /** Files forwarding to main for this pack/module instance (M3c-5). */
   files?: (request: ModulePackFilesRequest) => Promise<ModulePackFilesResult>;
+  /** Secret presence forwarding to main for this pack instance (M4a-2). */
+  secretsHas?: (secretId: string) => Promise<ModulePackSecretHasResult>;
 }
 
 /**
@@ -381,6 +384,14 @@ export function createExecutableModuleEditor(
               reason: 'unsupported',
               message: 'files are unavailable',
             }) as ModulePackFilesResult),
+        secretsHas:
+          options.secretsHas ??
+          (async () =>
+            ({
+              ok: false,
+              reason: 'unsupported',
+              message: 'secrets are unavailable',
+            }) as ModulePackSecretHasResult),
         isVisible: () => visible,
         isWindowFocused: () =>
           typeof document === 'undefined' || document.hasFocus(),

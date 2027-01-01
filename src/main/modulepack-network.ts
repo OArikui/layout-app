@@ -8,6 +8,18 @@
  * Known limits of option A (accepted by the owner, 2027-01-01): the system
  * proxy and corporate CA stores are not consulted, so packs can only reach
  * public HTTPS APIs directly.
+ *
+ * Secret injection (M4a-2): with `auth`, main decrypts the declared secret
+ * just before sending each hop and sets the requested header. Eligibility
+ * is re-evaluated per hop against the live grant and the served manifest
+ * snapshot: the destination host must be in both the granted and the
+ * declared host list for that secret (intersection, so a declaration that
+ * shrank since consent narrows injection without re-consent). A redirect
+ * hop outside that set is sent without the header; the first hop fails
+ * with `host-not-allowed` instead. The plaintext is never logged, never
+ * put in an error message, and error text from the transport is replaced
+ * with a generic message whenever `auth` is present, so a Node error that
+ * echoes header content cannot leak the value.
  */
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
@@ -24,7 +36,7 @@ import type {
   ModulePackNetworkFetchResponse,
   ModulePackNetworkFetchResult,
 } from '../shared/modulepack-loader';
-import type { PackPermission } from '../shared/modulepack';
+import type { ModulePackSecretGrant, PackPermission } from '../shared/modulepack';
 import { classifyAddress, isHostAllowed, normalizeNetworkUrl } from './network-policy';
 
 export const NETWORK_MAX_CONCURRENT_PER_PACK = 4;
@@ -88,6 +100,20 @@ export interface ModulePackNetworkOptions {
   readonly grantedPermissions: (packId: string) => readonly PackPermission[];
   /** Granted hosts from the consent record, never the manifest. */
   readonly grantedHosts: (packId: string) => readonly string[];
+  /** Granted secret declarations from the consent record (M4a-2). */
+  readonly grantedSecrets?: (packId: string) => readonly ModulePackSecretGrant[];
+  /**
+   * Declared secrets from the served manifest snapshot (M4a-2). Injection
+   * requires the host in granted ∩ declared; see the file header.
+   */
+  readonly declaredSecrets?: (packId: string) => readonly ModulePackSecretGrant[];
+  /**
+   * Decrypts one secret for injection (the M4a-1 store's `resolve`, which
+   * waits on the shared queue). Null means unset or unavailable. Called
+   * only after eligibility checks, just before sending, and eligibility
+   * is re-checked after it resolves.
+   */
+  readonly resolveSecret?: (packId: string, secretId: string) => Promise<string | null>;
   readonly appVersion: string;
   readonly resolve?: NetworkResolve;
   readonly transport?: NetworkTransport;
@@ -119,6 +145,9 @@ const productionResolve: NetworkResolve = async (host) => {
   const addresses = await lookup(host, { all: true });
   return addresses.map((entry) => ({ address: entry.address, family: entry.family }));
 };
+
+/** Production DNS resolution; exported for the e2e stub seam in main. */
+export const resolveNetworkHost: NetworkResolve = productionResolve;
 
 /**
  * Lookup override that always answers with the one validated IP.
@@ -271,6 +300,59 @@ export function createModulePackNetwork(
     }
   }
 
+  type AuthEligibility =
+    | { eligible: true }
+    | { eligible: false; reason: ModulePackNetworkErrorReason; message: string };
+
+  /**
+   * Whether `auth` may inject for `host` right now. All inputs come from
+   * main's own grant cache and served snapshot, never from the renderer.
+   * The host must be in granted ∩ declared for the secret: widening either
+   * side alone (hand-edited manifest, stale grant) never injects, while a
+   * shrunk declaration narrows injection without re-consent.
+   */
+  function checkAuth(
+    packId: string,
+    auth: NonNullable<ModulePackNetworkFetchRequest['auth']>,
+    host: string,
+  ): AuthEligibility {
+    if (!options.grantedPermissions(packId).includes('secrets')) {
+      return {
+        eligible: false,
+        reason: 'permission-denied',
+        message: 'secrets permission is not granted to this pack',
+      };
+    }
+    const declared = (options.declaredSecrets?.(packId) ?? []).find(
+      (entry) => entry.id === auth.secret,
+    );
+    if (declared === undefined) {
+      return {
+        eligible: false,
+        reason: 'invalid-params',
+        message: 'auth secret is not declared by this pack',
+      };
+    }
+    const granted = (options.grantedSecrets?.(packId) ?? []).find(
+      (entry) => entry.id === auth.secret,
+    );
+    if (granted === undefined) {
+      return {
+        eligible: false,
+        reason: 'permission-denied',
+        message: 'auth secret is not granted to this pack',
+      };
+    }
+    if (!declared.hosts.includes(host) || !granted.hosts.includes(host)) {
+      return {
+        eligible: false,
+        reason: 'host-not-allowed',
+        message: `host is not allowed for this secret: ${host}`,
+      };
+    }
+    return { eligible: true };
+  }
+
   /** Races a promise against unload/timeout so a hung DNS lookup or a
    * transport that ignores the signal cannot outlive either. */
   function withAbort<T>(entry: InFlight, promise: Promise<T>): Promise<T> {
@@ -333,6 +415,20 @@ export function createModulePackNetwork(
       if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
         fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
       }
+      // Secret injection is re-evaluated on every hop. The first hop fails
+      // when the secret may not go to this host; a redirect hop outside the
+      // secret's hosts is sent without the header (the redirect itself is
+      // judged by the network grant rules above). Losing the permission or
+      // the declaration mid-flight always fails.
+      let injectAuth = false;
+      if (request.auth !== undefined) {
+        const check = checkAuth(packId, request.auth, target.host);
+        if (check.eligible) {
+          injectAuth = true;
+        } else if (hop === 0 || check.reason !== 'host-not-allowed') {
+          fail(check.reason, check.message);
+        }
+      }
       let addresses: readonly NetworkResolvedAddress[];
       try {
         addresses = await withAbort(entry, resolve(target.host));
@@ -362,6 +458,50 @@ export function createModulePackNetwork(
       sendHeaders['Connection'] = 'close';
       if (body !== undefined) {
         sendHeaders['Content-Length'] = String(new TextEncoder().encode(body).length);
+      }
+      if (injectAuth && request.auth !== undefined) {
+        const auth = request.auth;
+        const resolveSecret = options.resolveSecret;
+        if (resolveSecret === undefined) {
+          fail('secret-unavailable', 'secret is unavailable');
+        }
+        // Decrypt just before sending. `resolve` waits on the shared
+        // module-pack queue; the request timeout (started when the fetch
+        // was accepted) covers that wait, and an unload during the wait
+        // settles this fetch as `disposed` without sending. The queued
+        // decrypt itself cannot be cancelled, but its result is discarded.
+        let value: string | null;
+        try {
+          value = await withAbort(entry, resolveSecret(packId, auth.secret));
+        } catch (error) {
+          if (error instanceof NetworkFailure) throw error;
+          if (entry.disposed) fail('disposed', 'pack was unloaded');
+          if (entry.timedOut) fail('timeout', 'request timed out');
+          // Never surface the store's error text next to a secret.
+          fail('secret-unavailable', 'secret is unavailable');
+        }
+        if (value === null) {
+          fail('secret-unavailable', 'secret is unavailable');
+        }
+        // The grant or declaration may have changed while waiting on the
+        // queue (revoke also aborts, but check rather than assume).
+        if (entry.disposed) fail('disposed', 'pack was unloaded');
+        if (entry.timedOut) fail('timeout', 'request timed out');
+        requirePermission(packId);
+        if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
+          fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
+        }
+        const recheck = checkAuth(packId, auth, target.host);
+        if (!recheck.eligible) fail(recheck.reason, recheck.message);
+        const headerValue = `${auth.prefix ?? ''}${value}`;
+        // Only printable ASCII may be sent. A stored value with non-ASCII
+        // characters (allowed at rest) cannot become a header byte string
+        // unambiguously, so it reads as unavailable rather than being
+        // mangled or letting Node throw with the value in its message.
+        if (!/^[\x20-\x7e]+$/.test(headerValue)) {
+          fail('secret-unavailable', 'secret is unavailable');
+        }
+        sendHeaders[auth.header] = headerValue;
       }
 
       // Address fallback: every address was verified public above; only a
@@ -399,9 +539,13 @@ export function createModulePackNetwork(
         }
       }
       if (response === undefined) {
+        // With `auth`, the transport error text is dropped: a Node header
+        // error may echo header content, and the value must not leak.
         fail(
           'network-error',
-          `request failed: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+          request.auth !== undefined
+            ? 'request failed'
+            : `request failed: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
         );
       }
 
@@ -461,7 +605,9 @@ export function createModulePackNetwork(
         if (entry.timedOut) fail('timeout', 'request timed out');
         fail(
           'network-error',
-          `response read failed: ${error instanceof Error ? error.message : String(error)}`,
+          request.auth !== undefined
+            ? 'response read failed'
+            : `response read failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
       const bytes = new Uint8Array(total);
@@ -483,18 +629,24 @@ export function createModulePackNetwork(
 
   return {
     async fetch(packId, rawRequest) {
+      let authSpecified = false;
       try {
         requirePermission(packId);
         const request = validateNetworkFetchRequest(rawRequest);
         if (request === null) {
           fail('invalid-params', 'network.fetch params are invalid');
         }
+        authSpecified = request.auth !== undefined;
         // Reject malformed/ungranted destinations before spending rate or
         // concurrency budget; fetchOnce re-checks every hop anyway.
         const target = normalizeNetworkUrl(request.url);
         if (!target.ok) fail('invalid-params', `url rejected: ${target.reason}`);
         if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
           fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
+        }
+        if (request.auth !== undefined) {
+          const check = checkAuth(packId, request.auth, target.host);
+          if (!check.eligible) fail(check.reason, check.message);
         }
         if ((concurrentByPack.get(packId) ?? 0) >= NETWORK_MAX_CONCURRENT_PER_PACK) {
           fail('rate-limited', 'too many concurrent requests for this pack');
@@ -518,6 +670,9 @@ export function createModulePackNetwork(
         packEntries.add(entry);
         concurrentByPack.set(packId, (concurrentByPack.get(packId) ?? 0) + 1);
         concurrentGlobal += 1;
+        // The timeout starts when the fetch is accepted and covers DNS,
+        // any secret-resolve queue wait, transport and redirects as one
+        // budget (M4a-2: queue waiting is not free time).
         const timeoutMs = request.timeoutMs ?? NETWORK_DEFAULT_TIMEOUT_MS;
         const timer = setTimer(() => {
           entry.timedOut = true;
@@ -542,7 +697,13 @@ export function createModulePackNetwork(
         return {
           ok: false,
           reason: 'network-error',
-          message: error instanceof Error ? error.message : String(error),
+          // With `auth`, unknown error text is dropped for the same reason
+          // as transport errors: it must never carry the secret value.
+          message: authSpecified
+            ? 'request failed'
+            : error instanceof Error
+              ? error.message
+              : String(error),
         };
       }
     },
