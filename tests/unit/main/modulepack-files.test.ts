@@ -158,7 +158,9 @@ interface Harness {
   save(packId?: string, moduleId?: string): Promise<ModulePackFilesResult>;
 }
 
-function makeHarness(overrides: { platform?: NodeJS.Platform } = {}): Harness {
+function makeHarness(
+  overrides: { platform?: NodeJS.Platform; protectedRoots?: string[] } = {},
+): Harness {
   const fs = new FakeFs();
   const logs: ModulePackFilesLogEntry[] = [];
   const openOptions: ModulePackFileDialogOptions[] = [];
@@ -186,7 +188,7 @@ function makeHarness(overrides: { platform?: NodeJS.Platform } = {}): Harness {
       return typeof next === 'function' ? next() : next;
     },
     fs,
-    protectedRoots: ['/data', '/app'],
+    protectedRoots: overrides.protectedRoots ?? ['/data', '/app'],
     now: () => clock,
     randomBytes: (size) => {
       counter += 1;
@@ -379,6 +381,22 @@ describe('modulepack files (M3c-5)', () => {
     expect(reasonOf(await mac.open())).toBe('path-denied');
   });
 
+  it('refuses reads and writes under the executable and userData roots', async () => {
+    const h = makeHarness({
+      protectedRoots: ['/data', '/app', '/install', '/user-data'],
+    });
+    h.fs.addDir('/install');
+    h.fs.addDir('/user-data');
+    for (const root of ['/install', '/user-data']) {
+      h.fs.addFile(`${root}/existing.txt`, 'x');
+      h.openQueue.push({ canceled: false, filePaths: [`${root}/existing.txt`] });
+      expect(reasonOf(await h.open()), root).toBe('path-denied');
+      h.saveQueue.push({ canceled: false, filePath: `${root}/new.txt` });
+      expect(reasonOf(await h.save()), root).toBe('path-denied');
+      h.advance(7_000); // stay under the per-minute dialog budget
+    }
+  });
+
   it('refuses symlinks into protected roots and post-selection swaps', async () => {
     const h = makeHarness();
     h.fs.addFile('/data/secret.txt', 's');
@@ -524,6 +542,11 @@ describe('modulepack files (M3c-5)', () => {
     expect(h.fs.content('/work/out.txt')).toBe('original');
     expect([...h.fs.nodes.keys()].some((path) => path.endsWith('.tmp'))).toBe(false);
     expect(h.fs.unlinked.some((path) => path.endsWith('.tmp'))).toBe(true);
+    expect(
+      h.fs.unlinked.some((path) =>
+        /^\.layoutapp-[0-9a-f]{16}\.tmp$/.test(path.split('/').at(-1) ?? ''),
+      ),
+    ).toBe(true);
 
     h.fs.failRename = false;
     h.fs.failWrite = true;
@@ -543,6 +566,25 @@ describe('modulepack files (M3c-5)', () => {
       'evil.txt.bat',
       'script.ps1',
       'link.lnk',
+      '.bat',
+      '.ps1',
+      '.lnk',
+      'module.psm1',
+      'manifest.psd1',
+      'format.ps1xml',
+      'help.chm',
+      'launch.jnlp',
+      'patch.msp',
+      'transform.mst',
+      'deploy.application',
+      'widget.gadget',
+      'script.ws',
+      'component.wsc',
+      'scriptlet.sct',
+      'addin.xll',
+      'driver.sys',
+      'driver.drv',
+      'control.ocx',
       'a.txt:stream',
       'name.',
       'name ',
@@ -551,8 +593,11 @@ describe('modulepack files (M3c-5)', () => {
       expect(reasonOf(await h.save()), name).toBe('path-denied');
       h.advance(7_000); // stay under the per-minute dialog budget
     }
-    h.saveQueue.push({ canceled: false, filePath: '/work/evil.exe.txt' });
-    await expect(h.save()).resolves.toMatchObject({ ok: true });
+    for (const name of ['evil.exe.txt', 'a.txt', 'README']) {
+      h.saveQueue.push({ canceled: false, filePath: `/work/${name}` });
+      await expect(h.save(), name).resolves.toMatchObject({ ok: true });
+      h.advance(7_000);
+    }
   });
 
   it('rejects invalid suggestedName values without showing a dialog', async () => {

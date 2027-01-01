@@ -290,7 +290,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   base name. Handles are pack+module bound, launch-only, max 32 per pack
   (LRU). Every operation re-verifies realpath/lstat, so symlink swaps of
   the file or its parent are `path-denied`. Protected roots (data
-  directory and categories, app install path, resources) are refused for
+  directory and categories, app install/executable directories, resources,
+  Electron `userData`) are refused for
   read and write; save destinations reject executable extensions
   (denylist), alternate-data-stream names and trailing dot/space;
   `suggestedName`/`accept` are strictly validated, never rewritten.

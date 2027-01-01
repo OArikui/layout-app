@@ -885,15 +885,19 @@ declared-subset-of-granted rule.
   followed. Choosing a symlink in the dialog is fine as long as its real
   target passes every check; the handle then names the target.
 - **Protected roots:** the data directory (base plus every category
-  directory, so storage overrides are covered), `app.getAppPath()` and
-  `process.resourcesPath` are refused for read and write even when the
+  directory, so storage overrides are covered), `app.getAppPath()`,
+  `process.resourcesPath`, `dirname(process.execPath)` and
+  `app.getPath('userData')` are refused for read and write even when the
   user picks a file there (`path-denied`). Comparison uses realpaths and
   is case-insensitive on Windows/macOS. This keeps packs out of their own
   storage/grants, other packs, and the app install, where a user could
   otherwise be talked into picking a sensitive file.
 - **Save-name policy:** the final extension is denylisted
   (exe/dll/bat/cmd/com/msi/msc/scr/pif/lnk/url/vbs/vbe/js/jse/wsf/wsh/
-  hta/cpl/reg/ps1/jar/appx/msix/scf/inf, lowercased comparison), as are
+  hta/cpl/reg/ps1/jar/appx/msix/scf/inf/psm1/psd1/ps1xml/chm/jnlp/msp/
+  mst/application/gadget/ws/wsc/sct/xll/sys/drv/ocx, lowercased
+  comparison; a leading-dot name such as `.bat` counts as that extension),
+  as are
   `:` in the base name (alternate data streams) and trailing dot/space
   (Windows trimming). This is a denylist by design: packs legitimately
   write many text formats, and an allowlist would need a per-pack
@@ -907,7 +911,7 @@ declared-subset-of-granted rule.
 - **Text only, 1 MiB:** reads stat-check then read at most limit + 1
   bytes, decode UTF-8 with `fatal: true` (`invalid-encoding`), strip the
   BOM. Writes cap UTF-8 bytes at 1 MiB (`quota-exceeded`) and replace
-  atomically via a sibling temp file (`.<name>.<random>.tmp`, `wx`) plus
+  atomically via a sibling temp file (`.layoutapp-<16 hex>.tmp`, `wx`) plus
   rename; failures unlink the temp file and leave the original intact.
   TOCTOU limit, accepted: check-then-rename is not atomic against a
   local attacker who can already write the same folder — the temp name
@@ -933,6 +937,15 @@ declared-subset-of-granted rule.
   Dialog and fs are injected into `createModulePackFiles` so unit tests
   use neither real dialogs nor real files; e2e stubs
   `dialog.showOpenDialog` / `showSaveDialog` via `electronApp.evaluate`.
+- **Known limitations:** (1) temp-file + rename does not preserve hard
+  links, ACLs, file attributes or alternate data streams of an existing
+  target; the replaced file is the temp file. (2) The native dialog is
+  one at a time globally, so an unresolved dialog blocks every other
+  pack's dialog (`rate-limited`); this assumes closing the parent window
+  resolves the dialog. (3) Windows 8.3 short names are not expanded by
+  the JS `realpath`, so a protected-root comparison can miss a short-name
+  alias of a protected path; switching to `realpath.native` is a
+  follow-up.
 - **Next:** folder picking, binary data, read/write handles, handle
   persistence and per-pack denylist exceptions are open questions, not
   silently included. Per-module permission granularity stays deferred.

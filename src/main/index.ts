@@ -238,6 +238,8 @@ if (!primaryInstance) {
         ...Object.values(categoryDirs),
         app.getAppPath(),
         process.resourcesPath,
+        dirname(process.execPath),
+        app.getPath('userData'),
       ],
     });
     const modulePackInstaller = createModulePackInstaller({

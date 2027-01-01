@@ -183,6 +183,8 @@ module layout and an invalid pack folder if checking diagnostics.
   save to a new file and to an existing file and confirm the contents on disk
   and that no temp file remains. Pick a file inside the data directory and
   confirm `path-denied`; try saving as `evil.exe` and confirm `path-denied`.
+  In the packaged build, pick a file inside the install directory (the
+  folder containing the executable) and confirm `path-denied`.
   Hide the module (other workspace / maximized sibling) and confirm no dialog
   appears. Revoke consent (or disable/uninstall) with a handle held and
   confirm further reads/writes fail and the module stops; re-granting in the

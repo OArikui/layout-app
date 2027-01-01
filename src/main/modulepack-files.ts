@@ -35,7 +35,9 @@ export const FILES_MAX_DIALOG_TITLE_LENGTH = 120;
 export const FILES_SAVE_EXTENSION_DENYLIST: ReadonlySet<string> = new Set([
   'exe', 'dll', 'bat', 'cmd', 'com', 'msi', 'msc', 'scr', 'pif', 'lnk',
   'url', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'cpl', 'reg',
-  'ps1', 'jar', 'appx', 'msix', 'scf', 'inf',
+  'ps1', 'jar', 'appx', 'msix', 'scf', 'inf', 'psm1', 'psd1', 'ps1xml',
+  'chm', 'jnlp', 'msp', 'mst', 'application', 'gadget', 'ws', 'wsc', 'sct',
+  'xll', 'sys', 'drv', 'ocx',
 ]);
 
 export interface ModulePackFileDialogOptions {
@@ -112,7 +114,8 @@ export interface ModulePackFilesOptions {
   readonly fs?: ModulePackFilesFs;
   /**
    * Roots a pack may never read or write inside: the data directory, the
-   * app install path and `process.resourcesPath` (wired in index.ts).
+   * app install/executable directories, `process.resourcesPath` and
+   * Electron `userData` (wired in index.ts).
    */
   readonly protectedRoots: readonly string[];
   readonly now?: () => number;
@@ -472,7 +475,7 @@ export function createModulePackFiles(
       fail('path-denied', 'file name is not allowed');
     }
     const dot = name.lastIndexOf('.');
-    const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+    const extension = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
     if (FILES_SAVE_EXTENSION_DENYLIST.has(extension)) {
       fail('path-denied', 'file extension is not allowed for saving');
     }
@@ -637,7 +640,7 @@ export function createModulePackFiles(
     // Write a sibling temp file and rename over the target, so a failed
     // or interrupted write never truncates the user's file. (The rename
     // itself is still a check-then-act step; see ADR-0010 M3c-5 notes.)
-    const tempName = `.${record.name}.${Buffer.from(randomBytes(8)).toString('hex')}.tmp`;
+    const tempName = `.layoutapp-${Buffer.from(randomBytes(8)).toString('hex')}.tmp`;
     const tempPath = join(record.parentRealPath, tempName);
     try {
       await fs.writeFile(tempPath, text, { encoding: 'utf8', flag: 'wx' });
