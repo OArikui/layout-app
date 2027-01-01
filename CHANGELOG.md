@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subsets of their declared network hosts; values are entered only in
   Settings and stored encrypted via Electron `safeStorage` (refused when
   only plaintext-equivalent storage is available). Packs cannot read the
-  values; injection into `network.fetch` is the next stage (M4a-2).
-  Revoke/uninstall/data deletion remove stored secrets.
+  values. Revoke/uninstall/data deletion remove stored secrets.
+- Secret injection (M4a-2): `api.network.fetch(url, { auth: { secret,
+  header, prefix } })` makes main decrypt the declared secret just before
+  sending and set the header, only for hosts in the secret's granted and
+  declared host lists (redirect hops outside them go without the header).
+  Unset/unavailable secrets fail with `secret-unavailable`.
+  `api.secrets.has(id)` reports presence for declared ids; no API returns
+  a value.
 
 ## [0.3.0] - Unreleased
 

@@ -1,10 +1,10 @@
 /**
  * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4, files M3c-5,
- * secrets storage foundation M4a-1). Copy this file into a pack for editor
- * types; the runtime object is the `api` argument passed to `activate(api)`.
- * Secrets (M4a-1) are manifest-declared and entered in Settings only; the
- * pack cannot read values and there is no runtime secrets API yet
- * (`secrets.has` and network.fetch injection are M4a-2).
+ * secrets M4a-1/M4a-2). Copy this file into a pack for editor types; the
+ * runtime object is the `api` argument passed to `activate(api)`.
+ * Secrets are manifest-declared and entered in Settings only; the pack
+ * cannot read values. It can check presence (`api.secrets.has`) and ask
+ * main to inject a value into a network.fetch header (`auth`).
  * See docs/module-api.md for the full description.
  */
 
@@ -65,6 +65,15 @@ export interface ModuleStorageApi {
   keys(): Promise<string[]>;
 }
 
+export interface ModuleNetworkFetchAuth {
+  /** Declared secret id; the value never reaches pack code. */
+  secret: string;
+  /** Header main sets to `prefix + value`; same name rules/denylist as headers. */
+  header: string;
+  /** Printable ASCII, max 32 chars (for example `Bearer `). */
+  prefix?: string;
+}
+
 export interface ModuleNetworkFetchInit {
   method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Max 32; Host/Cookie/Origin/Referer/Proxy-/Sec- prefixed etc. are rejected. */
@@ -73,6 +82,14 @@ export interface ModuleNetworkFetchInit {
   body?: string;
   /** Whole-request timeout, 1000-60000 (default 30000). */
   timeoutMs?: number;
+  /**
+   * Secret injection (M4a-2): main decrypts just before sending and sets
+   * the header, only for hosts in the secret's granted and declared host
+   * lists. A redirect hop outside them is sent without the header.
+   * Requires the `network` and `secrets` permissions. Must not collide
+   * with a pack-supplied header of the same name.
+   */
+  auth?: ModuleNetworkFetchAuth;
 }
 
 export interface ModuleNetworkFetchResponse {
@@ -93,9 +110,10 @@ export interface ModuleNetworkApi {
    * HTTPS to a host granted at consent time, proxied by main (DNS checked,
    * connection pinned to a validated public IP, certificate verified by
    * host name; no cookies, no cache, no system proxy). Rejects with an
-   * Error carrying `code`: host-not-allowed / network-error / timeout /
-   * permission-denied / rate-limited / invalid-params / disposed.
-   * Requires the `network` permission.
+   * Error carrying `code`: host-not-allowed / secret-unavailable /
+   * network-error / timeout / permission-denied / rate-limited /
+   * invalid-params / disposed. Requires the `network` permission
+   * (plus `secrets` when `auth` is given).
    */
   fetch(url: string, init?: ModuleNetworkFetchInit): Promise<ModuleNetworkFetchResponse>;
 }
@@ -161,6 +179,16 @@ export interface ModuleFilesApi {
   release(handle: string): Promise<void>;
 }
 
+export interface ModuleSecretsApi {
+  /**
+   * True when a value is stored for the declared secret id and OS
+   * encryption is usable. Undeclared ids reject with `invalid-params`.
+   * There is deliberately no method that returns a value; inject with
+   * network.fetch `auth` instead. Requires the `secrets` permission.
+   */
+  has(id: string): Promise<boolean>;
+}
+
 export interface ModuleLogApi {
   write(level: ModuleLogLevel, message: string): Promise<void>;
   debug(message: string): Promise<void>;
@@ -183,6 +211,7 @@ export interface ModuleApi {
   readonly storage: ModuleStorageApi;
   readonly network: ModuleNetworkApi;
   readonly files: ModuleFilesApi;
+  readonly secrets: ModuleSecretsApi;
   readonly log: ModuleLogApi;
   onThemeChange(listener: (tokens: ModuleThemeTokens) => void): () => void;
   onLangChange(listener: (lang: ModuleLang) => void): () => void;

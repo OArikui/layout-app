@@ -23,6 +23,7 @@ import type {
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
+  ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from './modulepack-loader';
@@ -141,6 +142,12 @@ export interface HostAPI {
   ): Promise<ModulePackSecretWriteResult>;
   /** Deletes one stored secret value. */
   modulePackSecretClear(packId: string, secretId: string): Promise<ModulePackSecretWriteResult>;
+  /**
+   * Pack-facing secret presence (M4a-2, bridge `secrets.has`). Main checks
+   * the live `secrets` grant and the served declaration; an undeclared id
+   * is `invalid-params` and no value is ever returned.
+   */
+  modulePackSecretHas(packId: string, secretId: string): Promise<ModulePackSecretHasResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { ElectronApplication } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { closeApp, launchApp, removeDataDir } from './helpers/index';
 
 const FIXTURES = join(__dirname, '..', 'fixtures', 'modulepacks');
@@ -83,7 +83,7 @@ test('secret is set, cleared, and deleted on consent revoke (M4a-1)', async () =
       .toEqual(
         expect.objectContaining({
           permissions: ['network', 'secrets'],
-          hosts: ['api.example.com'],
+          hosts: ['api.example.com', 'other.example.com'],
           secrets: [{ id: 'api_key', hosts: ['api.example.com'] }],
         }),
       );
@@ -114,6 +114,169 @@ test('secret is set, cleared, and deleted on consent revoke (M4a-1)', async () =
     await closeApp(app);
   } finally {
     await closeApp(app);
+    removeDataDir(dataDir);
+  }
+});
+
+async function selectSecretsPanel(page: Page): Promise<string> {
+  const area = page.locator('#screen .area[data-area-id]').first();
+  const areaId = await area.getAttribute('data-area-id');
+  if (!areaId) throw new Error('area has no id');
+  if ((await area.locator('iframe.ed-modulepack-frame').count()) === 0) {
+    const trigger = page.locator(`#screen .area[data-area-id="${areaId}"] .editor-select`);
+    await trigger.click();
+    const popup = page.locator('.ui-dropdown-popup');
+    await expect(popup).toBeVisible();
+    await popup.getByRole('option', { name: 'シークレットパネル', exact: true }).click();
+    await expect(popup).toHaveCount(0);
+  }
+  return areaId;
+}
+
+async function openModulePacksSettings(page: Page) {
+  const gear = page.getByRole('button', { name: /設定|Settings/ }).first();
+  await gear.focus();
+  await page.keyboard.press('Control+,');
+  const dialog = page.locator('[data-settings-dialog="true"]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-category-id="modulepacks"]').click();
+  const row = dialog.locator('.modulepack-item[data-modulepack-id="acme.secrets"]');
+  await expect(row).toBeVisible();
+  return { dialog, row };
+}
+
+/**
+ * Installs the e2e-only DNS/transport stub in main (see the seam in
+ * src/main/index.ts): a fixture-server equivalent that records the headers
+ * main actually sends, without real traffic. `/redirect` bounces to
+ * other.example.com, a granted network host that is not a secret host.
+ */
+async function stubNetwork(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    interface StubRequest {
+      host: string;
+      path: string;
+      headers: Record<string, string>;
+    }
+    const globals = globalThis as unknown as Record<string, unknown>;
+    const requests: Array<{ host: string; path: string; authorization: string | null }> = [];
+    globals['__secretStubRequests'] = requests;
+    const e2e = globals['__layoutAppE2E'] as {
+      setModulePackNetworkStub: (stub: unknown) => void;
+    };
+    const bodyOf = (text: string): AsyncIterable<Uint8Array> =>
+      (async function* () {
+        yield new TextEncoder().encode(text);
+      })();
+    e2e.setModulePackNetworkStub({
+      resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+      transport: async (request: StubRequest) => {
+        requests.push({
+          host: request.host,
+          path: request.path,
+          authorization: request.headers['Authorization'] ?? null,
+        });
+        if (request.path === '/redirect') {
+          return {
+            status: 302,
+            statusText: 'Found',
+            headers: { location: 'https://other.example.com/final' },
+            body: bodyOf(''),
+          };
+        }
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: { 'content-type': 'text/plain' },
+          body: bodyOf('stub-ok'),
+        };
+      },
+    });
+  });
+}
+
+test('secret is injected into network.fetch only for its hosts (M4a-2)', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-secret-inject-'));
+  const packsDir = join(dataDir, 'modulepacks');
+  mkdirSync(packsDir, { recursive: true });
+  cpSync(join(FIXTURES, 'acme.secrets'), join(packsDir, 'acme.secrets'), { recursive: true });
+  const secretsFile = join(packsDir, 'modulepack.secrets.acme.secrets.json');
+
+  let launched = await launchApp({ dataDir });
+  try {
+    let { app, page } = launched;
+    await stubSafeStorage(app);
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '1');
+    const { row } = await openModulePacksSettings(page);
+    await row.locator('[data-modulepack-consent-grant="acme.secrets"]').click();
+    const confirm = page.locator('[data-modulepack-consent-confirm]');
+    await expect(confirm).toBeVisible();
+    await confirm.locator('[data-consent-confirm-submit]').click();
+    await expect(confirm).toHaveCount(0);
+    await closeApp(app);
+
+    // Restart so the pack is served; no secret is set yet.
+    launched = await launchApp({ dataDir });
+    ({ app, page } = launched);
+    await stubSafeStorage(app);
+    await stubNetwork(app);
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '1');
+    const areaId = await selectSecretsPanel(page);
+    const frame = page.frameLocator(
+      `#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`,
+    );
+    await expect(frame.locator('#secrets-status')).toHaveText(
+      'secrets-ran has=false fetch=secret-unavailable other=host-not-allowed ' +
+        'redirect=secret-unavailable hasNope=invalid-params',
+    );
+    // Nothing reached the stub transport while the secret was unset.
+    await expect
+      .poll(() =>
+        app.evaluate(
+          () => (globalThis as unknown as Record<string, unknown>)['__secretStubRequests'],
+        ),
+      )
+      .toEqual([]);
+
+    // Set the secret in Settings, then re-run the pack's checks.
+    const settings = await openModulePacksSettings(page);
+    const input = settings.row.locator('[data-modulepack-secret-input="api_key"] input');
+    await expect(input).toBeEnabled();
+    await input.fill('sk-e2e-inject-789');
+    await settings.row.locator('[data-modulepack-secret-save="api_key"]').click();
+    await expect(settings.row.locator('[data-modulepack-secret-status="api_key"]')).toContainText(
+      '設定済み',
+    );
+    expect(readFileSync(secretsFile, 'utf8')).not.toContain('sk-e2e-inject-789');
+    await settings.dialog.getByRole('button', { name: /閉じる|Close/ }).click();
+    await expect(settings.dialog).toHaveCount(0);
+
+    await frame.locator('#secrets-rerun').click();
+    await expect(frame.locator('#secrets-status')).toHaveText(
+      'secrets-ran has=true fetch=200 other=host-not-allowed redirect=200 ' +
+        'hasNope=invalid-params',
+    );
+    // The stub saw the injected header on the secret host only; the
+    // redirect hop to other.example.com carried no Authorization.
+    await expect
+      .poll(() =>
+        app.evaluate(
+          () => (globalThis as unknown as Record<string, unknown>)['__secretStubRequests'],
+        ),
+      )
+      .toEqual([
+        { host: 'api.example.com', path: '/echo', authorization: 'Bearer sk-e2e-inject-789' },
+        {
+          host: 'api.example.com',
+          path: '/redirect',
+          authorization: 'Bearer sk-e2e-inject-789',
+        },
+        { host: 'other.example.com', path: '/final', authorization: null },
+      ]);
+    await expect(frame.locator('body')).not.toContainText('sk-e2e-inject-789');
+    await closeApp(app);
+  } finally {
+    await closeApp(launched.app);
     removeDataDir(dataDir);
   }
 });

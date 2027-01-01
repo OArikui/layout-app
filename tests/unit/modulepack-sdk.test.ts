@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'secrets.has' ? true : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : null,
     });
   }
 });
@@ -131,7 +131,8 @@ describe('module pack SDK', () => {
         "  await api.storage.set('count', 6);",
         "  api.root.dataset.keys = (await api.storage.keys()).join(',');",
         "  await api.storage.remove('count');",
-        "  const res = await api.network.fetch('https://api.example.com/items', { method: 'POST', body: '{}', timeoutMs: 5000 });",
+        "  api.root.dataset.hasSecret = String(await api.secrets.has('api_key'));",
+        "  const res = await api.network.fetch('https://api.example.com/items', { method: 'POST', body: '{}', timeoutMs: 5000, auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' } });",
         '  api.root.dataset.netStatus = String(res.status);',
         '  api.root.dataset.netOk = String(res.ok);',
         '  api.root.dataset.netJson = String(res.json().ok);',
@@ -167,6 +168,7 @@ describe('module pack SDK', () => {
     expect(result.dataset['wrap']).toBe('true');
     expect(result.dataset['count']).toBe('5');
     expect(result.dataset['keys']).toBe('count');
+    expect(result.dataset['hasSecret']).toBe('true');
     expect(result.dataset['netStatus']).toBe('201');
     expect(result.dataset['netOk']).toBe('true');
     expect(result.dataset['netJson']).toBe('true');
@@ -178,6 +180,7 @@ describe('module pack SDK', () => {
       'storage.keys',
       'storage.remove',
       'network.fetch',
+      'secrets.has',
       'files.open',
       'files.save',
       'files.readText',
@@ -208,6 +211,19 @@ describe('module pack SDK', () => {
     expect(openParams).toEqual({
       accept: [{ description: 'Text', extensions: ['txt'] }],
     });
+    // Auth carries only the id/header/prefix; no value crosses the bridge.
+    const fetchParams = result.received.find(
+      (message) => message['method'] === 'network.fetch',
+    )?.['params'] as Record<string, unknown>;
+    expect(fetchParams['auth']).toEqual({
+      secret: 'api_key',
+      header: 'Authorization',
+      prefix: 'Bearer ',
+    });
+    const hasParams = result.received.find(
+      (message) => message['method'] === 'secrets.has',
+    )?.['params'] as Record<string, unknown>;
+    expect(hasParams).toEqual({ id: 'api_key' });
     const saveParams = result.received.find(
       (message) => message['method'] === 'files.save',
     )?.['params'] as Record<string, unknown>;

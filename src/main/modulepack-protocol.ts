@@ -11,11 +11,12 @@ import { randomBytes } from 'node:crypto';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import {
+  declaredSecretGrants,
   isValidModuleId,
   isValidPackId,
   modulePackAssetMimeType,
 } from '../shared/modulepack';
-import type { ModulePackManifest } from '../shared/modulepack';
+import type { ModulePackManifest, ModulePackSecretGrant } from '../shared/modulepack';
 import { MAX_MODULE_PACK_FILE_BYTES } from '../shared/modulepack-loader';
 import type { ModulePackLoadResult } from '../shared/modulepack-loader';
 import { isModulePackExecutable } from '../shared/modulepack-consent';
@@ -44,12 +45,21 @@ export interface ModulePackRegistryPack {
   readonly modules: ReadonlyMap<string, ModulePackRegistryFile>;
   /** Pack-relative declared asset/entry path -> fixed MIME. */
   readonly files: ReadonlyMap<string, ModulePackRegistryFile>;
+  /**
+   * Declared secrets ({id, hosts}) from the served manifest snapshot
+   * (M4a-2). Injection intersects these hosts with the grant's, so a
+   * declaration that shrank since consent narrows injection without
+   * re-consent, and a hand-edited manifest cannot widen it mid-launch.
+   */
+  readonly secrets: readonly ModulePackSecretGrant[];
 }
 
 export interface ModulePackRegistry {
   readonly packs: ReadonlyMap<string, ModulePackRegistryPack>;
   /** True while the pack's shell/assets are being served. */
   has(packId: string): boolean;
+  /** Declared secrets of the served snapshot; empty when not served. */
+  declaredSecrets(packId: string): readonly ModulePackSecretGrant[];
   /**
    * Stops serving a pack immediately (consent revoked, disabled,
    * uninstalled, or replaced). Returns true when it was present. There is
@@ -110,11 +120,13 @@ export function createModulePackRegistry(
       token: (options.token ?? (() => randomBytes(16).toString('hex')))(),
       modules,
       files,
+      secrets: declaredSecretGrants(manifest.secrets),
     });
   }
   return {
     packs: registry,
     has: (packId) => registry.has(packId),
+    declaredSecrets: (packId) => registry.get(packId)?.secrets ?? [],
     revoke: (packId) => registry.delete(packId),
   };
 }

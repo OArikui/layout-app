@@ -89,6 +89,75 @@ describe('validateNetworkFetchRequest', () => {
     ).not.toBeNull();
   });
 
+
+  it('validates auth strictly (M4a-2)', () => {
+    const base = { url: 'https://api.example.com/' };
+    expect(
+      validateNetworkFetchRequest({
+        ...base,
+        auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+      }),
+    ).toEqual({
+      ...base,
+      auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+    });
+    expect(
+      validateNetworkFetchRequest({ ...base, auth: { secret: 'api_key', header: 'X-Api-Key' } }),
+    ).not.toBeNull();
+    expect(
+      validateNetworkFetchRequest({
+        ...base,
+        auth: { secret: 'api_key', header: 'X-Api-Key', prefix: '' },
+      }),
+    ).not.toBeNull();
+    expect(
+      validateNetworkFetchRequest({
+        ...base,
+        auth: { secret: 'api_key', header: 'X-Api-Key', prefix: 'x'.repeat(32) },
+      }),
+    ).not.toBeNull();
+    for (const auth of [
+      { secret: 'api_key' },
+      { header: 'Authorization' },
+      { secret: 'api_key', header: 'Authorization', extra: 1 },
+      { secret: 'API_KEY', header: 'Authorization' },
+      { secret: '1key', header: 'Authorization' },
+      { secret: '', header: 'Authorization' },
+      { secret: 'api_key', header: '' },
+      { secret: 'api_key', header: 'Bad Header' },
+      { secret: 'api_key', header: 'Host' },
+      { secret: 'api_key', header: 'cookie' },
+      { secret: 'api_key', header: 'Content-Length' },
+      { secret: 'api_key', header: 'Proxy-Authorization' },
+      { secret: 'api_key', header: 'Sec-Fetch-Dest' },
+      { secret: 'api_key', header: 'User-Agent' },
+      { secret: 'api_key', header: 'Connection' },
+      { secret: 'api_key', header: 'Authorization', prefix: 'x'.repeat(33) },
+      { secret: 'api_key', header: 'Authorization', prefix: 'Bearer\r\n' },
+      { secret: 'api_key', header: 'Authorization', prefix: '鍵 ' },
+      { secret: 'api_key', header: 'Authorization', prefix: 42 },
+      'api_key',
+      null,
+    ]) {
+      expect(validateNetworkFetchRequest({ ...base, auth })).toBeNull();
+    }
+    // Collision with a pack-supplied header is case-insensitive.
+    expect(
+      validateNetworkFetchRequest({
+        ...base,
+        headers: { authorization: 'Bearer <redacted>' },
+        auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+      }),
+    ).toBeNull();
+    expect(
+      validateNetworkFetchRequest({
+        ...base,
+        headers: { 'X-Other': 'v' },
+        auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+      }),
+    ).not.toBeNull();
+  });
+
   it('enforces method/body/timeout rules', () => {
     const base = { url: 'https://api.example.com/' };
     expect(validateNetworkFetchRequest({ ...base, method: 'get' })).toBeNull();
@@ -448,6 +517,264 @@ describe('createModulePackNetwork', () => {
   });
 });
 
+describe('secret injection (M4a-2)', () => {
+  const FAKE_SECRET = 'sk-fake-injection-123';
+  const authRequest = {
+    url: 'https://api.example.com/v1/items',
+    auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+  };
+
+  function makeAuthNetwork(overrides: Partial<ModulePackNetworkOptions> = {}) {
+    const resolveSecret = vi.fn(async () => FAKE_SECRET as string | null);
+    const made = makeNetwork({
+      grantedPermissions: (): PackPermission[] => ['network', 'secrets'],
+      grantedSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      declaredSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      resolveSecret,
+      ...overrides,
+    });
+    return { ...made, resolveSecret };
+  }
+
+  it('injects prefix + value just before sending, nowhere else', async () => {
+    const { network, requests, logs, resolveSecret } = makeAuthNetwork();
+    const result = await network.fetch('acme.secrets', authRequest);
+    expect(result).toMatchObject({ ok: true, value: { status: 200, body: 'hello' } });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers['Authorization']).toBe(`Bearer ${FAKE_SECRET}`);
+    expect(resolveSecret).toHaveBeenCalledWith('acme.secrets', 'api_key');
+    // The value appears in neither the response nor the log entry.
+    expect(JSON.stringify(result)).not.toContain(FAKE_SECRET);
+    expect(JSON.stringify(logs)).not.toContain(FAKE_SECRET);
+  });
+
+  it('injects without a prefix into a custom header', async () => {
+    const { network, requests } = makeAuthNetwork();
+    await network.fetch('acme.secrets', {
+      url: 'https://api.example.com/',
+      auth: { secret: 'api_key', header: 'X-Api-Key' },
+    });
+    expect(requests[0]?.headers['X-Api-Key']).toBe(FAKE_SECRET);
+    expect(requests[0]?.headers['Authorization']).toBeUndefined();
+  });
+
+  it('fails host-not-allowed outside the secret hosts, before resolving', async () => {
+    const { network, requests, resolveSecret } = makeAuthNetwork();
+    // other.example.com is a granted network host, but not a secret host.
+    await expect(
+      network.fetch('acme.secrets', { ...authRequest, url: 'https://other.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
+    expect(requests).toHaveLength(0);
+    expect(resolveSecret).not.toHaveBeenCalled();
+  });
+
+  it('requires the host in granted and declared (intersection)', async () => {
+    // Declaration shrank since consent: granted still lists both hosts.
+    const shrunkDeclared = makeAuthNetwork({
+      grantedSecrets: () => [
+        { id: 'api_key', hosts: ['api.example.com', 'other.example.com'] },
+      ],
+    });
+    await expect(
+      shrunkDeclared.network.fetch('acme.secrets', {
+        ...authRequest,
+        url: 'https://other.example.com/',
+      }),
+    ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
+    // Grant is narrower than the declaration (hand-edited manifest).
+    const shrunkGrant = makeAuthNetwork({
+      declaredSecrets: () => [
+        { id: 'api_key', hosts: ['api.example.com', 'other.example.com'] },
+      ],
+    });
+    await expect(
+      shrunkGrant.network.fetch('acme.secrets', {
+        ...authRequest,
+        url: 'https://other.example.com/',
+      }),
+    ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
+    expect(shrunkDeclared.requests).toHaveLength(0);
+    expect(shrunkGrant.requests).toHaveLength(0);
+  });
+
+  it('distinguishes missing permission, undeclared and ungranted secrets', async () => {
+    const noPermission = makeAuthNetwork({
+      grantedPermissions: (): PackPermission[] => ['network'],
+    });
+    await expect(noPermission.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject(
+      { ok: false, reason: 'permission-denied' },
+    );
+    const undeclared = makeAuthNetwork({ declaredSecrets: () => [] });
+    await expect(undeclared.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject({
+      ok: false,
+      reason: 'invalid-params',
+    });
+    const ungranted = makeAuthNetwork({ grantedSecrets: () => [] });
+    await expect(ungranted.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject({
+      ok: false,
+      reason: 'permission-denied',
+    });
+    for (const made of [noPermission, undeclared, ungranted]) {
+      expect(made.requests).toHaveLength(0);
+      expect(made.resolveSecret).not.toHaveBeenCalled();
+    }
+  });
+
+  it('omits the header on redirect hops outside the secret hosts', async () => {
+    const seen: NetworkTransportRequest[] = [];
+    const transport: NetworkTransport = async (request) => {
+      seen.push(request);
+      if (request.host === 'api.example.com' && request.path === '/start') {
+        return response({
+          status: 302,
+          headers: { location: 'https://other.example.com/mid' },
+          body: bodyOf(''),
+        });
+      }
+      if (request.host === 'other.example.com') {
+        return response({
+          status: 302,
+          headers: { location: 'https://api.example.com/final' },
+          body: bodyOf(''),
+        });
+      }
+      return response({ body: bodyOf('landed') });
+    };
+    const { network, resolveSecret } = makeAuthNetwork({ transport });
+    const result = await network.fetch('acme.secrets', {
+      url: 'https://api.example.com/start',
+      auth: { secret: 'api_key', header: 'X-Api-Key' },
+    });
+    expect(result).toMatchObject({ ok: true, value: { body: 'landed' } });
+    expect(seen.map((entry) => entry.headers['X-Api-Key'])).toEqual([
+      FAKE_SECRET,
+      undefined,
+      FAKE_SECRET,
+    ]);
+    // Resolved per eligible hop, never cached across hops.
+    expect(resolveSecret).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports unset/unavailable secrets as secret-unavailable without sending', async () => {
+    const unset = makeAuthNetwork({ resolveSecret: async () => null });
+    const unsetResult = await unset.network.fetch('acme.secrets', authRequest);
+    expect(unsetResult).toMatchObject({ ok: false, reason: 'secret-unavailable' });
+    expect(unset.requests).toHaveLength(0);
+
+    const throwing = makeAuthNetwork({
+      resolveSecret: async () => {
+        throw new Error(`decrypt failed for ${FAKE_SECRET}`);
+      },
+    });
+    const throwResult = await throwing.network.fetch('acme.secrets', authRequest);
+    expect(throwResult).toMatchObject({ ok: false, reason: 'secret-unavailable' });
+    expect(JSON.stringify(throwResult)).not.toContain(FAKE_SECRET);
+    expect(throwing.requests).toHaveLength(0);
+
+    const noResolver = makeNetwork({
+      grantedPermissions: (): PackPermission[] => ['network', 'secrets'],
+      grantedSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      declaredSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+    });
+    await expect(noResolver.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject({
+      ok: false,
+      reason: 'secret-unavailable',
+    });
+  });
+
+  it('refuses non-ASCII or control-char values as secret-unavailable', async () => {
+    for (const value of ['鍵-123', 'sk-1\r\nInjected: 1', 'sk-1\t2']) {
+      const { network, requests } = makeAuthNetwork({
+        resolveSecret: async () => value,
+      });
+      const result = await network.fetch('acme.secrets', authRequest);
+      expect(result).toMatchObject({ ok: false, reason: 'secret-unavailable' });
+      expect(JSON.stringify(result)).not.toContain(value);
+      expect(requests).toHaveLength(0);
+    }
+  });
+
+  it('never leaks the value through transport error text', async () => {
+    const { network, logs } = makeAuthNetwork({
+      transport: async () => {
+        throw new Error(`Invalid character in header content: Bearer ${FAKE_SECRET}`);
+      },
+    });
+    const result = await network.fetch('acme.secrets', authRequest);
+    expect(result).toEqual({ ok: false, reason: 'network-error', message: 'request failed' });
+    expect(JSON.stringify(result)).not.toContain(FAKE_SECRET);
+    expect(JSON.stringify(logs)).not.toContain(FAKE_SECRET);
+  });
+
+  it('rejects a pack header colliding with the injection header', async () => {
+    const { network, requests, resolveSecret } = makeAuthNetwork();
+    await expect(
+      network.fetch('acme.secrets', {
+        ...authRequest,
+        headers: { authorization: 'Bearer <redacted>' },
+      }),
+    ).resolves.toMatchObject({ ok: false, reason: 'invalid-params' });
+    expect(requests).toHaveLength(0);
+    expect(resolveSecret).not.toHaveBeenCalled();
+  });
+
+  it('aborts while waiting for the secret queue (unload)', async () => {
+    const { network, requests } = makeAuthNetwork({
+      resolveSecret: () => new Promise<string | null>(() => undefined),
+    });
+    const pending = network.fetch('acme.secrets', authRequest);
+    await vi.waitFor(() => undefined);
+    network.abortPack('acme.secrets');
+    await expect(pending).resolves.toMatchObject({ ok: false, reason: 'disposed' });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('counts the secret queue wait in the request timeout', async () => {
+    let fire: (() => void) | undefined;
+    const { network, requests } = makeAuthNetwork({
+      setTimer: (fn) => {
+        fire = fn;
+        return 1;
+      },
+      clearTimer: () => undefined,
+      resolveSecret: () => new Promise<string | null>(() => undefined),
+    });
+    const pending = network.fetch('acme.secrets', { ...authRequest, timeoutMs: 1000 });
+    await vi.waitFor(() => expect(fire).toBeDefined());
+    fire?.();
+    await expect(pending).resolves.toMatchObject({ ok: false, reason: 'timeout' });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('re-checks grant and host after resolving', async () => {
+    let permissions: PackPermission[] = ['network', 'secrets'];
+    const revoked = makeAuthNetwork({
+      grantedPermissions: () => permissions,
+      resolveSecret: async () => {
+        permissions = ['network'];
+        return FAKE_SECRET;
+      },
+    });
+    const revokedResult = await revoked.network.fetch('acme.secrets', authRequest);
+    expect(revokedResult).toMatchObject({ ok: false, reason: 'permission-denied' });
+    expect(JSON.stringify(revokedResult)).not.toContain(FAKE_SECRET);
+    expect(revoked.requests).toHaveLength(0);
+
+    let grantedHosts = ['api.example.com', 'other.example.com'];
+    const hostRevoked = makeAuthNetwork({
+      grantedHosts: () => grantedHosts,
+      resolveSecret: async () => {
+        grantedHosts = ['other.example.com'];
+        return FAKE_SECRET;
+      },
+    });
+    await expect(
+      hostRevoked.network.fetch('acme.secrets', authRequest),
+    ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
+    expect(hostRevoked.requests).toHaveLength(0);
+  });
+});
+
 describe('address fallback', () => {
   const threeAddresses = async () => [
     { address: '93.184.216.34', family: 4 },
@@ -619,6 +946,57 @@ describe('createHttpsTransport (real socket, local TLS server)', () => {
     for await (const chunk of result.body) text += new TextDecoder().decode(chunk);
     expect(text).toBe('pinned-ok');
     expect(seen).toEqual([{ host: `api.example.com:${port}`, sni: 'api.example.com' }]);
+  });
+
+
+  it('injects the secret header over a real TLS socket (M4a-2)', async () => {
+    const seenAuth: Array<string | undefined> = [];
+    server = createServer({ cert, key }, (req, res) => {
+      seenAuth.push(req.headers.authorization);
+      if (req.url === '/redirect') {
+        res.writeHead(302, { location: '/final' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('injected-ok');
+    });
+    await new Promise<void>((resolveListen) =>
+      server?.listen(0, '127.0.0.1', resolveListen),
+    );
+    const port = (server.address() as AddressInfo).port;
+    const httpsTransport = createHttpsTransport({ ca: cert, port });
+    // The controller only connects to public addresses, so the test
+    // transport rewrites the pinned IP to loopback; SNI, Host and
+    // certificate verification still bind to api.example.com, and the
+    // header travels over the real socket.
+    const transport: NetworkTransport = (request) =>
+      httpsTransport({ ...request, ip: '127.0.0.1', family: 4 });
+    const logs: unknown[] = [];
+    const network = createModulePackNetwork({
+      isServed: () => true,
+      grantedPermissions: (): PackPermission[] => ['network', 'secrets'],
+      grantedHosts: () => ['api.example.com'],
+      grantedSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      declaredSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      resolveSecret: async () => 'sk-tls-fake-456',
+      appVersion: '0.4.0',
+      resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+      transport,
+      log: (entry) => logs.push(entry),
+    });
+    const result = await network.fetch('acme.secrets', {
+      url: 'https://api.example.com/redirect',
+      auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { status: 200, body: 'injected-ok', url: 'https://api.example.com/final' },
+    });
+    // Same-host redirect hop is injected again.
+    expect(seenAuth).toEqual(['Bearer sk-tls-fake-456', 'Bearer sk-tls-fake-456']);
+    expect(JSON.stringify(result)).not.toContain('sk-tls-fake-456');
+    expect(JSON.stringify(logs)).not.toContain('sk-tls-fake-456');
   });
 
   it('fails when the certificate host name does not match', async () => {

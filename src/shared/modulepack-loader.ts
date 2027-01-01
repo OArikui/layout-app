@@ -278,6 +278,13 @@ export interface ModulePackNetworkFetchRequest {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  /**
+   * Secret injection (M4a-2): main decrypts the declared secret just before
+   * sending and sets `header` to `prefix + value`, only for hosts in the
+   * granted ∩ declared host set of that secret. The value never crosses
+   * the bridge or IPC.
+   */
+  auth?: { secret: string; header: string; prefix?: string };
 }
 
 export interface ModulePackNetworkFetchResponse {
@@ -292,6 +299,8 @@ export interface ModulePackNetworkFetchResponse {
 
 export type ModulePackNetworkErrorReason =
   | 'host-not-allowed'
+  /** Auth secret is unset, undecryptable, or OS encryption is unavailable. */
+  | 'secret-unavailable'
   | 'network-error'
   | 'timeout'
   | 'permission-denied'
@@ -378,3 +387,17 @@ export type ModulePackSecretStatusResult =
 
 export type ModulePackSecretWriteResult =
   { ok: true } | { ok: false; reason: ModulePackSecretErrorReason };
+
+/**
+ * Pack-facing presence check (M4a-2, bridge `secrets.has`). `value` is true
+ * only when a value is stored and OS encryption is usable, so an injection
+ * would not fail as `secret-unavailable` for storage reasons. An id the
+ * pack does not declare is `invalid-params`; no value is ever returned.
+ */
+export type ModulePackSecretHasResult =
+  | { ok: true; value: boolean }
+  | {
+      ok: false;
+      reason: 'permission-denied' | 'invalid-params' | 'unsupported';
+      message: string;
+    };

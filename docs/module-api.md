@@ -153,19 +153,21 @@ if (res.ok) render(res.json());
   `rate-limited`。許可取り消し・無効化・アンインストール・置換で
   進行中リクエストは中断され `disposed` になる。
 - エラー（`error.code`）: `host-not-allowed`（未許可ホスト・非公開
-  アドレス・不許可リダイレクト）、`network-error`（DNS/TLS/接続・
-  応答過大・リダイレクト過多）、`timeout`、`permission-denied`、
-  `rate-limited`、`invalid-params`、`disposed`。
+  アドレス・不許可リダイレクト）、`secret-unavailable`（下記 `auth` の
+  シークレット未設定・復号不可・OS 暗号化利用不可）、`network-error`
+  （DNS/TLS/接続・応答過大・リダイレクト過多）、`timeout`、
+  `permission-denied`、`rate-limited`、`invalid-params`、`disposed`。
 - API キーを `storage` に置くと平文になる。宣言ホスト向けのキーは
-  下記の `secrets`（M4a-1）を使うこと。
+  下記の `secrets` の `auth` 注入を使うこと（パック自身は値を読めない）。
 
-## シークレット（M4a-1 保管基盤、権限 `secrets`）
+## シークレット（M4a-1 保管、M4a-2 注入、権限 `secrets`）
 
 API キーを `storage` に置くと平文で保存される。`secrets` 権限は、
 キーを OS 保護（Electron `safeStorage`、Windows では DPAPI）で暗号化して
-main が保管するための宣言・同意・設定 UI の基盤である。**パックは平文を
-読めない**。値の入力は設定画面のみで、パック向け API はまだ無い
-（`network.fetch` への注入と `secrets.has` のような有無確認は M4a-2）。
+main が保管し、`network.fetch` の送信時に main がヘッダへ注入するための
+宣言・同意・設定 UI である。**パックは平文を読めない**。値の入力は
+設定画面のみで、パック向け API は有無確認 `api.secrets.has(id)` と
+注入指定 `auth` だけである。
 
 マニフェストに `network` と `secrets` の両権限を宣言し、`secrets` 配列
 （1〜8 件）を書く。各要素は `id`（`/^[a-z][a-z0-9_-]{0,31}$/`、一意）、
@@ -195,8 +197,37 @@ main が保管するための宣言・同意・設定 UI の基盤である。**
   含む）では保存できず、設定画面に理由が表示される。
 - 保護は Windows ユーザーアカウント単位。同じアカウントで動く他の
   プログラムからは取り出せる場合がある。
-- Basic 認証と、クエリ/ボディへの注入は非対応（M4a-2 の注入は
-  ヘッダー想定）。
+- Basic 認証と、クエリ/ボディへの注入は非対応（注入はヘッダーのみ）。
+
+### `api.secrets.has(id)` と `network.fetch` の `auth` 注入（M4a-2）
+
+```js
+if (await api.secrets.has('api_key')) {
+  const res = await api.network.fetch('https://api.example.com/v1/items', {
+    auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
+  });
+}
+```
+
+- `api.secrets.has(id)` → `boolean`。`secrets` 権限が必須で、宣言済み
+  id のみ（未宣言は `invalid-params`）。値が保存され OS 暗号化が使える
+  ときだけ `true`（暗号化利用不可も `false`）。値を返すメソッドは無い。
+- `auth`: `{ secret, header, prefix? }` の厳密な形のみ。`secret` は
+  宣言済み id、`header` は通常ヘッダと同じ名前規則（`Host`/`Cookie`/
+  `Content-Length`/`Proxy-*`/`Sec-*`/`User-Agent` 等は不可）、
+  `prefix` は印字可能 ASCII 32 文字まで（例 `Bearer `）。`headers` に
+  同名（大文字小文字無視）があると `invalid-params`。`auth` には
+  `network` と `secrets` の両権限が必要。
+- 注入は main が送信直前に復号して `header: prefix + 値` を付ける。
+  送信先ホストがそのシークレットの「同意済みホスト ∩ 宣言ホスト」に
+  ある場合のみで、初回ホップが範囲外なら `host-not-allowed`。
+  リダイレクト先が範囲外のホップにはヘッダを付けずに送り（リダイレクト
+  自体は通常ルールで判定）、範囲内に戻れば再び付ける。
+- 未設定・復号不可・OS 暗号化利用不可は `secret-unavailable`。
+  印字可能 ASCII 以外の値（保存自体は可能）はヘッダとして送れないため
+  `secret-unavailable` になる。値はログ・エラー・応答に出ない。
+- `timeoutMs` は DNS・復号待ち（共有キュー）・送信・リダイレクト全体に
+  かかる。
 
 ## ファイル（M3c-5、権限 `files`）
 

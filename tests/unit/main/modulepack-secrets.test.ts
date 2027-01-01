@@ -65,6 +65,7 @@ function makeStore(
     restore: (packId: string, text: string | null) =>
       queue(() => inner.restoreWithinExclusive(packId, text)),
     resolve: (packId: string, id: string) => inner.resolve(packId, id),
+    has: (packId: string, id: string) => inner.has(packId, id),
   };
   return {
     secrets,
@@ -267,6 +268,22 @@ describe('module pack secrets store (M4a-1)', () => {
       reason: 'invalid-params',
     });
     expect(files.size).toBe(0);
+  });
+
+  it('has() reports presence only while encryption is usable (M4a-2)', async () => {
+    const decryptString = vi.fn(fakeSafeStorage().decryptString);
+    const { secrets, setAppReady } = makeStore(fakeSafeStorage({ decryptString }));
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);
+    await secrets.set('acme.tools', 'api_key', 'sk-has-123');
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(true);
+    await expect(secrets.has('acme.tools', 'other_key')).resolves.toBe(false);
+    expect(decryptString).not.toHaveBeenCalled();
+    // Unavailable encryption reads as absent: injection would fail anyway.
+    setAppReady(false);
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);
+    setAppReady(true);
+    await secrets.clear('acme.tools', 'api_key');
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);
   });
 
   it('strictly parses the stored file shape', () => {

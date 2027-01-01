@@ -27,8 +27,16 @@ import {
 import type { ModulePackRegistry } from './modulepack-protocol';
 import type { ModulePackUnloadEvent } from '../shared/modulepack-loader';
 import { createModulePackController, createModulePackQueue } from './modulepack-state';
-import { createModulePackNetwork } from './modulepack-network';
-import type { ModulePackNetworkController } from './modulepack-network';
+import {
+  createHttpsTransport,
+  createModulePackNetwork,
+  resolveNetworkHost,
+} from './modulepack-network';
+import type {
+  ModulePackNetworkController,
+  NetworkResolve,
+  NetworkTransport,
+} from './modulepack-network';
 import { createModulePackFiles } from './modulepack-files';
 import type { ModulePackFilesController } from './modulepack-files';
 import { createModulePackStorage } from './modulepack-storage';
@@ -216,11 +224,31 @@ if (!primaryInstance) {
         modulePackRegistry?.has(packId) === true &&
         modulePacks.currentGrantedPermissions(packId).includes('storage'),
     });
+    // E2E-only network stub seam (M4a-2): with LAYOUTAPP_E2E set, tests may
+    // replace DNS/transport through the __layoutAppE2E global below (main
+    // process only, unreachable from renderer or pack code) so injection
+    // can be observed without real traffic. Production uses the defaults.
+    let e2eNetworkStub: { resolve?: NetworkResolve; transport?: NetworkTransport } | null =
+      null;
     modulePackNetwork = createModulePackNetwork({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
       grantedHosts: (packId) => modulePacks.currentGrantedHosts(packId),
+      // Secret injection (M4a-2): grant from the consent cache, declaration
+      // from the served snapshot, value decrypted by the store just before
+      // sending. Nothing here is taken from the renderer.
+      grantedSecrets: (packId) => modulePacks.currentGrantedSecrets(packId),
+      declaredSecrets: (packId) => modulePackRegistry?.declaredSecrets(packId) ?? [],
+      resolveSecret: (packId, secretId) => modulePackSecrets.resolve(packId, secretId),
       appVersion: app.getVersion(),
+      ...(e2eMode
+        ? {
+            resolve: (host: string) =>
+              e2eNetworkStub?.resolve?.(host) ?? resolveNetworkHost(host),
+            transport: (request: Parameters<NetworkTransport>[0]) =>
+              e2eNetworkStub?.transport?.(request) ?? createHttpsTransport()(request),
+          }
+        : {}),
     });
     modulePackFiles = createModulePackFiles({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
@@ -507,6 +535,41 @@ if (!primaryInstance) {
       modulePackSecretSet: (packId, secretId, value) =>
         modulePacks.secretSet(packId, secretId, value),
       modulePackSecretClear: (packId, secretId) => modulePacks.secretClear(packId, secretId),
+      // Pack-facing presence (M4a-2): served this launch, `secrets` live
+      // granted, and the id declared in the served snapshot. Undeclared
+      // ids are invalid-params; only a boolean ever returns.
+      modulePackSecretHas: async (packId, secretId) => {
+        if (
+          modulePackRegistry?.has(packId) !== true ||
+          !modulePacks.currentGrantedPermissions(packId).includes('secrets')
+        ) {
+          return {
+            ok: false as const,
+            reason: 'permission-denied' as const,
+            message: 'secrets permission is not granted to this pack',
+          };
+        }
+        const declared = modulePackRegistry.declaredSecrets(packId);
+        if (!declared.some((entry) => entry.id === secretId)) {
+          return {
+            ok: false as const,
+            reason: 'invalid-params' as const,
+            message: 'secret is not declared by this pack',
+          };
+        }
+        if (
+          !modulePacks
+            .currentGrantedSecrets(packId)
+            .some((entry) => entry.id === secretId)
+        ) {
+          return {
+            ok: false as const,
+            reason: 'permission-denied' as const,
+            message: 'secrets permission is not granted to this pack',
+          };
+        }
+        return { ok: true as const, value: await modulePackSecrets.has(packId, secretId) };
+      },
       modulePackNetworkFetch: (packId, request) =>
         modulePackNetwork?.fetch(packId, request) ??
         Promise.resolve({
@@ -535,6 +598,11 @@ if (!primaryInstance) {
         showAll: () => showAllWindows(),
         firstHideCount: () => firstHideCount,
         closeToTray: () => trayCloseToTray,
+        setModulePackNetworkStub: (
+          stub: { resolve?: NetworkResolve; transport?: NetworkTransport } | null,
+        ) => {
+          e2eNetworkStub = stub;
+        },
       };
     }
 

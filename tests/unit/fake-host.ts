@@ -56,6 +56,11 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     modulePackSecretStatus: async () => ({ ok: false, reason: 'unsupported' }),
     modulePackSecretSet: async () => ({ ok: false, reason: 'unsupported' }),
     modulePackSecretClear: async () => ({ ok: false, reason: 'unsupported' }),
+    modulePackSecretHas: async () => ({
+      ok: false,
+      reason: 'unsupported',
+      message: 'fake host',
+    }),
     onModulePackUnload: () => undefined,
     storageInfo: async () => fakeStorageInfo(),
     previewStorage: async () => ({

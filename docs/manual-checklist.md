@@ -207,6 +207,19 @@ module layout and an invalid pack folder if checking diagnostics.
   status returns to 未設定 and the file/entry is gone. Save again, then
   revoke consent (and separately uninstall): the secrets file is deleted.
   Check ja and en wording.
+- [ ] **Secret injection against a real API (M4a-2).** On the real Windows
+  machine, use a consented `network` + `secrets` pack declaring a real
+  public API host. With no secret set, `api.secrets.has(id)` is `false`
+  and an `auth` fetch fails with `secret-unavailable`. Enter a real API
+  key in Settings: `has` becomes `true` and the `auth` fetch returns 200
+  from the API. Replace the key with a wrong value: the same fetch
+  returns 401 (proving the header carries the stored value, not a pack
+  constant). An `auth` fetch to a granted network host outside the
+  secret's hosts fails with `host-not-allowed`, and a redirect from the
+  secret host to another granted host arrives there without the header
+  if observable. Confirm the key appears in no pack-visible response,
+  error, or log. Record the Electron and Node versions used for this
+  check (header sending and `safeStorage` behavior depend on them).
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
       writes beyond each limit fail with `quota-exceeded` and existing data stays

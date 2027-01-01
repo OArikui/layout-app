@@ -10,7 +10,7 @@
     }
   ],
   "name": { "en": "Acme Secrets", "ja": "Acme シークレット" },
-  "network": { "hosts": ["api.example.com"] },
+  "network": { "hosts": ["api.example.com", "other.example.com"] },
   "permissions": ["network", "secrets"],
   "secrets": [
     {

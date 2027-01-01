@@ -24,6 +24,7 @@ import type {
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
+  ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
@@ -202,6 +203,13 @@ export class BrowserHost implements HostAPI {
     _secretId: string,
   ): Promise<ModulePackSecretWriteResult> {
     return { ok: false, reason: 'unsupported' };
+  }
+
+  async modulePackSecretHas(
+    _packId: string,
+    _secretId: string,
+  ): Promise<ModulePackSecretHasResult> {
+    return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
   }
 
   onModulePackUnload(_handler: (event: ModulePackUnloadEvent) => void): void {

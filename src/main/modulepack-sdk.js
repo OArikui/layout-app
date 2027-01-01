@@ -85,6 +85,9 @@
         if (options.headers !== undefined) params.headers = options.headers;
         if (options.body !== undefined) params.body = options.body;
         if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
+        // Secret injection (M4a-2): only the declared id, header name and
+        // optional prefix cross the bridge; main adds the value itself.
+        if (options.auth !== undefined) params.auth = options.auth;
         // The bridge timeout must outlast the fetch timeout (up to 60s).
         const waitMs = (typeof params.timeoutMs === 'number' ? params.timeoutMs : 30000) + 5000;
         return request('network.fetch', params, waitMs).then((result) => ({
@@ -98,6 +101,13 @@
             return JSON.parse(result.body);
           },
         }));
+      },
+    },
+    secrets: {
+      // Presence only; there is deliberately no method that returns a
+      // value. Inject with network.fetch `auth` instead.
+      has(id) {
+        return request('secrets.has', { id });
       },
     },
     files: {
