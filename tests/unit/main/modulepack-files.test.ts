@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { basename, dirname, join } from 'node:path';
+import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createModulePackFiles } from '../../../src/main/modulepack-files';
 import type {
@@ -23,7 +23,12 @@ function fsError(code: string): Error & { code: string } {
   return error;
 }
 
-/** In-memory fs with symlink-aware realpath; no real files are touched. */
+/**
+ * In-memory fs with symlink-aware realpath; no real files are touched.
+ * Paths are POSIX-shaped on every host: production joins with the host
+ * separator (backslashes on Windows), so incoming paths are normalized
+ * to '/' and internal joins use posix, keeping node keys consistent.
+ */
 class FakeFs implements ModulePackFilesFs {
   readonly nodes = new Map<string, FakeNode>([
     ['/', { kind: 'dir' }],
@@ -37,32 +42,37 @@ class FakeFs implements ModulePackFilesFs {
   readonly readLengths: number[] = [];
   readonly unlinked: string[] = [];
 
+  private normalize(path: string): string {
+    return path.replace(/\\/g, '/');
+  }
+
   addFile(path: string, content: string | Buffer): void {
-    this.nodes.set(path, {
+    this.nodes.set(this.normalize(path), {
       kind: 'file',
       content: typeof content === 'string' ? Buffer.from(content, 'utf8') : content,
     });
   }
 
   addDir(path: string): void {
-    this.nodes.set(path, { kind: 'dir' });
+    this.nodes.set(this.normalize(path), { kind: 'dir' });
   }
 
   addSymlink(path: string, target: string): void {
-    this.nodes.set(path, { kind: 'symlink', target });
+    this.nodes.set(this.normalize(path), { kind: 'symlink', target: this.normalize(target) });
   }
 
   content(path: string): string {
-    const node = this.nodes.get(path);
+    const node = this.nodes.get(this.normalize(path));
     if (node?.kind !== 'file') throw new Error(`no file at ${path}`);
     return node.content.toString('utf8');
   }
 
-  private resolve(path: string, followFinal: boolean, depth = 0): string {
+  private resolve(rawPath: string, followFinal: boolean, depth = 0): string {
     if (depth > 16) throw fsError('ELOOP');
-    const parent = dirname(path);
+    const path = this.normalize(rawPath);
+    const parent = posix.dirname(path);
     const realParent = parent === path ? path : this.resolve(parent, true, depth + 1);
-    const candidate = parent === path ? path : join(realParent, basename(path));
+    const candidate = parent === path ? path : posix.join(realParent, posix.basename(path));
     const node = this.nodes.get(candidate);
     if (node === undefined) throw fsError('ENOENT');
     if (node.kind === 'symlink' && followFinal) {
@@ -103,23 +113,26 @@ class FakeFs implements ModulePackFilesFs {
 
   async writeFile(path: string, data: string, options: { flag: string }): Promise<void> {
     if (this.failWrite) throw fsError('ENOSPC');
-    const resolved = this.resolve(dirname(path), true);
-    const target = join(resolved, basename(path));
+    const normalized = this.normalize(path);
+    const resolved = this.resolve(posix.dirname(normalized), true);
+    const target = posix.join(resolved, posix.basename(normalized));
     if (options.flag === 'wx' && this.nodes.has(target)) throw fsError('EEXIST');
     this.nodes.set(target, { kind: 'file', content: Buffer.from(data, 'utf8') });
   }
 
   async rename(oldPath: string, newPath: string): Promise<void> {
     if (this.failRename) throw fsError('EPERM');
-    const node = this.nodes.get(oldPath);
+    const from = this.normalize(oldPath);
+    const node = this.nodes.get(from);
     if (node === undefined) throw fsError('ENOENT');
-    this.nodes.delete(oldPath);
-    this.nodes.set(newPath, node);
+    this.nodes.delete(from);
+    this.nodes.set(this.normalize(newPath), node);
   }
 
   async unlink(path: string): Promise<void> {
-    this.unlinked.push(path);
-    if (!this.nodes.delete(path)) throw fsError('ENOENT');
+    const normalized = this.normalize(path);
+    this.unlinked.push(normalized);
+    if (!this.nodes.delete(normalized)) throw fsError('ENOENT');
   }
 }
 
