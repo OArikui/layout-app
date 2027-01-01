@@ -190,10 +190,14 @@ export interface ModulePackImportSummary {
   moduleCount: number;
   /** Declared-only permissions shown in the import confirmation. */
   permissions: PackPermission[];
+  /** Declared network hosts shown in the import confirmation (M3c-3). */
+  networkHosts: string[];
   replacesExisting: boolean;
   existingVersion: string | null;
   /** Permissions of the replaced pack, when readable (M3b-1). */
   existingPermissions?: PackPermission[];
+  /** Network hosts of the replaced pack, when readable (M3c-3). */
+  existingNetworkHosts?: string[];
   downgrade: boolean;
 }
 

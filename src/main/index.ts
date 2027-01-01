@@ -197,8 +197,8 @@ if (!primaryInstance) {
       restorePackData: (packId, text) =>
         modulePackStorage.restorePackDataWithinExclusive(packId, text),
       removeDisabled: (packId) => modulePacks.removeDisabledWithinExclusive(packId),
-      recordGrant: (packId, permissions, version) =>
-        modulePacks.recordGrantWithinExclusive(packId, permissions, version),
+      recordGrant: (packId, permissions, version, hosts) =>
+        modulePacks.recordGrantWithinExclusive(packId, permissions, version, hosts),
       clearGrant: (packId) => modulePacks.clearGrantWithinExclusive(packId),
       snapshotGrant: (packId) => modulePacks.snapshotGrantWithinExclusive(packId),
       restoreGrant: (packId, grant) =>

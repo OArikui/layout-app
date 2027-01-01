@@ -192,6 +192,7 @@ function makeHarness(
       packId: string,
       permissions: readonly string[],
       version: string,
+      hosts: readonly string[],
     ) => Promise<ModulePackSetEnabledResult>;
     clearGrant?: (packId: string) => Promise<ModulePackSetEnabledResult>;
     snapshotGrant?: (packId: string) => Promise<ModulePackGrant | null>;
@@ -217,8 +218,11 @@ function makeHarness(
       packId: string,
       permissions: readonly string[],
       version: string,
+      hosts: readonly string[],
     ): Promise<ModulePackSetEnabledResult> =>
-      options.recordGrant ? options.recordGrant(packId, permissions, version) : { ok: true },
+      options.recordGrant
+        ? options.recordGrant(packId, permissions, version, hosts)
+        : { ok: true },
   );
   const clearGrant = vi.fn(async (packId: string): Promise<ModulePackSetEnabledResult> =>
     options.clearGrant ? options.clearGrant(packId) : { ok: true },
@@ -269,7 +273,12 @@ async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'):
 async function writeFolderPack(
   packsDir: string,
   id: string,
-  options: { version?: string; entry?: string; permissions?: string[] } = {},
+  options: {
+    version?: string;
+    entry?: string;
+    permissions?: string[];
+    network?: { hosts: string[] };
+  } = {},
 ): Promise<string> {
   const dir = join(packsDir, id);
   await mkdir(join(dir, 'modules'), { recursive: true });
@@ -279,6 +288,7 @@ async function writeFolderPack(
       manifestFor(id, {
         version: options.version ?? '1.0.0',
         ...(options.permissions !== undefined ? { permissions: options.permissions } : {}),
+        ...(options.network !== undefined ? { network: options.network } : {}),
       }),
     ),
     'utf8',
@@ -1192,8 +1202,8 @@ describe('module pack review fixes', () => {
       packsDir,
       runExclusive: queue,
       removeDisabled: (packId) => controller.removeDisabledWithinExclusive(packId),
-      recordGrant: (packId, permissions, version) =>
-        controller.recordGrantWithinExclusive(packId, permissions, version),
+      recordGrant: (packId, permissions, version, hosts) =>
+        controller.recordGrantWithinExclusive(packId, permissions, version, hosts),
       clearGrant: (packId) => controller.clearGrantWithinExclusive(packId),
       snapshotGrant: (packId) => controller.snapshotGrantWithinExclusive(packId),
       restoreGrant: (packId, grant) => controller.restoreGrantWithinExclusive(packId, grant),
@@ -1364,6 +1374,7 @@ describe('module pack execution consent (M3b-1)', () => {
       'acme.tools',
       ['commands', 'settings'],
       '1.2.3',
+      [],
     );
     expect(harness.clearGrant).not.toHaveBeenCalled();
     expect(harness.restoreGrant).not.toHaveBeenCalled();
@@ -1400,8 +1411,45 @@ describe('module pack execution consent (M3b-1)', () => {
       'acme.tools',
       ['commands', 'settings'],
       '2.0.0',
+      [],
     );
     expect((await scanModulePacks(harness.packsDir)).packs[0]?.manifest?.version).toBe('2.0.0');
+  });
+
+  it('records declared network hosts on import and replacement (M3c-3)', async () => {
+    const harness = makeHarness({ packsDir: join(root, 'packs-consent-network') });
+    await writeFolderPack(harness.packsDir, 'acme.tools', {
+      version: '1.0.0',
+      permissions: ['network'],
+      network: { hosts: ['a.example.com'] },
+    });
+    const archive = await writeArchive(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', {
+          version: '2.0.0',
+          permissions: ['network'],
+          network: { hosts: ['b.example.com', 'a.example.com'] },
+        }),
+      }),
+      'consent-network.lmpack',
+    );
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.summary).toMatchObject({
+      networkHosts: ['a.example.com', 'b.example.com'],
+      existingNetworkHosts: ['a.example.com'],
+    });
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: true,
+    });
+    expect(harness.recordGrant).toHaveBeenCalledWith(
+      'acme.tools',
+      ['network'],
+      '2.0.0',
+      ['a.example.com', 'b.example.com'],
+    );
   });
 
   it('rolls a fresh import back to staging when recording the grant fails', async () => {
@@ -1417,7 +1465,7 @@ describe('module pack execution consent (M3b-1)', () => {
       ok: false,
       reason: 'state-write-failed',
     });
-    expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0');
+    expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0', []);
     expect(harness.removeDisabled).not.toHaveBeenCalled();
     // Folder went back to staging and staging was cleaned: nothing remains.
     expect(await readdir(harness.packsDir)).toEqual([]);
@@ -1472,7 +1520,7 @@ describe('module pack execution consent (M3b-1)', () => {
         reason: 'state-write-failed',
       });
       expect(harness.snapshotGrant).toHaveBeenCalledWith('acme.tools');
-      expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0');
+      expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0', []);
       // Rollback restores the snapshot verbatim (absence included), never a
       // grant invented from the new manifest.
       expect(harness.restoreGrant).toHaveBeenCalledTimes(1);

@@ -7,6 +7,7 @@
  * executes pack code and never grants a permission: `permissions` are declarations
  * that M3 will prompt for.
  */
+import { isValidNetworkHost, MAX_NETWORK_HOSTS } from './network-host';
 
 export const MODULE_PACK_MANIFEST_FILE = 'modulepack.json';
 export const MODULE_PACK_EXTENSION = '.lmpack';
@@ -61,10 +62,10 @@ export function modulePackAssetMimeType(path: string): string | null {
     : null;
 }
 
-/** M3 permission vocabulary (declarations only). File/network permissions arrive in M3c. */
-export const PACK_PERMISSIONS = ['commands', 'settings', 'storage'] as const;
+/** M3 permission vocabulary. `files` is still reserved (M3c-5); the rest are live. */
+export const PACK_PERMISSIONS = ['commands', 'settings', 'storage', 'network'] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
-export const RESERVED_PACK_PERMISSIONS = ['files', 'network'] as const;
+export const RESERVED_PACK_PERMISSIONS = ['files'] as const;
 export const MAX_PACK_PERMISSIONS = PACK_PERMISSIONS.length;
 
 export interface LocalizedText {
@@ -113,6 +114,11 @@ export interface ModulePackModule {
   settings?: ModuleSettingSection[];
 }
 
+export interface ModulePackNetwork {
+  /** Exact HTTPS host names the pack may contact (M3c-3 declaration only). */
+  hosts: string[];
+}
+
 export interface ModulePackIntegrity {
   algorithm: 'sha256';
   /** Safe pack-relative path -> lowercase hex SHA-256 of the file. */
@@ -138,6 +144,8 @@ export interface ModulePackManifest {
   assets?: string[];
   /** Declared-only capability requests; M3 decides prompts and enforcement. */
   permissions?: PackPermission[];
+  /** Required exactly when `permissions` declares `network` (M3c-3). */
+  network?: ModulePackNetwork;
   integrity?: ModulePackIntegrity;
 }
 
@@ -158,6 +166,8 @@ export type ModulePackErrorCode =
   | 'invalid-setting'
   | 'reserved-permission'
   | 'invalid-permission'
+  | 'invalid-network'
+  | 'invalid-network-host'
   | 'asset-conflict'
   | 'unsupported-asset-type'
   | 'invalid-integrity'
@@ -645,6 +655,79 @@ function validatePermissions(ctx: ValidateContext, value: unknown, path: string)
   }
 }
 
+function validateNetwork(
+  ctx: ValidateContext,
+  raw: Record<string, unknown>,
+  declared: boolean,
+): void {
+  if (raw.network === undefined) {
+    if (declared) {
+      fail(
+        ctx,
+        'network',
+        'missing',
+        'Declaring the "network" permission requires a network.hosts declaration',
+      );
+    }
+    return;
+  }
+  if (!declared) {
+    fail(
+      ctx,
+      'network',
+      'invalid-network',
+      'network may only be declared together with the "network" permission',
+    );
+    return;
+  }
+  const value = raw.network;
+  if (!isRecord(value)) {
+    fail(ctx, 'network', 'invalid-network', 'Expected { hosts: [...] }');
+    return;
+  }
+  checkKnownFields(value, ['hosts'], 'network', ctx.errors);
+  if (!('hosts' in value)) {
+    fail(ctx, 'network.hosts', 'missing', 'Missing network hosts');
+    return;
+  }
+  if (!Array.isArray(value.hosts)) {
+    fail(ctx, 'network.hosts', 'invalid-network', 'network.hosts must be an array');
+    return;
+  }
+  if (value.hosts.length === 0) {
+    fail(ctx, 'network.hosts', 'invalid-network', 'network.hosts must list at least one host');
+    return;
+  }
+  if (value.hosts.length > MAX_NETWORK_HOSTS) {
+    fail(
+      ctx,
+      'network.hosts',
+      'too-many',
+      `network.hosts may list at most ${MAX_NETWORK_HOSTS} hosts`,
+    );
+    return;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < value.hosts.length; i += 1) {
+    const host = value.hosts[i];
+    const at = `network.hosts[${i}]`;
+    if (!isValidNetworkHost(host)) {
+      fail(
+        ctx,
+        at,
+        'invalid-network-host',
+        'Network host must be an exact lowercase ASCII host name (no wildcard, port, scheme, path, or IP literal)',
+      );
+      continue;
+    }
+    if (seen.has(host)) {
+      fail(ctx, at, 'duplicate', `Duplicate network host "${host}"`);
+    } else {
+      seen.add(host);
+    }
+  }
+}
+
 const GLOB_RE = /[*?[\]{}]/;
 
 function validateAssets(
@@ -758,6 +841,7 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
       'modules',
       'assets',
       'permissions',
+      'network',
       'integrity',
     ],
     '',
@@ -858,6 +942,11 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
     validateAssets(ctx, raw.assets, 'assets', conflicts);
   }
   if (raw.permissions !== undefined) validatePermissions(ctx, raw.permissions, 'permissions');
+  validateNetwork(
+    ctx,
+    raw,
+    Array.isArray(raw.permissions) && raw.permissions.includes('network'),
+  );
   if (raw.integrity !== undefined) validateIntegrity(ctx, raw.integrity, 'integrity');
 
   if (ctx.errors.length > 0) return { ok: false, manifest: null, errors: ctx.errors };

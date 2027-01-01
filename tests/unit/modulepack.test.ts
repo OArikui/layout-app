@@ -385,11 +385,12 @@ describe('validateModulePack', () => {
     unknown.permissions = ['root-shell'];
     expectError(validateModulePack(unknown), 'invalid-permission', 'permissions[0]');
 
-    for (const reserved of ['files', 'network']) {
+    for (const reserved of ['files']) {
       const withReserved = validManifest();
       withReserved.permissions = [reserved];
       expectError(validateModulePack(withReserved), 'reserved-permission', 'permissions[0]');
     }
+    expect(MAX_PACK_PERMISSIONS).toBe(4);
 
     const raw = validManifest();
     raw.integrity = {
@@ -406,6 +407,67 @@ describe('validateModulePack', () => {
     const emptyFiles = validManifest();
     emptyFiles.integrity = { algorithm: 'sha256', files: {} };
     expectError(validateModulePack(emptyFiles), 'invalid-integrity', 'integrity.files');
+  });
+
+  it('validates the network declaration against the network permission (M3c-3)', () => {
+    const valid = validManifest();
+    valid.permissions = ['network'];
+    valid.network = { hosts: ['api.example.com', 'cdn.example.co.jp'] };
+    expect(validateModulePack(valid).ok).toBe(true);
+
+    const missing = validManifest();
+    missing.permissions = ['network'];
+    expectError(validateModulePack(missing), 'missing', 'network');
+
+    const undeclared = validManifest();
+    undeclared.permissions = ['commands'];
+    undeclared.network = { hosts: ['api.example.com'] };
+    expectError(validateModulePack(undeclared), 'invalid-network', 'network');
+
+    const noPermissions = validManifest();
+    delete noPermissions.permissions;
+    noPermissions.network = { hosts: ['api.example.com'] };
+    expectError(validateModulePack(noPermissions), 'invalid-network', 'network');
+
+    const empty = validManifest();
+    empty.permissions = ['network'];
+    empty.network = { hosts: [] };
+    expectError(validateModulePack(empty), 'invalid-network', 'network.hosts');
+
+    const tooMany = validManifest();
+    tooMany.permissions = ['network'];
+    tooMany.network = {
+      hosts: Array.from({ length: 9 }, (_, i) => `h${i}.example.com`),
+    };
+    expectError(validateModulePack(tooMany), 'too-many', 'network.hosts');
+
+    const duplicate = validManifest();
+    duplicate.permissions = ['network'];
+    duplicate.network = { hosts: ['api.example.com', 'api.example.com'] };
+    expectError(validateModulePack(duplicate), 'duplicate', 'network.hosts[1]');
+
+    for (const host of [
+      '*.example.com',
+      'api.example.com:443',
+      'https://api.example.com',
+      'API.example.com',
+      '192.0.2.1',
+      'localhost',
+      'printer.local',
+      'db.corp.internal',
+      'example',
+      'api.example.com.',
+    ]) {
+      const raw = validManifest();
+      raw.permissions = ['network'];
+      raw.network = { hosts: [host] };
+      expectError(validateModulePack(raw), 'invalid-network-host', 'network.hosts[0]');
+    }
+
+    const unknownField = validManifest();
+    unknownField.permissions = ['network'];
+    unknownField.network = { hosts: ['api.example.com'], proxy: 'x' };
+    expectError(validateModulePack(unknownField), 'unknown-field', 'network.proxy');
   });
 
   it('validates declared assets paths, duplicates, conflicts and limits', () => {
@@ -684,7 +746,16 @@ function buildParityCorpus(): {
       module.entry = 'modules/my mod.v1/app.js';
     }),
     manifestCase('all permissions', (raw) => {
-      raw.permissions = ['commands', 'settings'];
+      raw.permissions = ['commands', 'settings', 'storage', 'network'];
+      raw.network = { hosts: ['api.example.com'] };
+    }),
+    manifestCase('network declaration with several hosts', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['b.example.com', 'a.example.co.jp'] };
+    }),
+    manifestCase('network host punycode tld', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['example.xn--p1ai'] };
     }),
     manifestCase('assets without permissions', (raw) => {
       delete raw.permissions;
@@ -991,8 +1062,72 @@ function buildParityCorpus(): {
     manifestCase('reserved files permission', (raw) => {
       raw.permissions = ['files'];
     }),
-    manifestCase('reserved network permission', (raw) => {
+    manifestCase('network permission without declaration', (raw) => {
       raw.permissions = ['network'];
+    }),
+    manifestCase('network declaration without permission', (raw) => {
+      raw.permissions = ['commands'];
+      raw.network = { hosts: ['api.example.com'] };
+    }),
+    manifestCase('network declaration without permissions', (raw) => {
+      delete raw.permissions;
+      raw.network = { hosts: ['api.example.com'] };
+    }),
+    manifestCase('network hosts empty', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: [] };
+    }),
+    manifestCase('network hosts too many', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: Array.from({ length: 9 }, (_, i) => `h${i}.example.com`) };
+    }),
+    manifestCase('network host duplicate', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['api.example.com', 'api.example.com'] };
+    }),
+    manifestCase('network host wildcard', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['*.example.com'] };
+    }),
+    manifestCase('network host uppercase', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['API.example.com'] };
+    }),
+    manifestCase('network host ip literal', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['192.0.2.1'] };
+    }),
+    manifestCase('network host local suffix', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['printer.local'] };
+    }),
+    manifestCase('network host internal suffix', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['db.corp.internal'] };
+    }),
+    manifestCase('network host with port', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['api.example.com:443'] };
+    }),
+    manifestCase('network host number-like tld hex', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['0x7f.0.0.1'] };
+    }),
+    manifestCase('network host number-like tld suffix', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['1.2.3.4x'] };
+    }),
+    manifestCase('network host numeric tld', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['example.123'] };
+    }),
+    manifestCase('network host digit-led tld', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['a.1a'] };
+    }),
+    manifestCase('network unknown field', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['api.example.com'], proxy: 'x' };
     }),
     manifestCase('duplicate permission', (raw) => {
       raw.permissions = ['commands', 'commands'];
@@ -1247,6 +1382,7 @@ describe('modulepack.schema.json', () => {
         'modules',
         'assets',
         'permissions',
+        'network',
         'integrity',
       ]),
     );

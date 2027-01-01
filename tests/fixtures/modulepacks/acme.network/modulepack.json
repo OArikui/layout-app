@@ -1,0 +1,16 @@
+{
+  "apiVersion": 1,
+  "description": { "en": "Network declaration fixture", "ja": "ネットワーク宣言フィクスチャ" },
+  "id": "acme.network",
+  "modules": [
+    {
+      "entry": "modules/panel.js",
+      "id": "panel",
+      "title": { "en": "Network Panel", "ja": "ネットワークパネル" }
+    }
+  ],
+  "name": { "en": "Acme Network", "ja": "Acme ネットワーク" },
+  "network": { "hosts": ["api.example.com"] },
+  "permissions": ["network"],
+  "version": "1.0.0"
+}

@@ -42,6 +42,7 @@ const SUMMARY = {
   author: 'Acme',
   moduleCount: 2,
   permissions: ['commands'] as ('commands' | 'settings')[],
+  networkHosts: [],
   replacesExisting: false,
   existingVersion: null,
   downgrade: false,

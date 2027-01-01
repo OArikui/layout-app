@@ -83,6 +83,15 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
       'permissions',
     ),
   );
+  if (summary.networkHosts.length > 0) {
+    const hostsRow = detailRow(
+      t('settings.modulepacks.networkHosts'),
+      summary.networkHosts.join(', '),
+      'networkHosts',
+    );
+    hostsRow.dataset.importNetworkHosts = 'true';
+    details.append(hostsRow);
+  }
   if (summary.replacesExisting) {
     if (summary.existingVersion !== null) {
       details.append(
@@ -112,6 +121,19 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
         );
         added.classList.add('modulepack-import-added-permissions');
         added.dataset.importAddedPermissions = 'true';
+        details.append(added);
+      }
+      const addedHosts = summary.networkHosts.filter(
+        (host) => !summary.existingNetworkHosts?.includes(host),
+      );
+      if (addedHosts.length > 0) {
+        const added = detailRow(
+          t('settings.modulepacks.import.addedNetworkHosts'),
+          addedHosts.join(', '),
+          'addedNetworkHosts',
+        );
+        added.classList.add('modulepack-import-added-permissions');
+        added.dataset.importAddedNetworkHosts = 'true';
         details.append(added);
       }
     }

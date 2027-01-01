@@ -28,7 +28,8 @@ function validPack(
     enabled?: boolean;
     name?: { ja: string; en: string };
     shortcutWarnings?: string[];
-    permissions?: ('commands' | 'settings' | 'storage')[];
+    permissions?: ('commands' | 'settings' | 'storage' | 'network')[];
+    networkHosts?: string[];
     storageBytes?: number;
     assetCount?: number;
     consent?: 'granted' | 'required';
@@ -61,6 +62,9 @@ function validPack(
         },
       ],
       ...(permissions.length > 0 ? { permissions } : {}),
+      ...(options.networkHosts !== undefined
+        ? { network: { hosts: options.networkHosts } }
+        : {}),
     },
     permissions,
     ...(options.storageBytes !== undefined ? { storageBytes: options.storageBytes } : {}),
@@ -359,6 +363,7 @@ describe('module packs settings section', () => {
       author: null,
       moduleCount: 2,
       permissions: ['commands', 'settings'],
+      networkHosts: [],
       replacesExisting: true,
       existingVersion: '2.0.0',
       downgrade: true,
@@ -424,6 +429,7 @@ describe('module packs settings section', () => {
       author: 'Acme',
       moduleCount: 1,
       permissions: [],
+      networkHosts: [],
       replacesExisting: false,
       existingVersion: null,
       downgrade: false,
@@ -681,6 +687,48 @@ describe('module packs settings section', () => {
     const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
     expect(dialog?.textContent).toContain('This will run the pack');
     expect(dialog?.querySelector('[data-consent-permission="settings"]')).not.toBeNull();
+    dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
+    await flush();
+    section.dispose();
+  });
+
+  it('lists declared network hosts in the row and consent dialog (M3c-3)', async () => {
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: ['network'],
+            networkHosts: ['api.example.com', 'cdn.example.com'],
+          }),
+        ],
+        warnings: [],
+      }),
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    expect(row('acme.tools').textContent).toContain('ネットワーク（宣言したホストとの HTTPS 通信）');
+    expect(row('acme.tools').textContent).toContain('許可ホスト');
+    expect(row('acme.tools').textContent).toContain('api.example.com, cdn.example.com');
+    row('acme.tools')
+      .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
+      ?.click();
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
+    expect(dialog?.querySelector('[data-consent-permission="network"]')).not.toBeNull();
+    expect(
+      dialog?.querySelector('[data-consent-network-host="api.example.com"]'),
+    ).not.toBeNull();
+    expect(
+      dialog?.querySelector('[data-consent-network-host="cdn.example.com"]'),
+    ).not.toBeNull();
+    expect(dialog?.querySelector('[data-consent-network-note]')?.textContent).toContain(
+      'ホストが追加された場合は、再度同意が必要です',
+    );
     dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
     await flush();
     section.dispose();

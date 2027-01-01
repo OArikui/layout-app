@@ -468,3 +468,16 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   version drops the `storage` declaration, the settings delete button
   disappears with it, so old data can only be removed by uninstalling the
   pack; both wait for a concrete need.
+- 2027-01-01 (M3c-3): `network` permission declaration + consent model
+  implemented (ADR-0010 M3c-3 notes); no traffic yet. **M3c-4 transport
+  decision needed before implementation:** (A) Node `https` in main with
+  self-resolved DNS and the connection pinned to the inspected IP
+  (SNI/certificate by hostname; prevents DNS-rebinding between check and
+  connect, but no system proxy or system certificate store/internal CA)
+  vs (B) Electron `net.fetch` on a dedicated in-memory partition with
+  `credentials: 'omit'` (proxy/certificate store work, but the resolved IP
+  cannot be pinned before connecting; HTTPS certificate requirement
+  mitigates). API keys for a future network pack would initially sit in
+  plaintext `storage`; a `secrets` permission backed by `safeStorage` is
+  a candidate after M3c-4. Open: file API (M3c-5), bridge message size
+  bound, per-module permission granularity.

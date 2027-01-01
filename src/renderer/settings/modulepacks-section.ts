@@ -286,7 +286,11 @@ export function createModulePacksSection(
     const id = packKey(pack);
     const name = pack.manifest ? pack.manifest.name[getLang()] : pack.dirName;
     if (grant) {
-      const confirmed = await showModulePackConsentConfirm({ name, permissions: pack.permissions });
+      const confirmed = await showModulePackConsentConfirm({
+        name,
+        permissions: pack.permissions,
+        networkHosts: pack.manifest?.network?.hosts ?? [],
+      });
       if (!confirmed || disposed) return;
     }
     consentInProgress = true;
@@ -593,6 +597,14 @@ export function createModulePacksSection(
       meta.append(
         metaRow(t('settings.modulepacks.permissions'), permissionsLabel(pack.permissions)),
       );
+      if ((manifest.network?.hosts.length ?? 0) > 0) {
+        const hostsRow = metaRow(
+          t('settings.modulepacks.networkHosts'),
+          (manifest.network?.hosts ?? []).join(', '),
+        );
+        hostsRow.dataset.modulepackNetworkHosts = id;
+        meta.append(hostsRow);
+      }
       if (pack.status === 'ok') {
         const consentRow = h('div', 'modulepack-meta-row');
         consentRow.dataset.modulepackConsentRow = 'true';

@@ -226,6 +226,7 @@ export interface ModulePackInstallerOptions {
     packId: string,
     permissions: readonly PackPermission[],
     version: string,
+    hosts: readonly string[],
   ) => Promise<ModulePackSetEnabledResult>;
   /** Removes execution consent for an uninstalled pack (caller holds the queue). */
   readonly clearGrant: (packId: string) => Promise<ModulePackSetEnabledResult>;
@@ -1024,6 +1025,7 @@ export function createModulePackInstaller(
       let replacesExisting = false;
       let existingVersion: string | null = null;
       let existingPermissions: PackPermission[] = [];
+      let existingNetworkHosts: string[] = [];
       if (existingDirName !== null) {
         const targetPath = join(packsDir, existingDirName);
         let targetStats;
@@ -1042,6 +1044,9 @@ export function createModulePackInstaller(
         const existingManifest = await readModulePackManifestFromDir(targetPath);
         existingVersion = existingManifest.ok ? existingManifest.manifest.version : null;
         existingPermissions = existingManifest.ok ? (existingManifest.manifest.permissions ?? []) : [];
+        existingNetworkHosts = existingManifest.ok
+          ? [...(existingManifest.manifest.network?.hosts ?? [])].sort()
+          : [];
       }
       const downgrade =
         existingVersion !== null && compareSemver(manifest.version, existingVersion) < 0;
@@ -1055,9 +1060,11 @@ export function createModulePackInstaller(
         author: manifest.author ?? null,
         moduleCount: manifest.modules.length,
         permissions: manifest.permissions ?? [],
+        networkHosts: [...(manifest.network?.hosts ?? [])].sort(),
         replacesExisting,
         existingVersion,
         existingPermissions,
+        existingNetworkHosts,
         downgrade,
       };
       const stagingPackDir = resolveInside(stagingRoot, manifest.id);
@@ -1138,6 +1145,7 @@ export function createModulePackInstaller(
           item.packId,
           item.summary.permissions,
           item.summary.version,
+          item.summary.networkHosts,
         );
         if (!grantResult.ok) {
           try {
@@ -1208,6 +1216,7 @@ export function createModulePackInstaller(
         item.packId,
         item.summary.permissions,
         item.summary.version,
+        item.summary.networkHosts,
       );
       if (!grantResult.ok) {
         let rolledBack = false;
