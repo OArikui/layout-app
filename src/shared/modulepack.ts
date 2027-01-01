@@ -21,6 +21,8 @@ export const MAX_MODULE_SETTINGS_SECTIONS = 32;
 export const MAX_SETTING_FIELDS = 64;
 export const MAX_SETTING_OPTIONS = 64;
 export const MAX_PACK_ASSETS = 256;
+export const MAX_PACK_SECRETS = 8;
+export const MAX_SECRET_HOSTS = 8;
 export const RESERVED_PACK_IDS: ReadonlyArray<string> = ['builtin'];
 
 /** Allowed lowercase asset extensions and their fixed MIME types (M3b-1). */
@@ -62,8 +64,15 @@ export function modulePackAssetMimeType(path: string): string | null {
     : null;
 }
 
-/** M3 permission vocabulary; all five are live as of M3c-5 (`files`). */
-export const PACK_PERMISSIONS = ['commands', 'settings', 'storage', 'network', 'files'] as const;
+/** Permission vocabulary; `secrets` (M4a-1) is storage/consent only until M4a-2 injection. */
+export const PACK_PERMISSIONS = [
+  'commands',
+  'settings',
+  'storage',
+  'network',
+  'files',
+  'secrets',
+] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
 /**
  * Reserved permission names, rejected with `reserved-permission`. Empty since
@@ -123,6 +132,88 @@ export interface ModulePackNetwork {
   hosts: string[];
 }
 
+export interface ModulePackSecret {
+  /** Stable secret id (`/^[a-z][a-z0-9_-]{0,31}$/`); never the value itself. */
+  id: string;
+  label: LocalizedText;
+  /** Declared network hosts this secret may be injected for (subset of network.hosts). */
+  hosts: string[];
+}
+
+/** Granted secret declaration recorded in consent grants (no label, no value). */
+export interface ModulePackSecretGrant {
+  id: string;
+  hosts: string[];
+}
+
+const SECRET_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+
+export function isValidSecretId(value: unknown): value is string {
+  return typeof value === 'string' && SECRET_ID_RE.test(value);
+}
+
+/**
+ * Validates a granted/expected secret list and returns it normalized
+ * (ids ascending, hosts sorted and unique), or null when malformed or not
+ * already in normalized form. `requireNormalized` distinguishes strict
+ * grant-file parsing from renderer-supplied expected snapshots.
+ */
+export function normalizeSecretGrants(
+  value: unknown,
+  requireNormalized = false,
+): ModulePackSecretGrant[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_PACK_SECRETS) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const result: ModulePackSecretGrant[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const record = entry as Record<string, unknown>;
+    if (Object.keys(record).sort().join(',') !== 'hosts,id') return null;
+    if (!isValidSecretId(record.id) || seen.has(record.id)) return null;
+    seen.add(record.id);
+    if (
+      !Array.isArray(record.hosts) ||
+      record.hosts.length === 0 ||
+      record.hosts.length > MAX_SECRET_HOSTS
+    ) {
+      return null;
+    }
+    const hosts: string[] = [];
+    for (const host of record.hosts) {
+      if (!isValidNetworkHost(host) || hosts.includes(host)) return null;
+      hosts.push(host);
+    }
+    const sortedHosts = [...hosts].sort();
+    if (requireNormalized && hosts.some((host, i) => host !== sortedHosts[i])) return null;
+    result.push({ id: record.id, hosts: sortedHosts });
+  }
+  const sorted = [...result].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (requireNormalized && result.some((entry, i) => entry.id !== sorted[i]?.id)) return null;
+  return sorted;
+}
+
+/** Normalized {id, hosts} view of a manifest secret declaration. */
+export function declaredSecretGrants(
+  secrets: readonly ModulePackSecret[] | undefined,
+): ModulePackSecretGrant[] {
+  if (secrets === undefined) return [];
+  return secrets
+    .map((secret) => ({ id: secret.id, hosts: [...secret.hosts].sort() }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+export function secretGrantsEqual(
+  a: readonly ModulePackSecretGrant[],
+  b: readonly ModulePackSecretGrant[],
+): boolean {
+  const left = normalizeSecretGrants(a.length === 0 ? [] : a) ?? (a.length === 0 ? [] : null);
+  const right = normalizeSecretGrants(b.length === 0 ? [] : b) ?? (b.length === 0 ? [] : null);
+  if (left === null || right === null) return false;
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 export interface ModulePackIntegrity {
   algorithm: 'sha256';
   /** Safe pack-relative path -> lowercase hex SHA-256 of the file. */
@@ -150,6 +241,8 @@ export interface ModulePackManifest {
   permissions?: PackPermission[];
   /** Required exactly when `permissions` declares `network` (M3c-3). */
   network?: ModulePackNetwork;
+  /** Required exactly when `permissions` declares `secrets` (M4a-1; also needs `network`). */
+  secrets?: ModulePackSecret[];
   integrity?: ModulePackIntegrity;
 }
 
@@ -172,6 +265,7 @@ export type ModulePackErrorCode =
   | 'invalid-permission'
   | 'invalid-network'
   | 'invalid-network-host'
+  | 'invalid-secrets'
   | 'asset-conflict'
   | 'unsupported-asset-type'
   | 'invalid-integrity'
@@ -732,6 +826,142 @@ function validateNetwork(
   }
 }
 
+function validateSecrets(
+  ctx: ValidateContext,
+  raw: Record<string, unknown>,
+  declared: boolean,
+  networkDeclared: boolean,
+): void {
+  if (declared && !networkDeclared && raw.secrets === undefined) {
+    fail(
+      ctx,
+      'secrets',
+      'invalid-secrets',
+      'The "secrets" permission also requires the "network" permission',
+    );
+  }
+  if (raw.secrets === undefined) {
+    if (declared) {
+      fail(
+        ctx,
+        'secrets',
+        'missing',
+        'Declaring the "secrets" permission requires a secrets declaration',
+      );
+    }
+    return;
+  }
+  if (!declared) {
+    fail(
+      ctx,
+      'secrets',
+      'invalid-secrets',
+      'secrets may only be declared together with the "secrets" permission',
+    );
+    return;
+  }
+  if (!networkDeclared) {
+    fail(
+      ctx,
+      'secrets',
+      'invalid-secrets',
+      'The "secrets" permission also requires the "network" permission',
+    );
+  }
+  const value = raw.secrets;
+  if (!Array.isArray(value)) {
+    fail(ctx, 'secrets', 'invalid-secrets', 'secrets must be an array');
+    return;
+  }
+  if (value.length === 0) {
+    fail(ctx, 'secrets', 'invalid-secrets', 'secrets must list at least one secret');
+    return;
+  }
+  if (value.length > MAX_PACK_SECRETS) {
+    fail(ctx, 'secrets', 'too-many', `secrets may list at most ${MAX_PACK_SECRETS} entries`);
+    return;
+  }
+  // Subset rule: every secret host must be a declared network host. When the
+  // network declaration itself is missing/malformed its own errors already
+  // cover the manifest, so only check against a readable host list.
+  const networkHosts =
+    isRecord(raw.network) && Array.isArray(raw.network.hosts)
+      ? new Set(raw.network.hosts.filter((host) => typeof host === 'string'))
+      : null;
+  const seenIds = new Set<string>();
+  for (let i = 0; i < value.length; i += 1) {
+    const entry = value[i];
+    const at = `secrets[${i}]`;
+    if (!isRecord(entry)) {
+      fail(ctx, at, 'invalid-secrets', 'Expected a secret object { id, label, hosts }');
+      continue;
+    }
+    checkKnownFields(entry, ['id', 'label', 'hosts'], at, ctx.errors);
+    if (!('id' in entry)) {
+      fail(ctx, `${at}.id`, 'missing', 'Missing secret id');
+    } else if (!isValidSecretId(entry.id)) {
+      fail(ctx, `${at}.id`, 'invalid-secrets', 'Secret id must match [a-z][a-z0-9_-]{0,31}');
+    } else if (seenIds.has(entry.id)) {
+      fail(ctx, `${at}.id`, 'duplicate', `Duplicate secret id "${entry.id}"`);
+    } else {
+      seenIds.add(entry.id);
+    }
+    if (!('label' in entry)) {
+      fail(ctx, `${at}.label`, 'missing', 'Missing secret label');
+    } else {
+      localizedField(ctx, entry.label, `${at}.label`, 120);
+    }
+    if (!('hosts' in entry)) {
+      fail(ctx, `${at}.hosts`, 'missing', 'Missing secret hosts');
+      continue;
+    }
+    if (!Array.isArray(entry.hosts)) {
+      fail(ctx, `${at}.hosts`, 'invalid-secrets', 'secret hosts must be an array');
+      continue;
+    }
+    if (entry.hosts.length === 0) {
+      fail(ctx, `${at}.hosts`, 'invalid-secrets', 'secret hosts must list at least one host');
+      continue;
+    }
+    if (entry.hosts.length > MAX_SECRET_HOSTS) {
+      fail(
+        ctx,
+        `${at}.hosts`,
+        'too-many',
+        `secret hosts may list at most ${MAX_SECRET_HOSTS} hosts`,
+      );
+      continue;
+    }
+    const seenHosts = new Set<string>();
+    for (let j = 0; j < entry.hosts.length; j += 1) {
+      const host = entry.hosts[j];
+      const hostAt = `${at}.hosts[${j}]`;
+      if (!isValidNetworkHost(host)) {
+        fail(
+          ctx,
+          hostAt,
+          'invalid-network-host',
+          'Network host must be an exact lowercase ASCII host name (no wildcard, port, scheme, path, or IP literal)',
+        );
+        continue;
+      }
+      if (seenHosts.has(host)) {
+        fail(ctx, hostAt, 'duplicate', `Duplicate secret host "${host}"`);
+        continue;
+      }
+      seenHosts.add(host);
+      if (networkHosts !== null && !networkHosts.has(host)) {
+        fail(
+          ctx,
+          hostAt,
+          'invalid-secrets',
+          'Secret host must be one of the declared network hosts',
+        );
+      }
+    }
+  }
+}
+
 const GLOB_RE = /[*?[\]{}]/;
 
 function validateAssets(
@@ -846,6 +1076,7 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
       'assets',
       'permissions',
       'network',
+      'secrets',
       'integrity',
     ],
     '',
@@ -946,9 +1177,11 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
     validateAssets(ctx, raw.assets, 'assets', conflicts);
   }
   if (raw.permissions !== undefined) validatePermissions(ctx, raw.permissions, 'permissions');
-  validateNetwork(
+  validateNetwork(ctx, raw, Array.isArray(raw.permissions) && raw.permissions.includes('network'));
+  validateSecrets(
     ctx,
     raw,
+    Array.isArray(raw.permissions) && raw.permissions.includes('secrets'),
     Array.isArray(raw.permissions) && raw.permissions.includes('network'),
   );
   if (raw.integrity !== undefined) validateIntegrity(ctx, raw.integrity, 'integrity');
@@ -1031,4 +1264,28 @@ export function parseModulePack(text: string): ModulePackValidationResult {
     };
   }
   return validateModulePack(raw);
+}
+
+/**
+ * Secret ids whose stored value may survive a (re-)grant or replacement:
+ * the previous grant declared the same id and the new declaration still
+ * covers every host the value was entered for. A removed id, a
+ * narrowed/swapped host list, or no previous `secrets` grant means the
+ * entry is deleted, so a value can never become usable for a declaration
+ * it was not entered under (and a host removed then re-added later cannot
+ * resurrect it).
+ */
+export function secretIdsToKeep(
+  previous: readonly ModulePackSecretGrant[] | undefined,
+  declared: readonly ModulePackSecretGrant[],
+): Set<string> {
+  const keep = new Set<string>();
+  if (previous === undefined) return keep;
+  for (const entry of declared) {
+    const before = previous.find((candidate) => candidate.id === entry.id);
+    if (before !== undefined && before.hosts.every((host) => entry.hosts.includes(host))) {
+      keep.add(entry.id);
+    }
+  }
+  return keep;
 }

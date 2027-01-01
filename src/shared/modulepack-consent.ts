@@ -1,4 +1,7 @@
-import type { PackPermission } from './modulepack';
+import { declaredSecretGrants } from './modulepack';
+import type { ModulePackSecret, ModulePackSecretGrant, PackPermission } from './modulepack';
+
+export type { ModulePackSecretGrant };
 
 export type ModulePackConsent = 'granted' | 'required';
 
@@ -11,6 +14,13 @@ export interface ModulePackGrant {
    * pack's manifest cannot widen its hosts without fresh consent.
    */
   hosts?: string[];
+  /**
+   * Granted secret declarations (ids ascending, hosts sorted/unique).
+   * Present exactly when `permissions` includes `secrets` (M4a-1); values
+   * are never recorded here. Same rationale as `hosts`: a hand-edited
+   * manifest cannot add a secret or widen its hosts without fresh consent.
+   */
+  secrets?: ModulePackSecretGrant[];
   version: string;
   grantedAt: string;
 }
@@ -21,11 +31,14 @@ export interface ModulePackConsentTarget {
   readonly permissions: readonly PackPermission[];
   /** Declared network hosts (or via `manifest.network.hosts`). */
   readonly networkHosts?: readonly string[];
+  /** Declared secrets as {id, hosts} (or via `manifest.secrets`). */
+  readonly secrets?: readonly ModulePackSecretGrant[];
   /** Manifest version the grant must be bound to (or via `manifest`). */
   readonly version?: string | null;
   readonly manifest?: {
     readonly version: string;
     readonly network?: { readonly hosts: readonly string[] };
+    readonly secrets?: readonly ModulePackSecret[];
   };
 }
 
@@ -35,6 +48,10 @@ function targetVersion(pack: ModulePackConsentTarget): string | null {
 
 function targetHosts(pack: ModulePackConsentTarget): readonly string[] {
   return pack.networkHosts ?? pack.manifest?.network?.hosts ?? [];
+}
+
+function targetSecrets(pack: ModulePackConsentTarget): readonly ModulePackSecretGrant[] {
+  return pack.secrets ?? declaredSecretGrants(pack.manifest?.secrets);
 }
 
 /**
@@ -49,6 +66,7 @@ export function grantAllowsPermissions(
   permissions: readonly PackPermission[],
   version?: string | null,
   hosts: readonly string[] = [],
+  secrets: readonly ModulePackSecretGrant[] = [],
 ): boolean {
   if (grant === undefined) return false;
   if (version !== undefined && grant.version !== version) return false;
@@ -57,6 +75,15 @@ export function grantAllowsPermissions(
     const grantedHosts = grant.hosts ?? [];
     if (grantedHosts.length === 0) return false;
     if (!hosts.every((host) => grantedHosts.includes(host))) return false;
+  }
+  if (permissions.includes('secrets')) {
+    const grantedSecrets = grant.secrets ?? [];
+    if (grantedSecrets.length === 0 || secrets.length === 0) return false;
+    for (const declared of secrets) {
+      const granted = grantedSecrets.find((entry) => entry.id === declared.id);
+      if (granted === undefined) return false;
+      if (!declared.hosts.every((host) => granted.hosts.includes(host))) return false;
+    }
   }
   return true;
 }
@@ -68,7 +95,13 @@ export function isModulePackExecutable(
   return (
     pack.status === 'ok' &&
     pack.enabled &&
-    grantAllowsPermissions(grant, pack.permissions, targetVersion(pack), targetHosts(pack))
+    grantAllowsPermissions(
+      grant,
+      pack.permissions,
+      targetVersion(pack),
+      targetHosts(pack),
+      targetSecrets(pack),
+    )
   );
 }
 
@@ -81,7 +114,13 @@ export function modulePackConsentFor(
   pack: ModulePackConsentTarget,
   grant: ModulePackGrant | undefined,
 ): ModulePackConsent {
-  return grantAllowsPermissions(grant, pack.permissions, targetVersion(pack), targetHosts(pack))
+  return grantAllowsPermissions(
+    grant,
+    pack.permissions,
+    targetVersion(pack),
+    targetHosts(pack),
+    targetSecrets(pack),
+  )
     ? 'granted'
     : 'required';
 }

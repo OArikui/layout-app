@@ -20,6 +20,8 @@ import type {
   ModulePackNetworkFetchResult,
   ModulePackFilesRequest,
   ModulePackFilesResult,
+  ModulePackSecretStatusResult,
+  ModulePackSecretWriteResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUninstallResult,
@@ -33,7 +35,7 @@ import {
   STORAGE_MAX_VALUE_BYTES,
 } from '../shared/modulepack-bridge';
 import { isValidNetworkHost } from '../shared/network-host';
-import { PACK_PERMISSIONS } from '../shared/modulepack';
+import { isValidSecretId, normalizeSecretGrants, PACK_PERMISSIONS } from '../shared/modulepack';
 import type { PackPermission } from '../shared/modulepack';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
@@ -141,6 +143,16 @@ export interface IpcDependencies {
     request: ModulePackFilesRequest,
     parent: BrowserWindow | null,
   ) => Promise<ModulePackFilesResult>;
+  readonly modulePackSecretStatus?: (packId: string) => Promise<ModulePackSecretStatusResult>;
+  readonly modulePackSecretSet?: (
+    packId: string,
+    secretId: string,
+    value: string,
+  ) => Promise<ModulePackSecretWriteResult>;
+  readonly modulePackSecretClear?: (
+    packId: string,
+    secretId: string,
+  ) => Promise<ModulePackSecretWriteResult>;
   /** Only true when the app was launched by the E2E harness. */
   readonly e2e?: boolean;
   readonly getAppMetrics: () => AppMetrics;
@@ -251,7 +263,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       throw new TypeError('consent expected must be an object');
     }
     const raw = value as Record<string, unknown>;
-    if (Object.keys(raw).sort().join(',') !== 'networkHosts,permissions,version') {
+    if (Object.keys(raw).sort().join(',') !== 'networkHosts,permissions,secrets,version') {
       throw new TypeError('consent expected has unknown or missing fields');
     }
     const version = requireString(raw['version'], 'expected.version');
@@ -278,10 +290,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     ) {
       throw new TypeError('expected.networkHosts is invalid');
     }
+    const rawSecrets = raw['secrets'];
+    const secrets =
+      Array.isArray(rawSecrets) && rawSecrets.length === 0 ? [] : normalizeSecretGrants(rawSecrets);
+    if (secrets === null) {
+      throw new TypeError('expected.secrets is invalid');
+    }
     return {
       version,
       permissions: raw['permissions'] as PackPermission[],
       networkHosts: raw['networkHosts'] as string[],
+      secrets,
     };
   }
 
@@ -440,6 +459,39 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     }
     // The native dialog is parented to the sender's window.
     return operate(id, mod, parsed, BrowserWindow.fromWebContents(event.sender));
+  });
+
+  // Secret management is host-renderer only (M4a-1): these channels are not
+  // reachable from pack code, values are write-only, and main re-derives
+  // authorization from its own scan/grant. Error messages never carry the
+  // value, a path, or a file name.
+  handle(IPC_CHANNELS.modulePackSecretStatus, (_event, packId, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackSecretStatus takes one argument');
+    const id = requireString(packId, 'packId');
+    const status = deps.modulePackSecretStatus;
+    if (!status) return { ok: false, reason: 'unsupported' };
+    return status(id);
+  });
+
+  handle(IPC_CHANNELS.modulePackSecretSet, (_event, packId, secretId, value, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackSecretSet takes three arguments');
+    const id = requireString(packId, 'packId');
+    if (!isValidSecretId(secretId)) throw new TypeError('secretId is invalid');
+    if (typeof value !== 'string' || value.length > 8192) {
+      throw new TypeError('secret value is invalid');
+    }
+    const set = deps.modulePackSecretSet;
+    if (!set) return { ok: false, reason: 'unsupported' };
+    return set(id, secretId, value);
+  });
+
+  handle(IPC_CHANNELS.modulePackSecretClear, (_event, packId, secretId, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackSecretClear takes two arguments');
+    const id = requireString(packId, 'packId');
+    if (!isValidSecretId(secretId)) throw new TypeError('secretId is invalid');
+    const clear = deps.modulePackSecretClear;
+    if (!clear) return { ok: false, reason: 'unsupported' };
+    return clear(id, secretId);
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

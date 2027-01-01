@@ -28,6 +28,8 @@ import {
 import { createButton } from '../ui/button';
 import type { ButtonWidget } from '../ui/button';
 import { showConfirm } from '../ui/confirm';
+import { createTextField } from '../ui/text-field';
+import type { TextFieldWidget } from '../ui/text-field';
 import { createToggle } from '../ui/toggle';
 import type { ToggleWidget } from '../ui/toggle';
 import { showModulePackConsentConfirm } from './modulepack-consent-confirm';
@@ -85,6 +87,23 @@ function interpolate(template: string, vars: Record<string, string>): string {
 function failureText(failure: ModulePackImportFailure): string {
   const base = t(`settings.modulepacks.error.${failure.reason}` as Key);
   return failure.detail === undefined ? base : `${base} (${failure.detail})`;
+}
+
+interface SecretRowControls {
+  input: TextFieldWidget;
+  save: ButtonWidget;
+  clear: ButtonWidget;
+  status: HTMLElement;
+}
+
+interface SecretSectionState {
+  /** Enabled + fully consented: status/set allowed (main enforces the same). */
+  eligible: boolean;
+  /** Valid pack declaring the secret: deletion allowed even when not eligible. */
+  clearable: boolean;
+  unavailable: boolean;
+  note: HTMLElement;
+  rows: Map<string, SecretRowControls>;
 }
 
 function permissionsLabel(permissions: readonly PackPermission[]): string {
@@ -163,12 +182,15 @@ export function createModulePacksSection(
   const consentButtons = new Map<string, ButtonWidget>();
   const deleteDataButtons = new Map<string, ButtonWidget>();
   const consentStatuses = new Map<string, HTMLElement>();
+  const secretSections = new Map<string, SecretSectionState>();
+  let renderGeneration = 0;
   const badges = new Map<string, HTMLElement>();
   const rows = new Map<string, HTMLElement>();
   let restartButton: ButtonWidget | null = null;
   let importInProgress = false;
   let uninstallInProgress = false;
   let consentInProgress = false;
+  let secretInProgress = false;
   // 'stopped': a running pack was unloaded live; 'apply': grant/enable/import
   // waiting for restart. 'stopped' is sticky within the pane session.
   let pendingRestart: 'stopped' | 'apply' | null = null;
@@ -189,12 +211,16 @@ export function createModulePacksSection(
     consentButtons.clear();
     deleteDataButtons.clear();
     consentStatuses.clear();
+    secretSections.clear();
+    renderGeneration += 1;
     badges.clear();
     rows.clear();
   }
 
   function isBusy(): boolean {
-    return loading || importInProgress || uninstallInProgress || consentInProgress;
+    return (
+      loading || importInProgress || uninstallInProgress || consentInProgress || secretInProgress
+    );
   }
 
   // While an import/uninstall (or a reload) runs, every control that could
@@ -210,6 +236,17 @@ export function createModulePacksSection(
     for (const button of deleteDataButtons.values()) button.setDisabled(disabled);
     for (const [id, toggle] of toggles) {
       toggle.el.disabled = disabled || !toggleableIds.has(id);
+    }
+    for (const section of secretSections.values()) {
+      for (const row of section.rows.values()) {
+        const inputDisabled = disabled || !section.eligible || section.unavailable;
+        row.input.setDisabled(inputDisabled);
+        row.save.setDisabled(inputDisabled);
+        // Deletion stays available when encryption is unavailable and while
+        // the pack is disabled/unconsented: removing ciphertext must always
+        // be possible for a valid pack declaring the secret.
+        row.clear.setDisabled(disabled || !section.clearable);
+      }
     }
   }
 
@@ -293,6 +330,11 @@ export function createModulePacksSection(
         name,
         permissions: pack.permissions,
         networkHosts: pack.manifest?.network?.hosts ?? [],
+        secrets: (pack.manifest?.secrets ?? []).map((secret) => ({
+          id: secret.id,
+          label: secret.label[getLang()],
+          hosts: secret.hosts,
+        })),
       });
       if (!confirmed || disposed) return;
     }
@@ -309,6 +351,9 @@ export function createModulePacksSection(
               version: pack.manifest?.version ?? '',
               permissions: [...pack.permissions],
               networkHosts: [...(pack.manifest?.network?.hosts ?? [])].sort(),
+              secrets: (pack.manifest?.secrets ?? [])
+                .map((secret) => ({ id: secret.id, hosts: [...secret.hosts].sort() }))
+                .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
             }
           : undefined,
       );
@@ -434,6 +479,117 @@ export function createModulePacksSection(
     } finally {
       importInProgress = false;
       if (!disposed) syncBusyControls();
+    }
+  }
+
+  function setSecretStatus(row: SecretRowControls, set: boolean): void {
+    row.status.textContent = set
+      ? t('settings.modulepacks.secretsSet')
+      : t('settings.modulepacks.secretsUnset');
+    row.status.dataset.secretSet = String(set);
+  }
+
+  async function loadSecretStatus(
+    packId: string,
+    section: SecretSectionState,
+    generation: number,
+  ): Promise<void> {
+    let result;
+    try {
+      result = await host.modulePackSecretStatus(packId);
+    } catch {
+      result = { ok: false as const, reason: 'write-failed' as const };
+    }
+    if (disposed || generation !== renderGeneration) return;
+    if (result.ok) {
+      for (const entry of result.secrets) {
+        const row = section.rows.get(entry.id);
+        if (row) setSecretStatus(row, entry.set);
+      }
+      return;
+    }
+    if (result.reason === 'unavailable') {
+      section.unavailable = true;
+      section.note.textContent = t('settings.modulepacks.secretsUnavailable');
+      section.note.hidden = false;
+    } else {
+      section.eligible = false;
+      section.note.textContent = t('settings.modulepacks.secretsConsentRequired');
+      section.note.hidden = false;
+    }
+    syncBusyControls();
+  }
+
+  async function saveSecret(
+    packId: string,
+    secretId: string,
+    section: SecretSectionState,
+    row: SecretRowControls,
+  ): Promise<void> {
+    if (disposed || isBusy() || !section.eligible || section.unavailable) return;
+    const value = row.input.getValue().trim();
+    // The value never stays in the DOM: clear before validation and before
+    // any await, so neither a failure nor a re-render can resurrect it.
+    row.input.setValue('');
+    if (value.length === 0 || value.length > 4096 || /\p{Cc}/u.test(value)) {
+      showMessage(t('settings.modulepacks.secretsInvalid'), true);
+      return;
+    }
+    secretInProgress = true;
+    syncBusyControls();
+    showMessage('', false);
+    let result;
+    try {
+      result = await host.modulePackSecretSet(packId, secretId, value);
+    } catch {
+      result = { ok: false as const, reason: 'write-failed' as const };
+    } finally {
+      secretInProgress = false;
+      if (!disposed) syncBusyControls();
+    }
+    if (disposed) return;
+    if (result.ok) {
+      setSecretStatus(row, true);
+      showMessage(t('settings.modulepacks.secretsSaved'), false);
+    } else if (result.reason === 'unavailable') {
+      section.unavailable = true;
+      section.note.textContent = t('settings.modulepacks.secretsUnavailable');
+      section.note.hidden = false;
+      syncBusyControls();
+      showMessage(t('settings.modulepacks.secretsUnavailable'), true);
+    } else if (result.reason === 'invalid-params') {
+      showMessage(t('settings.modulepacks.secretsInvalid'), true);
+    } else {
+      showMessage(t('settings.modulepacks.secretsSaveFailed'), true);
+    }
+  }
+
+  async function clearSecret(
+    packId: string,
+    secretId: string,
+    section: SecretSectionState,
+    row: SecretRowControls,
+  ): Promise<void> {
+    if (disposed || isBusy() || !section.clearable) return;
+    row.input.setValue('');
+    secretInProgress = true;
+    syncBusyControls();
+    showMessage('', false);
+    let result;
+    try {
+      result = await host.modulePackSecretClear(packId, secretId);
+    } catch {
+      result = { ok: false as const, reason: 'write-failed' as const };
+    } finally {
+      secretInProgress = false;
+      if (!disposed) syncBusyControls();
+    }
+    if (disposed) return;
+    if (result.ok) {
+      setSecretStatus(row, false);
+      showMessage(t('settings.modulepacks.secretsCleared'), false);
+    } else {
+      showMessage(t('settings.modulepacks.secretsClearFailed'), true);
     }
   }
 
@@ -710,7 +866,10 @@ export function createModulePacksSection(
       );
     }
 
-    if (manifest !== undefined && pack.permissions.includes('storage')) {
+    if (
+      manifest !== undefined &&
+      (pack.permissions.includes('storage') || pack.permissions.includes('secrets'))
+    ) {
       const deleteDataButton = createButton({
         label: t('settings.modulepacks.deleteData'),
         className: 'modulepack-delete-data',
@@ -732,6 +891,98 @@ export function createModulePacksSection(
       uninstallButtons.set(id, uninstallButton);
       listWidgets.push(uninstallButton);
       controls.append(uninstallButton.el);
+    }
+
+    // Secrets section (M4a-1): declared secrets with destination hosts,
+    // presence status and write-only password input. Shown whenever the
+    // manifest declares secrets; inputs stay disabled until the pack is
+    // enabled and fully consented (main enforces the same rule), and when
+    // OS-backed encryption is unavailable. The clear button only needs a
+    // valid pack declaring the secret, so deletion works while disabled
+    // or unconsented.
+    let secretsEl: HTMLElement | null = null;
+    if (manifest !== undefined && (manifest.secrets?.length ?? 0) > 0) {
+      const eligible =
+        pack.status === 'ok' &&
+        enabled &&
+        consent === 'granted' &&
+        pack.permissions.includes('secrets');
+      secretsEl = h('div', 'modulepack-secrets');
+      secretsEl.dataset.modulepackSecrets = id;
+      secretsEl.append(h('div', 'modulepack-secrets-title', t('settings.modulepacks.secrets')));
+      const note = h('div', 'modulepack-secrets-note');
+      note.dataset.modulepackSecretsNote = id;
+      if (!eligible) {
+        note.textContent = t('settings.modulepacks.secretsConsentRequired');
+      } else {
+        note.hidden = true;
+      }
+      secretsEl.append(note);
+      const section: SecretSectionState = {
+        eligible,
+        clearable: pack.status === 'ok',
+        unavailable: false,
+        note,
+        rows: new Map(),
+      };
+      secretSections.set(id, section);
+      for (const secret of manifest.secrets ?? []) {
+        const secretRow = h('div', 'modulepack-secret-row');
+        secretRow.dataset.modulepackSecret = secret.id;
+        const label = h('div', 'modulepack-secret-label', secret.label[lang]);
+        const hosts = h(
+          'div',
+          'modulepack-secret-hosts',
+          `${t('settings.modulepacks.secretsHosts')}: ${secret.hosts.join(', ')}`,
+        );
+        hosts.dataset.modulepackSecretHosts = secret.id;
+        const status = h('span', 'modulepack-secret-status', '—');
+        status.dataset.modulepackSecretStatus = secret.id;
+        const input = createTextField({
+          type: 'password',
+          placeholder: t('settings.modulepacks.secretsPlaceholder'),
+          ariaLabel: `${secret.label[lang]}: ${t('settings.modulepacks.secrets')}`,
+          className: 'modulepack-secret-input',
+          disabled: !eligible,
+          onSubmit: () => {
+            const rowControls = section.rows.get(secret.id);
+            if (rowControls) void saveSecret(id, secret.id, section, rowControls);
+          },
+        });
+        input.el.dataset.modulepackSecretInput = secret.id;
+        const save = createButton({
+          label: t('settings.modulepacks.secretsSave'),
+          className: 'modulepack-secret-save',
+          disabled: !eligible,
+          onClick: () => {
+            const rowControls = section.rows.get(secret.id);
+            if (rowControls) void saveSecret(id, secret.id, section, rowControls);
+          },
+        });
+        save.el.dataset.modulepackSecretSave = secret.id;
+        const clear = createButton({
+          label: t('settings.modulepacks.secretsClear'),
+          className: 'modulepack-secret-clear',
+          disabled: pack.status !== 'ok',
+          onClick: () => {
+            const rowControls = section.rows.get(secret.id);
+            if (rowControls) void clearSecret(id, secret.id, section, rowControls);
+          },
+        });
+        clear.el.dataset.modulepackSecretClear = secret.id;
+        section.rows.set(secret.id, { input, save, clear, status });
+        listWidgets.push(input, save, clear);
+        const controlsRow = h('div', 'modulepack-secret-controls');
+        controlsRow.append(input.el, save.el, clear.el);
+        secretRow.append(label, hosts, status, controlsRow);
+        secretsEl.append(secretRow);
+      }
+      secretsEl.append(
+        h('div', 'modulepack-secrets-protection', t('settings.modulepacks.secretsProtection')),
+      );
+      if (eligible) {
+        void loadSecretStatus(id, section, renderGeneration);
+      }
     }
 
     const warningCount = pack.warnings.length;
@@ -775,9 +1026,12 @@ export function createModulePacksSection(
       detailsButton.el.setAttribute('aria-expanded', 'false');
       listWidgets.push(detailsButton);
       controls.append(detailsButton.el);
-      item.append(row, details);
+      item.append(row);
+      if (secretsEl !== null) item.append(secretsEl);
+      item.append(details);
     } else {
       item.append(row);
+      if (secretsEl !== null) item.append(secretsEl);
     }
     list.append(item);
   }

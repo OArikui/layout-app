@@ -23,6 +23,8 @@ import type {
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
+  ModulePackSecretStatusResult,
+  ModulePackSecretWriteResult,
 } from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
@@ -125,6 +127,20 @@ export interface HostAPI {
     moduleId: string,
     request: ModulePackFilesRequest,
   ): Promise<ModulePackFilesResult>;
+  /**
+   * Secret presence for the settings pane (M4a-1, host renderer only; never
+   * exposed to pack code). Main re-scans the pack and requires a live
+   * `secrets` grant; values are never returned.
+   */
+  modulePackSecretStatus(packId: string): Promise<ModulePackSecretStatusResult>;
+  /** Stores one secret value (settings input only; main encrypts at rest). */
+  modulePackSecretSet(
+    packId: string,
+    secretId: string,
+    value: string,
+  ): Promise<ModulePackSecretWriteResult>;
+  /** Deletes one stored secret value. */
+  modulePackSecretClear(packId: string, secretId: string): Promise<ModulePackSecretWriteResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - Unreleased
+
+### Added
+
+- Secrets storage foundation (M4a-1): packs may declare `secrets` bound to
+  subsets of their declared network hosts; values are entered only in
+  Settings and stored encrypted via Electron `safeStorage` (refused when
+  only plaintext-equivalent storage is available). Packs cannot read the
+  values; injection into `network.fetch` is the next stage (M4a-2).
+  Revoke/uninstall/data deletion remove stored secrets.
+
 ## [0.3.0] - Unreleased
 
 Module packs can now run code. A pack you import (or explicitly allow in

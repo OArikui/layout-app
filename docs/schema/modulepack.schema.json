@@ -59,11 +59,18 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 5,
+      "maxItems": 6,
       "items": { "$ref": "#/$defs/permission" },
       "description": "Declared permissions, granted only with explicit execution consent."
     },
     "network": { "$ref": "#/$defs/network" },
+    "secrets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/secret" },
+      "description": "Declared secrets (M4a-1); required exactly when the secrets permission is declared, which also requires network. Each secret's hosts must be a subset of network.hosts (validator-only rule)."
+    },
     "integrity": { "$ref": "#/$defs/integrity" }
   },
   "allOf": [
@@ -79,6 +86,23 @@
       "then": {
         "required": ["permissions"],
         "properties": { "permissions": { "contains": { "const": "network" } } }
+      }
+    },
+    {
+      "if": {
+        "properties": { "permissions": { "contains": { "const": "secrets" } } },
+        "required": ["permissions"]
+      },
+      "then": {
+        "required": ["secrets", "network"],
+        "properties": { "permissions": { "contains": { "const": "network" } } }
+      }
+    },
+    {
+      "if": { "required": ["secrets"] },
+      "then": {
+        "required": ["permissions"],
+        "properties": { "permissions": { "contains": { "const": "secrets" } } }
       }
     }
   ],
@@ -218,7 +242,7 @@
       ]
     },
     "permission": {
-      "enum": ["commands", "settings", "storage", "network", "files"]
+      "enum": ["commands", "settings", "storage", "network", "files", "secrets"]
     },
     "networkHost": {
       "type": "string",
@@ -240,6 +264,23 @@
         }
       },
       "description": "Declared HTTPS hosts; required exactly when the network permission is declared. Declaration only in M3c-3; no traffic yet."
+    },
+    "secret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "hosts"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+        "label": { "$ref": "#/$defs/localizedText" },
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/networkHost" }
+        }
+      },
+      "description": "One declared secret: stable id, localized label, and destination hosts (subset of network.hosts; the subset and id-uniqueness rules are validator-only)."
     },
     "assetPath": {
       "type": "string",

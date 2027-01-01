@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { setPriority, constants as osConstants } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, Notification, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, Notification, protocol, safeStorage, session } from 'electron';
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron';
 import {
   readResourceValues,
@@ -32,6 +32,7 @@ import type { ModulePackNetworkController } from './modulepack-network';
 import { createModulePackFiles } from './modulepack-files';
 import type { ModulePackFilesController } from './modulepack-files';
 import { createModulePackStorage } from './modulepack-storage';
+import { createModulePackSecrets } from './modulepack-secrets';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -182,11 +183,28 @@ if (!primaryInstance) {
         console.error('modulepacks: unload hook failed', event, error);
       }
     };
+    // Secret store (M4a-1): OS-backed encryption only. The adapter looks
+    // methods up on the Electron object at call time (like the files
+    // dialog), and availability is gated on app-ready inside the store;
+    // this wiring runs after whenReady, but the gate keeps the ordering
+    // explicit and testable.
+    const modulePackSecrets = createModulePackSecrets({
+      store: dataStore,
+      queue: modulePackQueue,
+      isAppReady: () => app.isReady(),
+      safeStorage: {
+        isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
+        getSelectedStorageBackend: () => safeStorage.getSelectedStorageBackend(),
+        encryptString: (value) => safeStorage.encryptString(value),
+        decryptString: (encrypted) => safeStorage.decryptString(Buffer.from(encrypted)),
+      },
+    });
     const modulePacks = createModulePackController({
       store: dataStore,
       packsDir: categoryDirs.modulepacks,
       queue: modulePackQueue,
       onUnload: unloadModulePack,
+      secrets: modulePackSecrets,
     });
     const modulePackStorage = createModulePackStorage({
       store: dataStore,
@@ -252,8 +270,12 @@ if (!primaryInstance) {
       restorePackData: (packId, text) =>
         modulePackStorage.restorePackDataWithinExclusive(packId, text),
       removeDisabled: (packId) => modulePacks.removeDisabledWithinExclusive(packId),
-      recordGrant: (packId, permissions, version, hosts) =>
-        modulePacks.recordGrantWithinExclusive(packId, permissions, version, hosts),
+      recordGrant: (packId, permissions, version, hosts, secrets) =>
+        modulePacks.recordGrantWithinExclusive(packId, permissions, version, hosts, secrets),
+      snapshotSecrets: (packId) => modulePackSecrets.snapshotWithinExclusive(packId),
+      pruneSecrets: (packId, keepIds) => modulePackSecrets.pruneWithinExclusive(packId, keepIds),
+      deleteSecrets: (packId) => modulePackSecrets.deletePackSecretsWithinExclusive(packId),
+      restoreSecrets: (packId, text) => modulePackSecrets.restoreWithinExclusive(packId, text),
       clearGrant: (packId) => modulePacks.clearGrantWithinExclusive(packId),
       snapshotGrant: (packId) => modulePacks.snapshotGrantWithinExclusive(packId),
       restoreGrant: (packId, grant) =>
@@ -465,7 +487,26 @@ if (!primaryInstance) {
       uninstallModulePack: (packId) => modulePackInstaller.uninstall(packId),
       modulePackStorage: (packId, moduleId, request) =>
         modulePackStorage.operate(packId, moduleId, request),
-      deleteModulePackData: (packId) => modulePackStorage.deletePackData(packId),
+      // "Delete data" removes private storage and stored secrets together,
+      // serialized on the shared queue so neither can race consent changes.
+      deleteModulePackData: (packId) =>
+        modulePackQueue(async () => {
+          const secrets = await modulePackSecrets.deletePackSecretsWithinExclusive(packId);
+          if (!secrets.ok) {
+            return {
+              ok: false as const,
+              reason:
+                secrets.reason === 'invalid-params'
+                  ? ('invalid-pack-id' as const)
+                  : ('write-failed' as const),
+            };
+          }
+          return modulePackStorage.deletePackDataWithinExclusive(packId);
+        }),
+      modulePackSecretStatus: (packId) => modulePacks.secretStatus(packId),
+      modulePackSecretSet: (packId, secretId, value) =>
+        modulePacks.secretSet(packId, secretId, value),
+      modulePackSecretClear: (packId, secretId) => modulePacks.secretClear(packId, secretId),
       modulePackNetworkFetch: (packId, request) =>
         modulePackNetwork?.fetch(packId, request) ??
         Promise.resolve({

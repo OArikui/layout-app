@@ -24,7 +24,9 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   同意済みホストへの main 経由 `network.fetch`（DNS 検査＋検査済み IP へ固定接続、
   Cookie なし）を追加する。M3c-5 は権限 `files` のユーザーが選んだファイルの
   読み書き（ネイティブダイアログ＋不透明ハンドル、パスはパックに渡らない、
-  テキスト最大 1 MiB、保護パス拒否）を追加する。
+  テキスト最大 1 MiB、保護パス拒否）を追加する。M4a-1 は権限 `secrets` の
+  APIキー保管基盤（宣言・同意・設定画面入力・OS 暗号化保管。パックは平文を
+  読めず、`network.fetch` への注入は M4a-2）を追加する。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -288,7 +290,10 @@ to a validated public IP, certificate verified by host name, no cookies/cache;
 system proxy and internal CAs are not supported). M3c-5 adds the `files`
 permission: read/write of user-chosen files only (native dialog in main,
 opaque single-mode handles, paths never exposed to packs, UTF-8 text up
-to 1 MiB, protected directories refused).
+to 1 MiB, protected directories refused). M4a-1 adds the `secrets`
+permission storage foundation (declaration, consent, Settings-only input,
+OS-encrypted storage; packs cannot read values and `network.fetch`
+injection is M4a-2).
 Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`

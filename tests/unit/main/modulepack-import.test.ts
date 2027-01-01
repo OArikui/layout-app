@@ -179,6 +179,10 @@ interface Harness {
   deletePackData: ReturnType<typeof vi.fn>;
   restorePackData: ReturnType<typeof vi.fn>;
   onUnload: ReturnType<typeof vi.fn>;
+  /** In-memory stored-secrets text by pack id (ciphertext stand-in). */
+  secretTexts: Map<string, string>;
+  pruneSecrets: ReturnType<typeof vi.fn>;
+  deleteSecrets: ReturnType<typeof vi.fn>;
 }
 
 function makeHarness(
@@ -207,6 +211,7 @@ function makeHarness(
       snapshot: string | null,
     ) => Promise<{ ok: true } | { ok: false; reason: 'write-failed' }>;
     onUnload?: (event: { packId: string; reason: string }) => void;
+    secretTexts?: Map<string, string>;
   } = {},
 ): Harness {
   const packsDir = options.packsDir ?? join(root, 'packs');
@@ -246,6 +251,23 @@ function makeHarness(
   const onUnload = vi.fn((event: { packId: string; reason: string }) => {
     options.onUnload?.(event);
   });
+  const secretTexts = options.secretTexts ?? new Map<string, string>();
+  const pruneSecrets = vi.fn(async (packId: string, keepIds: ReadonlySet<string>) => {
+    const text = secretTexts.get(packId);
+    if (text !== undefined) {
+      const entries = JSON.parse(text) as Record<string, string>;
+      for (const id of Object.keys(entries)) {
+        if (!keepIds.has(id)) delete entries[id];
+      }
+      if (Object.keys(entries).length === 0) secretTexts.delete(packId);
+      else secretTexts.set(packId, JSON.stringify(entries));
+    }
+    return { ok: true as const };
+  });
+  const deleteSecrets = vi.fn(async (packId: string) => {
+    secretTexts.delete(packId);
+    return { ok: true as const };
+  });
   const installer = createModulePackInstaller({
     packsDir,
     onUnload,
@@ -257,11 +279,19 @@ function makeHarness(
     snapshotPackData,
     deletePackData,
     restorePackData,
+    snapshotSecrets: async (packId) => secretTexts.get(packId) ?? null,
+    pruneSecrets,
+    deleteSecrets,
+    restoreSecrets: async (packId, text) => {
+      if (text === null) secretTexts.delete(packId);
+      else secretTexts.set(packId, text);
+      return { ok: true as const };
+    },
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, snapshotPackData, deletePackData, restorePackData, onUnload };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, snapshotPackData, deletePackData, restorePackData, onUnload, secretTexts, pruneSecrets, deleteSecrets };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {
@@ -278,6 +308,7 @@ async function writeFolderPack(
     entry?: string;
     permissions?: string[];
     network?: { hosts: string[] };
+    secrets?: Array<{ id: string; label: { ja: string; en: string }; hosts: string[] }>;
   } = {},
 ): Promise<string> {
   const dir = join(packsDir, id);
@@ -289,6 +320,7 @@ async function writeFolderPack(
         version: options.version ?? '1.0.0',
         ...(options.permissions !== undefined ? { permissions: options.permissions } : {}),
         ...(options.network !== undefined ? { network: options.network } : {}),
+        ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
       }),
     ),
     'utf8',
@@ -1202,8 +1234,8 @@ describe('module pack review fixes', () => {
       packsDir,
       runExclusive: queue,
       removeDisabled: (packId) => controller.removeDisabledWithinExclusive(packId),
-      recordGrant: (packId, permissions, version, hosts) =>
-        controller.recordGrantWithinExclusive(packId, permissions, version, hosts),
+      recordGrant: (packId, permissions, version, hosts, secrets) =>
+        controller.recordGrantWithinExclusive(packId, permissions, version, hosts, secrets),
       clearGrant: (packId) => controller.clearGrantWithinExclusive(packId),
       snapshotGrant: (packId) => controller.snapshotGrantWithinExclusive(packId),
       restoreGrant: (packId, grant) => controller.restoreGrantWithinExclusive(packId, grant),
@@ -1375,6 +1407,7 @@ describe('module pack execution consent (M3b-1)', () => {
       ['commands', 'settings'],
       '1.2.3',
       [],
+      [],
     );
     expect(harness.clearGrant).not.toHaveBeenCalled();
     expect(harness.restoreGrant).not.toHaveBeenCalled();
@@ -1411,6 +1444,7 @@ describe('module pack execution consent (M3b-1)', () => {
       'acme.tools',
       ['commands', 'settings'],
       '2.0.0',
+      [],
       [],
     );
     expect((await scanModulePacks(harness.packsDir)).packs[0]?.manifest?.version).toBe('2.0.0');
@@ -1449,6 +1483,7 @@ describe('module pack execution consent (M3b-1)', () => {
       ['network'],
       '2.0.0',
       ['a.example.com', 'b.example.com'],
+      [],
     );
   });
 
@@ -1465,7 +1500,7 @@ describe('module pack execution consent (M3b-1)', () => {
       ok: false,
       reason: 'state-write-failed',
     });
-    expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0', []);
+    expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0', [], []);
     expect(harness.removeDisabled).not.toHaveBeenCalled();
     // Folder went back to staging and staging was cleaned: nothing remains.
     expect(await readdir(harness.packsDir)).toEqual([]);
@@ -1520,7 +1555,7 @@ describe('module pack execution consent (M3b-1)', () => {
         reason: 'state-write-failed',
       });
       expect(harness.snapshotGrant).toHaveBeenCalledWith('acme.tools');
-      expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0', []);
+      expect(harness.recordGrant).toHaveBeenCalledWith('acme.tools', [], '1.0.0', [], []);
       // Rollback restores the snapshot verbatim (absence included), never a
       // grant invented from the new manifest.
       expect(harness.restoreGrant).toHaveBeenCalledTimes(1);
@@ -1644,5 +1679,129 @@ describe('module pack live unload (M3c-1)', () => {
     });
     expect(uninstallHarness.onUnload).not.toHaveBeenCalled();
     expect(await readdir(uninstallHarness.packsDir)).toEqual(['acme.tools']);
+  });
+  it('deletes orphan secrets on fresh import and records declared secrets (M4a-1)', async () => {
+    const harness = makeHarness({
+      secretTexts: new Map([['acme.tools', JSON.stringify({ api_key: 'cipher' })]]),
+    });
+    const archive = await writeArchive(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', {
+          permissions: ['network', 'secrets'],
+          network: { hosts: ['a.example.com'] },
+          secrets: [
+            { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['a.example.com'] },
+          ],
+        }),
+      }),
+      'secrets-fresh.lmpack',
+    );
+    const prepared = await harness.installer.prepare(archive);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.summary.secrets).toEqual([
+      { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['a.example.com'] },
+    ]);
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+    });
+    // No consent continuity on a fresh import: the orphan value is gone.
+    expect(harness.secretTexts.has('acme.tools')).toBe(false);
+    expect(harness.recordGrant).toHaveBeenCalledWith(
+      'acme.tools',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com'],
+      [{ id: 'api_key', hosts: ['a.example.com'] }],
+    );
+  });
+
+  it('restores orphan secrets when a fresh import rolls back (M4a-1)', async () => {
+    const orphan = JSON.stringify({ api_key: 'cipher' });
+    const harness = makeHarness({
+      recordGrant: async () => ({ ok: false, reason: 'write-failed' }),
+      secretTexts: new Map([['acme.tools', orphan]]),
+    });
+    const archive = await writeArchive(zipEntriesFor('acme.tools'), 'secrets-rollback.lmpack');
+    const prepared = await harness.installer.prepare(archive);
+    if (!prepared.ok) throw new Error('prepare failed');
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(harness.secretTexts.get('acme.tools')).toBe(orphan);
+  });
+
+  it('prunes removed/narrowed secrets on replacement, keeps widened ones (M4a-1)', async () => {
+    const previousGrant: ModulePackGrant = {
+      permissions: ['network', 'secrets'],
+      hosts: ['a.example.com', 'b.example.com'],
+      secrets: [
+        { id: 'api_key', hosts: ['a.example.com', 'b.example.com'] },
+        { id: 'other_key', hosts: ['b.example.com'] },
+      ],
+      version: '1.0.0',
+      grantedAt: '2027-01-01T00:00:00.000Z',
+    };
+    const stored = JSON.stringify({ api_key: 'cipher-a', other_key: 'cipher-b' });
+    const harness = makeHarness({
+      snapshotGrant: async () => previousGrant,
+      secretTexts: new Map([['acme.tools', stored]]),
+    });
+    await writeFolderPack(harness.packsDir, 'acme.tools', {
+      version: '1.0.0',
+      permissions: ['network', 'secrets'],
+      network: { hosts: ['a.example.com', 'b.example.com'] },
+      secrets: [
+        { id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['a.example.com', 'b.example.com'] },
+        { id: 'other_key', label: { ja: 'B', en: 'B' }, hosts: ['b.example.com'] },
+      ],
+    });
+    // api_key narrows to a.example.com and other_key disappears.
+    const archive = await writeArchive(
+      zipEntriesFor('acme.tools', {
+        manifest: manifestFor('acme.tools', {
+          version: '2.0.0',
+          permissions: ['network', 'secrets'],
+          network: { hosts: ['a.example.com', 'b.example.com'] },
+          secrets: [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['a.example.com'] }],
+        }),
+      }),
+      'secrets-replace.lmpack',
+    );
+    const prepared = await harness.installer.prepare(archive);
+    if (!prepared.ok) throw new Error('prepare failed');
+    expect(prepared.summary.existingSecrets).toEqual(previousGrant.secrets);
+    await expect(harness.installer.confirm(prepared.summary.token)).resolves.toMatchObject({
+      ok: true,
+      replacesExisting: true,
+    });
+    expect(harness.secretTexts.has('acme.tools')).toBe(false);
+  });
+
+  it('deletes stored secrets on uninstall and restores them on rollback (M4a-1)', async () => {
+    const stored = JSON.stringify({ api_key: 'cipher' });
+    const harness = makeHarness({
+      secretTexts: new Map([['acme.tools', stored]]),
+    });
+    await writeFolderPack(harness.packsDir, 'acme.tools');
+    await expect(harness.installer.uninstall('acme.tools')).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(harness.deleteSecrets).toHaveBeenCalledWith('acme.tools');
+    expect(harness.secretTexts.has('acme.tools')).toBe(false);
+
+    const rollback = makeHarness({
+      packsDir: join(root, 'packs-secrets-rollback'),
+      removeDisabled: async () => ({ ok: false, reason: 'write-failed' }),
+      secretTexts: new Map([['acme.tools', stored]]),
+    });
+    await writeFolderPack(rollback.packsDir, 'acme.tools');
+    await expect(rollback.installer.uninstall('acme.tools')).resolves.toMatchObject({
+      ok: false,
+      reason: 'state-write-failed',
+    });
+    expect(rollback.secretTexts.get('acme.tools')).toBe(stored);
+    expect(await readdir(rollback.packsDir)).toEqual(['acme.tools']);
   });
 });

@@ -123,7 +123,7 @@ test('storage persists across restart, is denied without permission, and uninsta
     await row.locator('[data-modulepack-uninstall="acme.storage"]').click();
     const confirmDialog = page.locator('[data-ui-confirm="true"]');
     await expect(confirmDialog).toBeVisible();
-    await expect(confirmDialog).toContainText('専用ストレージのデータも削除されます');
+    await expect(confirmDialog).toContainText('専用ストレージのデータ、保存済みシークレットも削除されます');
     await confirmDialog.getByRole('button', { name: 'アンインストール' }).click();
     await expect(confirmDialog).toHaveCount(0);
     await expect

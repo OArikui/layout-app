@@ -43,6 +43,7 @@ const SUMMARY = {
   moduleCount: 2,
   permissions: ['commands'] as ('commands' | 'settings')[],
   networkHosts: [],
+  secrets: [],
   replacesExisting: false,
   existingVersion: null,
   downgrade: false,

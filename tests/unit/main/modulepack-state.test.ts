@@ -21,7 +21,9 @@ import {
   MODULEPACK_STATE_VERSION,
 } from '../../../src/shared/modulepack-loader';
 import { isModulePackExecutable } from '../../../src/shared/modulepack-consent';
-import type { PackPermission } from '../../../src/shared/modulepack';
+import type { ModulePackSecret, PackPermission } from '../../../src/shared/modulepack';
+import { createModulePackSecrets } from '../../../src/main/modulepack-secrets';
+import type { ModulePackSecrets } from '../../../src/main/modulepack-secrets';
 
 let root: string;
 let store: DataStore;
@@ -43,6 +45,7 @@ async function writePack(
   permissions?: PackPermission[],
   version = '1.0.0',
   networkHosts?: string[],
+  secrets?: ModulePackSecret[],
 ): Promise<void> {
   const dir = join(root, id);
   await mkdir(join(dir, 'modules'), { recursive: true });
@@ -53,6 +56,7 @@ async function writePack(
     apiVersion: 1,
     ...(permissions !== undefined ? { permissions } : {}),
     ...(networkHosts !== undefined ? { network: { hosts: networkHosts } } : {}),
+    ...(secrets !== undefined ? { secrets } : {}),
     modules: [
       {
         id: 'scratchpad',
@@ -67,16 +71,16 @@ async function writePack(
 }
 
 /** Grants consent with the expected snapshot the dialog would have shown. */
-async function grant(
-  controller: ReturnType<typeof createModulePackController>,
-  packId: string,
-) {
+async function grant(controller: ReturnType<typeof createModulePackController>, packId: string) {
   const listed = await controller.list();
   const pack = listed.packs.find((candidate) => candidate.manifest?.id === packId);
   return controller.setConsent(packId, true, {
     version: pack?.manifest?.version ?? '1.0.0',
     permissions: [...(pack?.permissions ?? [])],
     networkHosts: [...(pack?.manifest?.network?.hosts ?? [])].sort(),
+    secrets: (pack?.manifest?.secrets ?? [])
+      .map((secret) => ({ id: secret.id, hosts: [...secret.hosts].sort() }))
+      .sort((a, b) => (a.id < b.id ? -1 : 1)),
   });
 }
 
@@ -377,7 +381,7 @@ describe('createModulePackController', () => {
     await writePack('example.notes', 'shift+f6');
     const queue = createModulePackQueue();
     const controller = createModulePackController({ store, packsDir: root, queue });
-    const expected = { version: '1.0.0', permissions: [], networkHosts: [] };
+    const expected = { version: '1.0.0', permissions: [], networkHosts: [], secrets: [] };
     const results = await Promise.all([
       controller.setConsent('acme.tools', true, expected),
       controller.setConsent('example.notes', true, expected),
@@ -446,9 +450,15 @@ describe('createModulePackController', () => {
     return parsed.grants;
   }
 
-  const grantFor = (version: string, permissions: PackPermission[] = [], hosts?: string[]) => ({
+  const grantFor = (
+    version: string,
+    permissions: PackPermission[] = [],
+    hosts?: string[],
+    secrets?: Array<{ id: string; hosts: string[] }>,
+  ) => ({
     permissions,
     ...(hosts !== undefined ? { hosts } : {}),
+    ...(secrets !== undefined ? { secrets } : {}),
     version,
     grantedAt: '2027-01-01T00:00:00.000Z',
   });
@@ -720,6 +730,7 @@ describe('createModulePackController', () => {
       version: '1.0.0',
       permissions: ['network'] as PackPermission[],
       networkHosts: ['a.example.com'],
+      secrets: [],
     };
     // Host added after the dialog was shown.
     await writePack('acme.tools', 'shift+f5', ['network'], '1.0.0', [
@@ -761,4 +772,383 @@ describe('createModulePackController', () => {
     expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
   });
 
+  const SECRET_DECL = [
+    { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['a.example.com'] },
+  ];
+
+  function controllerWithSecrets() {
+    const queue = createModulePackQueue();
+    const secrets = createModulePackSecrets({
+      store,
+      queue,
+      isAppReady: () => true,
+      platform: 'win32',
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        encryptString: (value) => Buffer.from(`cipher:${value}`),
+        decryptString: (encrypted) =>
+          Buffer.from(encrypted)
+            .toString('utf8')
+            .replace(/^cipher:/, ''),
+      },
+      warn: () => {},
+    });
+    const controller = createModulePackController({
+      store,
+      packsDir: root,
+      queue,
+      secrets,
+    });
+    return { controller, secrets };
+  }
+
+  /** Fake secret store whose pack deletion can be made to fail. */
+  function fakeSecrets(deletePackSecrets: ModulePackSecrets['deletePackSecretsWithinExclusive']) {
+    const secrets: ModulePackSecrets = {
+      isAvailable: () => true,
+      statusWithinExclusive: async () => ({ ok: true, secrets: [] }),
+      setWithinExclusive: async () => ({ ok: true }),
+      clearWithinExclusive: async () => ({ ok: true }),
+      deletePackSecretsWithinExclusive: deletePackSecrets,
+      pruneWithinExclusive: async () => ({ ok: true }),
+      snapshotWithinExclusive: async () => null,
+      restoreWithinExclusive: async () => ({ ok: true }),
+      resolve: async () => null,
+    };
+    return secrets;
+  }
+
+  it('keeps a stale grant when secret deletion fails and retries on the next scan (M4a-1)', async () => {
+    await writePack('acme.tools');
+    await writeGrants({
+      'acme.tools': grantFor('1.0.0'),
+      'gone.pack': grantFor('1.0.0'),
+    });
+    let failDelete = true;
+    const deleted: string[] = [];
+    const secrets = fakeSecrets(async (packId) => {
+      if (failDelete) return { ok: false, reason: 'write-failed' };
+      deleted.push(packId);
+      return { ok: true };
+    });
+    const controller = createModulePackController({ store, packsDir: root, secrets });
+    const first = await controller.list();
+    // The grant survives so the deletion is retried, and a warning is shown.
+    expect(Object.keys(await readGrants()).sort()).toEqual(['acme.tools', 'gone.pack']);
+    expect(
+      first.warnings.some((warning) =>
+        warning.includes('could not remove stored secrets for a removed module pack'),
+      ),
+    ).toBe(true);
+    failDelete = false;
+    const second = await controller.list();
+    expect(deleted).toEqual(['gone.pack']);
+    expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
+    expect(
+      second.warnings.some((warning) => warning.includes('could not remove stored secrets')),
+    ).toBe(false);
+  });
+
+  it('keeps consent when secret deletion fails on revoke (M4a-1)', async () => {
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com'],
+      SECRET_DECL,
+    );
+    await writeGrants({
+      'acme.tools': grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com'],
+        [{ id: 'api_key', hosts: ['a.example.com'] }],
+      ),
+    });
+    const secrets = fakeSecrets(async () => ({ ok: false, reason: 'write-failed' }));
+    const controller = createModulePackController({ store, packsDir: root, secrets });
+    await controller.list();
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({
+      ok: false,
+      reason: 'write-failed',
+    });
+    // Consent is intact and the revoke can be retried.
+    expect(Object.keys(await readGrants())).toEqual(['acme.tools']);
+    expect(controller.currentGrantedSecrets('acme.tools')).toEqual([
+      { id: 'api_key', hosts: ['a.example.com'] },
+    ]);
+  });
+
+  it('treats inconsistent grant secrets as corrupt (M4a-1)', () => {
+    const file = (grant: unknown): string =>
+      JSON.stringify({ version: 1, grants: { 'acme.tools': grant } });
+    const valid = grantFor(
+      '1.0.0',
+      ['network', 'secrets'],
+      ['a.example.com'],
+      [{ id: 'api_key', hosts: ['a.example.com'] }],
+    );
+    expect(parseModulePackGrants(file(valid)).corrupt).toBe(false);
+    for (const grant of [
+      grantFor('1.0.0', ['network', 'secrets'], ['a.example.com']), // secrets missing
+      grantFor('1.0.0', ['network', 'secrets'], ['a.example.com'], []), // empty
+      grantFor(
+        '1.0.0',
+        ['network'],
+        ['a.example.com'],
+        [{ id: 'api_key', hosts: ['a.example.com'] }],
+      ), // secrets without permission
+      grantFor('1.0.0', ['secrets'], undefined, [{ id: 'api_key', hosts: ['a.example.com'] }]), // secrets without network/hosts
+      grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com'],
+        [{ id: 'api_key', hosts: ['b.example.com'] }],
+      ), // host outside granted hosts
+      grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com', 'b.example.com'],
+        [
+          { id: 'b_key', hosts: ['a.example.com'] },
+          { id: 'a_key', hosts: ['a.example.com'] },
+        ],
+      ), // ids unsorted
+      grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com', 'b.example.com'],
+        [{ id: 'api_key', hosts: ['b.example.com', 'a.example.com'] }],
+      ), // hosts unsorted
+      grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com'],
+        [
+          { id: 'api_key', hosts: ['a.example.com'] },
+          { id: 'api_key', hosts: ['a.example.com'] },
+        ],
+      ), // duplicate id
+      grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com'],
+        [{ id: 'Bad Id', hosts: ['a.example.com'] }],
+      ),
+    ]) {
+      expect(parseModulePackGrants(file(grant)).corrupt).toBe(true);
+    }
+  });
+
+  it('records declared secrets in the grant and detects expected mismatch as changed (M4a-1)', async () => {
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      SECRET_DECL,
+    );
+    const { controller } = controllerWithSecrets();
+    await controller.list();
+    const shown = {
+      version: '1.0.0',
+      permissions: ['network', 'secrets'] as PackPermission[],
+      networkHosts: ['a.example.com', 'b.example.com'],
+      secrets: [{ id: 'api_key', hosts: ['a.example.com', 'b.example.com'] }],
+    };
+    // Dialog showed wider secret hosts than the manifest now declares.
+    await expect(controller.setConsent('acme.tools', true, shown)).resolves.toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    expect(controller.currentGrantedSecrets('acme.tools')).toEqual([]);
+    await expect(
+      controller.setConsent('acme.tools', true, {
+        ...shown,
+        secrets: [{ id: 'api_key', hosts: ['a.example.com'] }],
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(controller.currentGrantedSecrets('acme.tools')).toEqual([
+      { id: 'api_key', hosts: ['a.example.com'] },
+    ]);
+    const saved = (await readGrants())['acme.tools'] as Record<string, unknown>;
+    expect(saved.secrets).toEqual([{ id: 'api_key', hosts: ['a.example.com'] }]);
+    expect(saved.hosts).toEqual(['a.example.com', 'b.example.com']);
+  });
+
+  it('requires re-consent when a secret is added or its hosts widen, not on shrink (M4a-1)', async () => {
+    await writeGrants({
+      'acme.tools': grantFor(
+        '1.0.0',
+        ['network', 'secrets'],
+        ['a.example.com', 'b.example.com'],
+        [{ id: 'api_key', hosts: ['a.example.com'] }],
+      ),
+    });
+    const { controller } = controllerWithSecrets();
+    // Widened secret hosts.
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      [{ ...SECRET_DECL[0], hosts: ['a.example.com', 'b.example.com'] }] as never,
+    );
+    expect((await controller.list()).packs[0]?.consent).toBe('required');
+    // Added secret.
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      [...SECRET_DECL, { id: 'other_key', label: { ja: 'B', en: 'B' }, hosts: ['b.example.com'] }],
+    );
+    expect((await controller.list()).packs[0]?.consent).toBe('required');
+    // Same declaration as granted.
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      SECRET_DECL,
+    );
+    expect((await controller.list()).packs[0]?.consent).toBe('granted');
+  });
+
+  it('authorizes secret operations from its own scan and never returns values (M4a-1)', async () => {
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com'],
+      SECRET_DECL,
+    );
+    const { controller } = controllerWithSecrets();
+    await controller.list();
+    // Not consented yet.
+    await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
+      ok: false,
+      reason: 'permission-denied',
+    });
+    await expect(controller.secretSet('acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
+      ok: false,
+      reason: 'permission-denied',
+    });
+    // Deletion only needs a valid pack declaring the id, even unconsented.
+    await expect(controller.secretClear('acme.tools', 'api_key')).resolves.toEqual({
+      ok: true,
+    });
+    await expect(controller.secretClear('acme.tools', 'other_key')).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-secret',
+    });
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
+    // Undeclared id is rejected even though the pack is granted.
+    await expect(controller.secretSet('acme.tools', 'other_key', 'sk-1')).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-secret',
+    });
+    await expect(controller.secretClear('acme.tools', 'other_key')).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-secret',
+    });
+    await expect(controller.secretSet('acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
+      ok: true,
+    });
+    // Main rejects control characters even if a renderer sends them.
+    await expect(
+      controller.secretSet('acme.tools', 'api_key', 'sk-\u0001x'),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-params' });
+    const status = await controller.secretStatus('acme.tools');
+    expect(status).toEqual({ ok: true, secrets: [{ id: 'api_key', set: true }] });
+    expect(JSON.stringify(status)).not.toContain('sk-1');
+    // Disabled packs cannot read status or set values, but deletion of a
+    // stored secret stays possible.
+    await controller.setEnabled('acme.tools', false);
+    await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
+      ok: false,
+      reason: 'permission-denied',
+    });
+    await expect(controller.secretSet('acme.tools', 'api_key', 'sk-2')).resolves.toEqual({
+      ok: false,
+      reason: 'permission-denied',
+    });
+    await expect(controller.secretClear('acme.tools', 'api_key')).resolves.toEqual({
+      ok: true,
+    });
+    await controller.setEnabled('acme.tools', true);
+    await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
+      ok: true,
+      secrets: [{ id: 'api_key', set: false }],
+    });
+    await expect(controller.secretStatus('missing.pack')).resolves.toEqual({
+      ok: false,
+      reason: 'unknown-pack',
+    });
+  });
+
+  it('deletes stored secrets on consent revoke and prunes on re-grant (M4a-1)', async () => {
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      [
+        { id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['a.example.com', 'b.example.com'] },
+        { id: 'other_key', label: { ja: 'B', en: 'B' }, hosts: ['b.example.com'] },
+      ],
+    );
+    const { controller, secrets } = controllerWithSecrets();
+    await controller.list();
+    // Orphan value from before any grant must not survive the first grant.
+    await secrets.setWithinExclusive('acme.tools', 'api_key', 'orphan');
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+
+    await controller.secretSet('acme.tools', 'api_key', 'sk-1');
+    await controller.secretSet('acme.tools', 'other_key', 'sk-2');
+    // Declaration narrows api_key and drops other_key; re-grant prunes both.
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['a.example.com'] }],
+    );
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    await expect(secrets.resolve('acme.tools', 'other_key')).resolves.toBeNull();
+
+    // Widening keeps the value (consent covers the wider hosts).
+    await controller.secretSet('acme.tools', 'api_key', 'sk-3');
+    await writePack(
+      'acme.tools',
+      'shift+f5',
+      ['network', 'secrets'],
+      '1.0.0',
+      ['a.example.com', 'b.example.com'],
+      [
+        {
+          id: 'api_key',
+          label: { ja: 'A', en: 'A' },
+          hosts: ['a.example.com', 'b.example.com'],
+        },
+      ],
+    );
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('sk-3');
+
+    // Revoke deletes everything.
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    await expect(secrets.snapshotWithinExclusive('acme.tools')).resolves.toBeNull();
+  });
 });

@@ -2,7 +2,9 @@
 
 - Status: accepted (2026-12-20, M1); implemented through M3c-5 for v0.3.0
   (loader, import/uninstall, consent, sandboxed iframe runtime, live
-  revocation, storage, network, files; see implementation notes below)
+  revocation, storage, network, files; see implementation notes below);
+  M4a-1 (secrets storage foundation) is implemented for v0.4.0
+  (unreleased; injection into `network.fetch` is M4a-2; see notes below)
 - Context: the UI called a window feature an “editor / エディタ”. Extending the
   app means adding new window features, and they need a distributable unit that
   can group several features and carry metadata, settings and later services.
@@ -951,6 +953,70 @@ declared-subset-of-granted rule.
 - **Next:** folder picking, binary data, read/write handles, handle
   persistence and per-pack denylist exceptions are open questions, not
   silently included. Per-module permission granularity stays deferred.
+
+### M4a-1 実装メモ (2027-01-01)
+
+M4a-1 adds the `secrets` permission as a storage foundation only: API keys
+are declared in the manifest, consented with their destination hosts, and
+stored encrypted by main. The pack never receives a plaintext value, and
+there is no pack-facing API yet — injection into `network.fetch` (and any
+`secrets.has`-style presence check) is M4a-2. `apiVersion` stays `1`.
+
+- **Declaration:** `secrets?: Array<{id, label:{ja,en}, hosts}>`, required
+  exactly when the `secrets` permission is declared, which also requires
+  `network`. At most 8 secrets; ids match `/^[a-z][a-z0-9_-]{0,31}$/` and
+  are unique; each `hosts` list is 1–8 entries, validated by the same host
+  rules as `network.hosts`, and must be a subset of the declared
+  `network.hosts`. The JSON Schema expresses everything except the subset
+  rule, id uniqueness and the label length (documented schema limits).
+- **Consent/grants:** a grant records `secrets: [{id, hosts}]` (ids
+  ascending, hosts sorted/unique) exactly when `secrets` is granted, under
+  the same strict-parse rule as hosts (inconsistency corrupts the grants
+  file). Executable requires declared secrets ⊆ granted secrets (id match
+  and hosts ⊆), so adding a secret or widening its hosts needs re-consent;
+  shrinking/removing does not. The consent expected snapshot includes the
+  declared secrets and main records only on an exact re-scan match
+  (`changed` otherwise), as with hosts.
+- **Storage:** `modulepack.secrets.<packId>.json` holds
+  `{version:1, entries:{id: base64(safeStorage.encryptString(value))}}`,
+  strictly parsed and written immediately via the routed store's
+  temp-file + rename. Availability requires app-ready plus
+  `safeStorage.isEncryptionAvailable()`, and on Linux a selected backend
+  other than `basic_text`/`unknown` (plaintext-equivalent storage is
+  refused: operations report `unavailable` and nothing is stored).
+  Deletion is the one exception — it always works, so revoke/uninstall
+  can remove ciphertext even when encryption is unavailable. A corrupt
+  file is treated as "nothing set" and removed without a backup copy
+  (retaining ciphertext would defeat the lifecycle rules). Values are
+  1–4096 chars, no control characters, no surrounding whitespace (the UI
+  trims first). `resolve(packId, id)` decrypts at injection time only,
+  with no cache; a decrypt failure deletes the entry and reads as unset.
+  Status checks never decrypt and never return values.
+- **Input:** Settings only. The pack detail shows each declared secret
+  (label, destination hosts, set/unset) with a password input; the value
+  is cleared from the DOM before the IPC call completes and is never kept
+  in renderer state. Host-renderer-only IPC
+  (`modulePackSecretStatus/Set/Clear`) is not on the pack bridge; main
+  re-derives authorization from its own scan (valid, enabled, fully
+  granted, declared id; deletion only requires a valid pack declaring
+  the id, so it works while disabled or unconsented) and never trusts
+  renderer-supplied permission
+  data. The consent dialog states that secrets are stored for traffic to
+  the declared hosts only and the pack itself cannot read them, listing
+  each secret name and its hosts; the settings note says protection is
+  per Windows user account and same-account programs may extract values.
+- **Lifecycle:** consent revoke, uninstall and "delete data" delete all
+  of the pack's secrets. Replacement (and re-grant) deletes ids removed
+  from the declaration and ids whose hosts shrank below the previously
+  granted hosts, so a value never silently follows a narrower or
+  re-added destination; widening under fresh consent keeps the value.
+  A fresh import deletes any pre-existing entries for the id (no consent
+  continuity, orphan values must not resurrect). Installer rollback
+  restores the exact ciphertext snapshot.
+- **Next (M4a-2):** header injection into `network.fetch` for the bound
+  hosts, with live grant/host re-checks around `resolve`. Basic
+  authentication and query/body injection are not supported (see
+  open-questions). Per-module permission granularity stays deferred.
 
 ## Example manifest (two modules)
 

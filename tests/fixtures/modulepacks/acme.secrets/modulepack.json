@@ -1,0 +1,23 @@
+{
+  "apiVersion": 1,
+  "description": { "en": "Secrets declaration fixture", "ja": "シークレット宣言フィクスチャ" },
+  "id": "acme.secrets",
+  "modules": [
+    {
+      "entry": "modules/panel.js",
+      "id": "panel",
+      "title": { "en": "Secrets Panel", "ja": "シークレットパネル" }
+    }
+  ],
+  "name": { "en": "Acme Secrets", "ja": "Acme シークレット" },
+  "network": { "hosts": ["api.example.com"] },
+  "permissions": ["network", "secrets"],
+  "secrets": [
+    {
+      "hosts": ["api.example.com"],
+      "id": "api_key",
+      "label": { "en": "API key", "ja": "APIキー" }
+    }
+  ],
+  "version": "1.0.0"
+}

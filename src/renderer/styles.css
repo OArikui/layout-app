@@ -219,3 +219,14 @@ body.chrome-hidden .area.maximized { border-radius: 0; border: none; }
 .modulepack-import-detail-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .modulepack-import-warning { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-warning); border-radius: var(--radius); color: var(--c-warning); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .modulepack-import-warning--danger { border-color: var(--c-danger); color: var(--c-danger); }
+.modulepack-secrets { padding: 0 var(--sp-3) var(--sp-3); border-top: 1px solid var(--c-border); display: flex; flex-direction: column; gap: var(--sp-2); }
+.modulepack-secrets-title { font-weight: 600; font-size: 11px; color: var(--c-text-dim); padding-top: var(--sp-2); }
+.modulepack-secrets-note, .modulepack-secrets-protection { font-size: 11px; color: var(--c-warning); overflow-wrap: anywhere; }
+.modulepack-secrets-protection { color: var(--c-text-dim); }
+.modulepack-secret-row { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.modulepack-secret-label { color: var(--c-text); font-weight: 600; overflow-wrap: anywhere; }
+.modulepack-secret-hosts { color: var(--c-text-dim); overflow-wrap: anywhere; }
+.modulepack-secret-status { color: var(--c-text-dim); }
+.modulepack-secret-status[data-secret-set='true'] { color: var(--c-highlight); }
+.modulepack-secret-controls { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.modulepack-secret-input { flex: 1; min-width: 160px; }

@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1〜M3c-5 実装済み）
+## 8. モジュール / モジュールパック設計（M1〜M3c-5、M4a-1 実装済み）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -493,6 +493,35 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   パック毎 10/分、3 回連続キャンセルで 30 秒 `rate-limited`。表示中の
   停止は結果破棄（`disposed`）、onUnload で全ハンドル失効。ログは
   packId/op/ハンドル先頭 6 文字/バイト数のみ。
+
+
+**M4a-1 実装済み: `secrets`（APIキー保管の基盤。注入は M4a-2）**:
+
+- 権限 `secrets`（`network` 必須）。マニフェスト `secrets[]`（最大 8 件、
+  id は `/^[a-z][a-z0-9_-]{0,31}$/` 一意、ja/en ラベル、送信先ホスト
+  1〜8 件で宣言済み `network.hosts` のサブセット）を宣言時のみ必須とする。
+  grant に `secrets: [{id, hosts}]`（id 昇順・hosts ソート済み）を記録し、
+  宣言 ⊆ 付与でなければ実行不可（追加・ホスト拡大は再同意）。同意の
+  期待値照合（A0）にも secrets を含める。
+- 保管は main の `src/main/modulepack-secrets.ts`。`modulepack.secrets.<packId>.json`
+  に `{version:1, entries:{id: base64(safeStorage.encryptString(value))}}` を
+  即時・原子的（temp + rename）に書く。app ready 後かつ
+  `isEncryptionAvailable()` が真、Linux では backend が `basic_text` /
+  `unknown` でない場合のみ利用可。それ以外は `unavailable` で保存しない
+  （削除だけは常時可能）。破損ファイルは未設定扱いでバックアップせず削除。
+  復号は注入時の `resolve()` のみ・キャッシュなし、復号失敗はエントリ削除
+  して未設定扱い。状態確認は復号せず有無のみ返す。
+- 入力は設定画面のみ（pack 詳細の「シークレット」欄。password 入力、保存前に
+  DOM から値を消す）。IPC は host renderer 専用で pack ブリッジには出さない。
+  main が自分のスキャンから有効・有効化済み・同意済み・宣言 id を確認する
+  （削除だけは有効な pack が id を宣言していればよく、無効化中・未同意でも可能）。
+  同意ダイアログに各シークレット名・送信先ホストと「pack自身は値を読め
+  ません」を表示。注意書きは Windows ユーザーアカウント単位の保護である旨。
+- ライフサイクル: 同意取り消し・アンインストール・データ削除で全削除。
+  置換/再同意では宣言から消えた id とホスト縮小で grant と合わなくなった
+  id を削除（拡大は同意のもとで保持）。新規インポートは既存エントリを全削除。
+- 未実装（M4a-2）: `network.fetch` への注入、`secrets.has` 等のパック向け
+  API。Basic 認証・クエリ/ボディ注入は非対応（open-questions）。
 
 **未実装（将来）**: フォルダ選択・バイナリ・読み書き両用ハンドル・
 ハンドルの永続化、より強い隔離（別プロセス等）。

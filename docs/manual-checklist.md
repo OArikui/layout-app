@@ -197,6 +197,16 @@ module layout and an invalid pack folder if checking diagnostics.
   confirm further reads/writes fail and the module stops; re-granting in the
   same launch shows the restart placeholder and old handles stay invalid
   after restart. Check ja and en dialog titles and permission wording.
+- [ ] **Secrets storage with real DPAPI (M4a-1).** On the real Windows machine,
+  hand-place or import a consented `network` + `secrets` pack. Settings >
+  Module packs shows the シークレット section (label, destination hosts,
+  未設定, protection note). Enter a dummy API key and save: status becomes
+  設定済み, the input is empty, and
+  `<data>/modulepacks/modulepack.secrets.<packId>.json` contains no
+  plaintext. Restart the app: status is still 設定済み. Delete the secret:
+  status returns to 未設定 and the file/entry is gone. Save again, then
+  revoke consent (and separately uninstall): the secrets file is deleted.
+  Check ja and en wording.
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
       writes beyond each limit fail with `quota-exceeded` and existing data stays

@@ -287,7 +287,7 @@ const ja = {
   'settings.modulepacks.uninstall': 'アンインストール',
   'settings.modulepacks.uninstallTitle': 'モジュールパックをアンインストール',
   'settings.modulepacks.uninstallConfirm':
-    '「{name}」をアンインストールします。このパックの設定と専用ストレージのデータも削除されます。レイアウトは保持され、保存されたモジュールは次回起動時に欠落プレースホルダとして表示されます。反映には再起動が必要です。',
+    '「{name}」をアンインストールします。このパックの設定と専用ストレージのデータ、保存済みシークレットも削除されます。レイアウトは保持され、保存されたモジュールは次回起動時に欠落プレースホルダとして表示されます。反映には再起動が必要です。',
   'settings.modulepacks.uninstallConfirmLabel': 'アンインストール',
   'settings.modulepacks.uninstallSuccess': '「{name}」をアンインストールしました。反映には再起動が必要です。',
   'settings.modulepacks.import.confirmTitle': 'モジュールパックをインポート',
@@ -374,6 +374,30 @@ const ja = {
   'settings.modulepacks.permission.storage': '専用ストレージ',
   'settings.modulepacks.permission.network': 'ネットワーク（宣言したホストとの HTTPS 通信）',
   'settings.modulepacks.permission.files': 'ユーザーが選んだファイルの読み書き（選択ダイアログ経由のみ）',
+  'settings.modulepacks.permission.secrets':
+    'シークレットを保管し、宣言ホストへの通信にのみ使用（pack自身は値を読めません）',
+  'settings.modulepacks.secrets': 'シークレット',
+  'settings.modulepacks.secretsHosts': '送信先ホスト',
+  'settings.modulepacks.secretsSet': '設定済み',
+  'settings.modulepacks.secretsUnset': '未設定',
+  'settings.modulepacks.secretsPlaceholder': '値を入力',
+  'settings.modulepacks.secretsSave': '保存',
+  'settings.modulepacks.secretsClear': '削除',
+  'settings.modulepacks.secretsProtection':
+    'このPCのWindowsユーザーアカウントで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
+  'settings.modulepacks.secretsUnavailable':
+    'この環境ではOSによる暗号化が利用できないため、シークレットを保存できません。',
+  'settings.modulepacks.secretsConsentRequired':
+    '実行を許可し、有効化するとシークレットを設定できます。',
+  'settings.modulepacks.secretsSaved': 'シークレットを保存しました。',
+  'settings.modulepacks.secretsCleared': 'シークレットを削除しました。',
+  'settings.modulepacks.secretsSaveFailed': 'シークレットを保存できませんでした。',
+  'settings.modulepacks.secretsClearFailed': 'シークレットを削除できませんでした。',
+  'settings.modulepacks.secretsInvalid': '値が不正です（1〜4096文字、制御文字なし）。',
+  'settings.modulepacks.consent.secretsNote':
+    'シークレットの追加、または送信先ホストの拡大には、再度同意が必要です。値は設定画面でのみ入力でき、pack自身は読み取れません。',
+  'settings.modulepacks.import.secrets': 'シークレット',
+  'settings.modulepacks.import.addedSecrets': '新たに追加・拡大されるシークレット',
   'modulepack.files.openTitle': '{name} — ファイルを開く',
   'modulepack.files.saveTitle': '{name} — ファイルを保存',
   'settings.modulepacks.networkHosts': '許可ホスト',
@@ -384,7 +408,7 @@ const ja = {
   'settings.modulepacks.deleteData': 'データを削除',
   'settings.modulepacks.deleteDataTitle': 'パックのデータを削除',
   'settings.modulepacks.deleteDataConfirm':
-    '「{name}」の専用ストレージのデータを削除します。元に戻せません。',
+    '「{name}」の専用ストレージのデータと保存済みシークレットを削除します。元に戻せません。',
   'settings.modulepacks.deleteDataSuccess': '「{name}」のデータを削除しました。',
   'settings.modulepacks.deleteDataFailed': 'データを削除できませんでした。',
   'settings.modulepacks.assets': 'アセット',
@@ -715,7 +739,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.uninstall': 'Uninstall',
   'settings.modulepacks.uninstallTitle': 'Uninstall Module Pack',
   'settings.modulepacks.uninstallConfirm':
-    'Uninstall "{name}"? Its settings and private storage data will also be deleted. Layouts are preserved, and saved modules appear as missing placeholders after the next start. Restart required to apply.',
+    'Uninstall "{name}"? Its settings, private storage data and stored secrets will also be deleted. Layouts are preserved, and saved modules appear as missing placeholders after the next start. Restart required to apply.',
   'settings.modulepacks.uninstallConfirmLabel': 'Uninstall',
   'settings.modulepacks.uninstallSuccess': 'Uninstalled "{name}". Restart required to apply.',
   'settings.modulepacks.import.confirmTitle': 'Import Module Pack',
@@ -802,6 +826,31 @@ const en: Record<Key, string> = {
   'settings.modulepacks.permission.network': 'Network (HTTPS to declared hosts)',
   'settings.modulepacks.permission.files':
     'Read/write user-chosen files (via the file picker only)',
+  'settings.modulepacks.permission.secrets':
+    'Store secrets and use them only for traffic to declared hosts (the pack itself cannot read the values)',
+  'settings.modulepacks.secrets': 'Secrets',
+  'settings.modulepacks.secretsHosts': 'Destination hosts',
+  'settings.modulepacks.secretsSet': 'Set',
+  'settings.modulepacks.secretsUnset': 'Not set',
+  'settings.modulepacks.secretsPlaceholder': 'Enter value',
+  'settings.modulepacks.secretsSave': 'Save',
+  'settings.modulepacks.secretsClear': 'Delete',
+  'settings.modulepacks.secretsProtection':
+    "Protected by this PC's Windows user account. Other programs running under the same account may be able to extract the values.",
+  'settings.modulepacks.secretsUnavailable':
+    'OS-backed encryption is unavailable in this environment, so secrets cannot be stored.',
+  'settings.modulepacks.secretsConsentRequired':
+    'Allow execution and enable the pack to configure its secrets.',
+  'settings.modulepacks.secretsSaved': 'Secret saved.',
+  'settings.modulepacks.secretsCleared': 'Secret deleted.',
+  'settings.modulepacks.secretsSaveFailed': 'Could not save the secret.',
+  'settings.modulepacks.secretsClearFailed': 'Could not delete the secret.',
+  'settings.modulepacks.secretsInvalid':
+    'Invalid value (1-4096 characters, no control characters).',
+  'settings.modulepacks.consent.secretsNote':
+    'Adding a secret or widening its destination hosts requires consent again. Values are entered only in Settings and the pack itself cannot read them.',
+  'settings.modulepacks.import.secrets': 'Secrets',
+  'settings.modulepacks.import.addedSecrets': 'Newly added or widened secrets',
   'modulepack.files.openTitle': '{name} — Open a file',
   'modulepack.files.saveTitle': '{name} — Save a file',
   'settings.modulepacks.networkHosts': 'Allowed hosts',
@@ -812,7 +861,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.deleteData': 'Delete data',
   'settings.modulepacks.deleteDataTitle': 'Delete pack data',
   'settings.modulepacks.deleteDataConfirm':
-    'Delete the private storage data of "{name}"? This cannot be undone.',
+    'Delete the private storage data and stored secrets of "{name}"? This cannot be undone.',
   'settings.modulepacks.deleteDataSuccess': 'Deleted the data of "{name}".',
   'settings.modulepacks.deleteDataFailed': 'Could not delete the data.',
   'settings.modulepacks.assets': 'Assets',

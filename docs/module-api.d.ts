@@ -1,6 +1,10 @@
 /**
- * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4, files M3c-5). Copy this file into a pack for editor types;
- * the runtime object is the `api` argument passed to `activate(api)`.
+ * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4, files M3c-5,
+ * secrets storage foundation M4a-1). Copy this file into a pack for editor
+ * types; the runtime object is the `api` argument passed to `activate(api)`.
+ * Secrets (M4a-1) are manifest-declared and entered in Settings only; the
+ * pack cannot read values and there is no runtime secrets API yet
+ * (`secrets.has` and network.fetch injection are M4a-2).
  * See docs/module-api.md for the full description.
  */
 

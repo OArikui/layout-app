@@ -37,17 +37,24 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackDeleteDataResult,
   ModulePackImportSummary,
+  ModulePackSecretWriteResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
   ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import {
   compareSemver,
+  declaredSecretGrants,
   isSafePackPath,
   MODULE_PACK_MANIFEST_FILE,
   parseModulePack,
+  secretIdsToKeep,
 } from '../shared/modulepack';
-import type { ModulePackManifest, PackPermission } from '../shared/modulepack';
+import type {
+  ModulePackManifest,
+  ModulePackSecretGrant,
+  PackPermission,
+} from '../shared/modulepack';
 import type { ModulePackGrant } from '../shared/modulepack-consent';
 import { readModulePackManifestFromDir, scanModulePacks } from './modulepacks';
 import { createModulePackQueue } from './modulepack-state';
@@ -227,6 +234,7 @@ export interface ModulePackInstallerOptions {
     permissions: readonly PackPermission[],
     version: string,
     hosts: readonly string[],
+    secrets: readonly ModulePackSecretGrant[],
   ) => Promise<ModulePackSetEnabledResult>;
   /** Removes execution consent for an uninstalled pack (caller holds the queue). */
   readonly clearGrant: (packId: string) => Promise<ModulePackSetEnabledResult>;
@@ -246,6 +254,23 @@ export interface ModulePackInstallerOptions {
     packId: string,
     text: string | null,
   ) => Promise<ModulePackDeleteDataResult>;
+  /** Stored-secrets snapshot so a rolled-back import/uninstall keeps them (M4a-1). */
+  readonly snapshotSecrets?: (packId: string) => Promise<string | null>;
+  /**
+   * Deletes stored secrets whose id is not kept: every entry on a fresh
+   * import (no consent continuity), and removed/narrowed ids on replacement.
+   * Caller holds the queue.
+   */
+  readonly pruneSecrets?: (
+    packId: string,
+    keepIds: ReadonlySet<string>,
+  ) => Promise<ModulePackSecretWriteResult>;
+  /** Deletes all stored secrets on uninstall (caller holds the queue). */
+  readonly deleteSecrets?: (packId: string) => Promise<ModulePackSecretWriteResult>;
+  readonly restoreSecrets?: (
+    packId: string,
+    text: string | null,
+  ) => Promise<ModulePackSecretWriteResult>;
   /**
    * Called inside the queue after a replacement or uninstall has committed,
    * so the caller can stop serving and unload running instances live
@@ -939,6 +964,17 @@ export function createModulePackInstaller(
     }
   }
 
+  async function restoreSecretsWithWarning(packId: string, text: string | null): Promise<void> {
+    try {
+      const result = await options.restoreSecrets?.(packId, text);
+      if (result !== undefined && !result.ok) {
+        console.warn('could not restore stored secrets snapshot');
+      }
+    } catch {
+      console.warn('could not restore stored secrets snapshot');
+    }
+  }
+
   function backupPath(kind: 'r' | 'u', folderName: string): string {
     // The kind letter lets startup cleanup tell a replacement backup (restore
     // if the pack folder is gone) from an uninstall backup (always delete).
@@ -1026,6 +1062,7 @@ export function createModulePackInstaller(
       let existingVersion: string | null = null;
       let existingPermissions: PackPermission[] = [];
       let existingNetworkHosts: string[] = [];
+      let existingSecrets: ModulePackSecretGrant[] = [];
       if (existingDirName !== null) {
         const targetPath = join(packsDir, existingDirName);
         let targetStats;
@@ -1047,6 +1084,9 @@ export function createModulePackInstaller(
         existingNetworkHosts = existingManifest.ok
           ? [...(existingManifest.manifest.network?.hosts ?? [])].sort()
           : [];
+        existingSecrets = existingManifest.ok
+          ? declaredSecretGrants(existingManifest.manifest.secrets)
+          : [];
       }
       const downgrade =
         existingVersion !== null && compareSemver(manifest.version, existingVersion) < 0;
@@ -1061,10 +1101,16 @@ export function createModulePackInstaller(
         moduleCount: manifest.modules.length,
         permissions: manifest.permissions ?? [],
         networkHosts: [...(manifest.network?.hosts ?? [])].sort(),
+        secrets: (manifest.secrets ?? []).map((secret) => ({
+          id: secret.id,
+          label: { ja: secret.label.ja, en: secret.label.en },
+          hosts: [...secret.hosts].sort(),
+        })),
         replacesExisting,
         existingVersion,
         existingPermissions,
         existingNetworkHosts,
+        existingSecrets,
         downgrade,
       };
       const stagingPackDir = resolveInside(stagingRoot, manifest.id);
@@ -1140,18 +1186,53 @@ export function createModulePackInstaller(
         // folder is in place: writing first would silently enable a pack
         // whose install then failed. If either write fails, roll the folder
         // back to staging.
+        const rollbackFresh = async (): Promise<boolean> => {
+          try {
+            await rename(target, item.stagingPackDir);
+            moved = false;
+            return true;
+          } catch {
+            return false;
+          }
+        };
         const previousGrant = await options.snapshotGrant(item.packId);
+        // A fresh import has no consent continuity: any stored secrets for
+        // this id are orphans from a removed pack and are deleted, never
+        // resurrected under the new consent. Snapshot first so a failed
+        // install restores the exact prior state.
+        let previousSecrets: string | null = null;
+        try {
+          previousSecrets = (await options.snapshotSecrets?.(item.packId)) ?? null;
+        } catch {
+          if (!(await rollbackFresh())) {
+            throw new ModulePackImportError(
+              'commit-failed',
+              'pack was installed but its consent could not be recorded',
+            );
+          }
+          throw new ModulePackImportError('state-write-failed');
+        }
+        const pruneResult = await options.pruneSecrets?.(item.packId, new Set());
+        if (pruneResult !== undefined && !pruneResult.ok) {
+          await restoreSecretsWithWarning(item.packId, previousSecrets);
+          if (!(await rollbackFresh())) {
+            throw new ModulePackImportError(
+              'commit-failed',
+              'pack was installed but its consent could not be recorded',
+            );
+          }
+          throw new ModulePackImportError('state-write-failed');
+        }
         const grantResult = await options.recordGrant(
           item.packId,
           item.summary.permissions,
           item.summary.version,
           item.summary.networkHosts,
+          item.summary.secrets.map((secret) => ({ id: secret.id, hosts: secret.hosts })),
         );
         if (!grantResult.ok) {
-          try {
-            await rename(target, item.stagingPackDir);
-            moved = false;
-          } catch {
+          await restoreSecretsWithWarning(item.packId, previousSecrets);
+          if (!(await rollbackFresh())) {
             throw new ModulePackImportError(
               'commit-failed',
               'pack was installed but its consent could not be recorded',
@@ -1162,10 +1243,8 @@ export function createModulePackInstaller(
         const stateResult = await options.removeDisabled(item.packId);
         if (!stateResult.ok) {
           await restoreGrantWithWarning(item.packId, previousGrant);
-          try {
-            await rename(target, item.stagingPackDir);
-            moved = false;
-          } catch {
+          await restoreSecretsWithWarning(item.packId, previousSecrets);
+          if (!(await rollbackFresh())) {
             throw new ModulePackImportError(
               'commit-failed',
               'pack was installed but its disabled state could not be cleared',
@@ -1185,6 +1264,15 @@ export function createModulePackInstaller(
       const currentVersion = existingManifest.ok ? existingManifest.manifest.version : null;
       if (currentVersion !== item.summary.existingVersion) {
         throw new ModulePackImportError('target-changed');
+      }
+      // Snapshot grant + stored secrets before anything moves, so pruning
+      // (removed/narrowed secret ids) can roll back exactly.
+      const previousGrant = await options.snapshotGrant(item.packId);
+      let previousSecrets: string | null = null;
+      try {
+        previousSecrets = (await options.snapshotSecrets?.(item.packId)) ?? null;
+      } catch {
+        throw new ModulePackImportError('state-write-failed');
       }
       const backup = backupPath('r', existingDirName);
       try {
@@ -1209,16 +1297,31 @@ export function createModulePackInstaller(
           restored ? 'old pack folder was restored' : 'old pack folder remains in backup staging',
         );
       }
-      // Replace the old grant with one for the new manifest version and
-      // permissions before deleting the old folder. On failure the old folder
-      // is restored and the previous grant is recovered from its manifest.
-      const grantResult = await options.recordGrant(
+      // Prune stored secrets the new declaration no longer covers (removed
+      // id, narrowed/swapped hosts, or no previous secrets grant), then
+      // replace the old grant with one for the new manifest before deleting
+      // the old folder. On failure the old folder and the exact secrets
+      // snapshot are restored.
+      const declaredSecrets = item.summary.secrets.map((secret) => ({
+        id: secret.id,
+        hosts: secret.hosts,
+      }));
+      const pruneResult = await options.pruneSecrets?.(
         item.packId,
-        item.summary.permissions,
-        item.summary.version,
-        item.summary.networkHosts,
+        secretIdsToKeep(previousGrant?.secrets, declaredSecrets),
       );
+      const grantResult =
+        pruneResult !== undefined && !pruneResult.ok
+          ? { ok: false as const, reason: 'write-failed' as const }
+          : await options.recordGrant(
+              item.packId,
+              item.summary.permissions,
+              item.summary.version,
+              item.summary.networkHosts,
+              declaredSecrets,
+            );
       if (!grantResult.ok) {
+        await restoreSecretsWithWarning(item.packId, previousSecrets);
         let rolledBack = false;
         try {
           await rename(target, item.stagingPackDir);
@@ -1298,6 +1401,12 @@ export function createModulePackInstaller(
     // hidden leftover that startup cleanup removes.
     const previousGrant = await options.snapshotGrant(packId);
     const previousData = (await options.snapshotPackData?.(packId)) ?? null;
+    let previousSecrets: string | null;
+    try {
+      previousSecrets = (await options.snapshotSecrets?.(packId)) ?? null;
+    } catch {
+      return failure('state-write-failed');
+    }
     const backup = backupPath('u', packId);
     try {
       await options.hooks?.beforeUninstallBackup?.(target, backup);
@@ -1330,6 +1439,23 @@ export function createModulePackInstaller(
       await restoreGrantWithWarning(packId, previousGrant);
       return failure('state-write-failed');
     }
+    // Stored secrets are deleted with the pack (M4a-1), before the disabled
+    // entry so a failure still rolls back folder + grant + data + secrets.
+    const secretsResult = await options.deleteSecrets?.(packId);
+    if (secretsResult !== undefined && !secretsResult.ok) {
+      try {
+        await rename(backup, target);
+      } catch (error) {
+        console.warn('could not restore module pack after secrets deletion failure', error);
+        return failure('fs-error');
+      }
+      await restoreGrantWithWarning(packId, previousGrant);
+      const restoredData = await options.restorePackData?.(packId, previousData);
+      if (restoredData !== undefined && !restoredData.ok) {
+        console.warn(`could not restore module pack data for ${packId} (${restoredData.reason})`);
+      }
+      return failure('state-write-failed');
+    }
     const stateResult = await options.removeDisabled(packId);
     if (!stateResult.ok) {
       try {
@@ -1343,6 +1469,7 @@ export function createModulePackInstaller(
       if (restored !== undefined && !restored.ok) {
         console.warn(`could not restore module pack data for ${packId} (${restored.reason})`);
       }
+      await restoreSecretsWithWarning(packId, previousSecrets);
       return failure('state-write-failed');
     }
     try {
