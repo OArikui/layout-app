@@ -62,7 +62,7 @@ export function modulePackAssetMimeType(path: string): string | null {
     : null;
 }
 
-/** M3 permission vocabulary (declarations only). File/network permissions arrive in M3c. */
+/** M3 permission vocabulary. `files` is still reserved (M3c-5); the rest are live. */
 export const PACK_PERMISSIONS = ['commands', 'settings', 'storage', 'network'] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];
 export const RESERVED_PACK_PERMISSIONS = ['files'] as const;

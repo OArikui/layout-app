@@ -30,6 +30,10 @@ export function isValidNetworkHost(value: unknown): value is string {
   // An all-numeric dotted name is an IPv4 literal (or a malformed one);
   // either way it is not a declarable host name.
   if (labels.every((label) => /^[0-9]+$/.test(label))) return false;
+  // The final label (TLD) must start with a letter, as every real TLD does.
+  // This also keeps number-like names (0x7f.0.0.1) out of declarations,
+  // grants and consent dialogs, not just out of request URLs.
+  if (!/^[a-z]/.test(labels[labels.length - 1] ?? '')) return false;
   for (const label of labels) {
     if (!HOST_LABEL_RE.test(label)) return false;
   }

@@ -16,6 +16,8 @@ describe('isValidNetworkHost', () => {
       'a.b',
       'xn--n3h.example.com',
       'api-v2.example.co.jp',
+      'example.co.jp',
+      'example.xn--p1ai',
       '123.example.com',
       `${'a'.repeat(63)}.example.com`,
     ]) {
@@ -54,6 +56,11 @@ describe('isValidNetworkHost', () => {
       '192.0.2.1',
       '999.1.1.1',
       '1.2.3.4.5',
+      // Number-like final labels are not real TLDs.
+      '0x7f.0.0.1',
+      '1.2.3.4x',
+      'example.123',
+      'a.1a',
       '::1',
       '[::1]',
       'localhost',
@@ -218,10 +225,21 @@ describe('classifyAddress', () => {
       'fe80::1',
       'febf::1',
       'ff02::1',
+      // IPv4-compatible (deprecated), local NAT64, discard, Teredo,
+      // documentation and deprecated site-local ranges.
+      '::7f00:1', // ::127.0.0.1
+      '::808:808',
+      '64:ff9b:1::1',
+      '100::1',
+      '2001::1',
+      '2001:db8::1',
+      'fec0::1',
+      'febf:ffff::1',
+      'feff:ffff::1',
     ]) {
       expect(classifyAddress(ip), ip).toBe('blocked');
     }
-    for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888', 'fbff::1', 'fec0::1']) {
+    for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888', 'fbff::1']) {
       expect(classifyAddress(ip), ip).toBe('public');
     }
   });

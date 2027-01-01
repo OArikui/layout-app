@@ -223,8 +223,8 @@
     "networkHost": {
       "type": "string",
       "maxLength": 253,
-      "pattern": "^(?![0-9]+(?:\\.[0-9]+)+$)(?![a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:local|localhost|internal)$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
-      "description": "Exact lowercase ASCII host name: no wildcard, port, scheme, path, IP literal, localhost, or .local/.localhost/.internal suffix."
+      "pattern": "^(?![0-9]+(?:\\.[0-9]+)+$)(?![a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:local|localhost|internal)$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "Exact lowercase ASCII host name whose final label starts with a letter: no wildcard, port, scheme, path, IP literal, localhost, or .local/.localhost/.internal suffix."
     },
     "network": {
       "type": "object",

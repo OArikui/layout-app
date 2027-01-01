@@ -753,6 +753,10 @@ function buildParityCorpus(): {
       raw.permissions = ['network'];
       raw.network = { hosts: ['b.example.com', 'a.example.co.jp'] };
     }),
+    manifestCase('network host punycode tld', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['example.xn--p1ai'] };
+    }),
     manifestCase('assets without permissions', (raw) => {
       delete raw.permissions;
       raw.assets = ['assets/icon.png'];
@@ -1104,6 +1108,22 @@ function buildParityCorpus(): {
     manifestCase('network host with port', (raw) => {
       raw.permissions = ['network'];
       raw.network = { hosts: ['api.example.com:443'] };
+    }),
+    manifestCase('network host number-like tld hex', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['0x7f.0.0.1'] };
+    }),
+    manifestCase('network host number-like tld suffix', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['1.2.3.4x'] };
+    }),
+    manifestCase('network host numeric tld', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['example.123'] };
+    }),
+    manifestCase('network host digit-led tld', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['a.1a'] };
     }),
     manifestCase('network unknown field', (raw) => {
       raw.permissions = ['network'];
