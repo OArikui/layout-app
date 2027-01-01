@@ -1,6 +1,8 @@
 # ADR-0010: Module packs: pack registry, manifest, distribution and naming
 
-- Status: accepted (2026-12-20, M1)
+- Status: accepted (2026-12-20, M1); implemented through M3c-5 for v0.3.0
+  (loader, import/uninstall, consent, sandboxed iframe runtime, live
+  revocation, storage, network, files; see implementation notes below)
 - Context: the UI called a window feature an “editor / エディタ”. Extending the
   app means adding new window features, and they need a distributable unit that
   can group several features and carry metadata, settings and later services.

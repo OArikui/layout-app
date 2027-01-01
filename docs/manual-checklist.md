@@ -1,4 +1,4 @@
-# Manual checklist (v0.2.x)
+# Manual checklist
 
 These are the checks from the v0.2.0 GUI verification report that could not be made deterministic
 as automated Playwright/unit tests. Run them on **Windows 10/11** with a real keyboard and IME
@@ -66,6 +66,13 @@ unchecked items visible in the release PR until the owner has verified them.
       dialogs must stay inside the screen.
 
 ## Module packs (M2a loader / M2b enable-disable / M2c import-uninstall)
+
+### v0.3.0必須: import / consent / execution / live revocation, storage, network, files
+
+The items from **Import archive or folder** through **User-chosen files
+(M3c-5)** below are required for v0.3.0, together with the additional
+v0.3.0 items after them and the basic smoke items at the end of this
+file.
 
 Use a temporary data folder (`LAYOUTAPP_DATA`) and create
 `<data>/modulepacks/acme.tools/modulepack.json` plus the declared entry file (for example
@@ -190,6 +197,19 @@ module layout and an invalid pack folder if checking diagnostics.
   confirm further reads/writes fail and the module stops; re-granting in the
   same launch shows the restart placeholder and old handles stay invalid
   after restart. Check ja and en dialog titles and permission wording.
+- [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
+      the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
+      writes beyond each limit fail with `quota-exceeded` and existing data stays
+      readable; Settings usage matches the stored total.
+- [ ] **Network non-public refusal (v0.3.0必須).** With a consented `network` pack,
+      request a declared host that resolves to a private/loopback address (or a
+      hand-edited manifest host such as an IP literal / `localhost`): the pack is
+      rejected at declaration/consent or the fetch fails with `host-not-allowed`
+      and no connection is made.
+- [ ] **Files ADS and reserved names (v0.3.0必須).** With a consented `files` pack,
+      try saving as `note.txt:stream`, `CON.txt`, and a name ending in a dot or
+      space: each is refused (`path-denied` / `invalid-params`) and no file is
+      created.
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)
@@ -212,3 +232,12 @@ module layout and an invalid pack folder if checking diagnostics.
 - [ ] **Uninstall keeps data.** Run the uninstaller, confirm the message says the data folder and
       `location.json` are kept, finish uninstalling, and verify the data folder still exists. A
       silent uninstall (`/S`) must not show the confirmation.
+
+## v0.3.0必須: basic smoke (0.2.0 behavior)
+
+- [ ] **Split/join and settings.** Split and join areas by corner drag, open
+      Settings (`Ctrl+,`), change language ja/en and a theme/appearance
+      setting, and confirm the UI updates immediately in both languages.
+- [ ] **Restart restore.** Quit normally and relaunch with the same data
+      folder: layout, workspaces, settings and language are restored as
+      left.

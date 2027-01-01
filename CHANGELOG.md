@@ -5,7 +5,90 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - Unreleased
+
+Module packs can now run code. A pack you import (or explicitly allow in
+Settings) executes in a sandboxed iframe with no direct access to the host,
+and reaches capabilities only through declared, consented permissions:
+commands/settings, private storage, HTTPS to declared hosts only, and
+read/write of files you pick yourself. Revoking consent, disabling,
+uninstalling or replacing a pack stops its running modules immediately.
+Also new: system tray with close-to-tray, and resource-saving modes for
+hidden windows. Builds remain **unsigned**; SmartScreen may warn
+("Windows protected your PC") — only bypass it for builds you trust.
+
+### Added
+
+- Module pack runtime: consented packs run one sandboxed iframe per area
+  (`sandbox="allow-scripts"`, opaque origin, no preload) served over the
+  privileged `lmpack://` protocol (declared files only, per-pack token,
+  strict CSP). Bridge API v1 over a transferred MessagePort with SDK
+  `activate(api)`: free-form UI, `commands`, read-only own `settings`,
+  theme/lang/visibility/dispose events, and real manifest `keymap[]`
+  registration. See `docs/module-api.md` / `docs/module-api.d.ts`
+  (`apiVersion` stays `1`).
+- Module pack management: read-only loader with diagnostics, Settings pane
+  with enable/disable, folder/`.lmpack` zip import (confirmation,
+  replacement/downgrade warnings, rollback) and uninstall, manifest
+  `assets` and declared `permissions` with schema/validator parity.
+- Execution consent: import confirmation counts as consent; hand-placed
+  packs need explicit allowance in Settings. Grants are version-bound,
+  record granted permissions and network hosts, and are cross-checked
+  against what the consent dialog showed (`changed` records nothing).
+- Live revocation: revoke/disable/uninstall/replace stop running modules
+  in every window at once and stop `lmpack://` serving; granting,
+  enabling and fresh imports still apply after restart.
+- `storage` permission: per-module private storage with quotas
+  (value 256 KiB, 512 keys/module, 5 MiB/pack), usage display and
+  confirmed data deletion in Settings; uninstall deletes the data.
+- `network` permission: declared hosts only (1-8 exact host names, adding
+  a host requires re-consent). `network.fetch` is proxied by main with
+  DNS validation, connection pinned to a validated public IP,
+  certificate verification by host name, no cookies/cache, redirect
+  revalidation, size/timeout/rate limits and abort on unload. System
+  proxy and internal CAs are not supported.
+- `files` permission: read/write of user-chosen files only. Main runs
+  the native dialog and returns an opaque launch-only handle; paths are
+  never exposed to packs. UTF-8 text up to 1 MiB, protected directories
+  (data/install) and executable save extensions refused.
+- System tray and close-to-tray (default on), single-instance restore,
+  `Ctrl+Q` quit, hard-exit fallback for a stuck graceful quit.
+- Resource saving: `ready` / `balanced` / `saver` / `custom` modes,
+  hidden-window release/priority/cache/timer controls, window geometry
+  persistence and an `appMetrics` monitor.
+
+### Changed
+
+- Closing the main window now hides it to the tray by default
+  (Settings > General; quit from the tray menu or `Ctrl+Q`).
+- Manifest permission vocabulary is now `commands` / `settings` /
+  `storage` / `network` / `files`; the provisional M1 vocabulary is
+  rejected. Unconsented packs show a consent-required placeholder
+  instead of running.
+
+### Security
+
+- Pack code never runs without explicit, version-bound consent, and
+  every side-effecting capability re-checks the current grant in main,
+  so revocation cuts access immediately.
+- Forwarded keydowns from a module iframe are treated as untrusted:
+  pinned to the sending module's area, allowlisted host commands only,
+  chord/F-key only, rate-limited. Cross-pack asset reads are refused
+  (per-launch per-pack token + Referer check).
+- Network requests cannot reach private/loopback/link-local addresses
+  (including IPv4-mapped/NAT64/6to4 forms), cannot set
+  Host/Cookie/Origin and similar headers, and never send or store
+  cookies. File handles are pack+module bound and re-verified against
+  symlink swaps on every operation.
+
+### Fixed
+
+- Single-top-level-folder `.lmpack` archives with `modulepack.json`
+  directly inside are auto-unwrapped on import.
+- Storage writes are flushed before quit even when quitting from the
+  last window close, so the debounce window no longer loses data.
+
+### Implementation notes
 
 - T15: system tray and close-to-tray. Closing the main window hides it to the tray
   by default (Settings > General > close-to-tray, default true, ja/en). Added the
@@ -308,10 +391,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (M3c-5 notes), DESIGN §8, module-api (md + d.ts), README, manual
   checklist, E2E coverage and open questions.
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-19
 
 Release preparation for v0.2.0: version bump, documentation refresh, keymap table test, release process,
-third-party notices. **No tag or GitHub Release has been created.**
+third-party notices.
 
 - License: the project is now GPL-3.0-or-later.
 

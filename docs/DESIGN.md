@@ -1,6 +1,6 @@
 # レイアウトアプリ 設計書(Electron 版)
 
-最終更新: 2026-12-24（M2c モジュールパックのインストール/アンインストール）。前版: 2026-12-24（M2b 設定・有効/無効化）、2026-12-20（M1 / T15・T16、v0.2.0）。技術判断は `docs/adr/` を参照。
+最終更新: 2027-01-01（v0.3.0 リリース準備、M3c-5 files 権限まで）。前版: 2026-12-24（M2c）、2026-12-20（M1 / T15・T16、v0.2.0）。技術判断は `docs/adr/` を参照。
 
 ---
 
@@ -497,7 +497,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 **未実装（将来）**: フォルダ選択・バイナリ・読み書き両用ハンドル・
 ハンドルの永続化、より強い隔離（別プロセス等）。
 
-将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
+マニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:
 
 - `id` / `name` / `version` / `apiVersion` / `minAppVersion` / `modules[]` / `assets?` / `permissions?` / `integrity?`
@@ -544,7 +544,7 @@ T07b で `src/renderer/ui/` に自前ウィジェット(Button / Dropdown / Menu
 設定は 1 つのダイアログ(`Ctrl+,` / 歯車ボタン `app.settings`)に集約する。左のカテゴリ一覧(一般・外観・
 リソース・キーマップ・保存先・モジュールパック・設定を持つ各モジュール種別)と、右のスキーマ描画ペインで構成する。現状は
 組み込み + 登録された `EditorDef.settings`（M2a の宣言パックも含む）と M2b/M2c のモジュールパック管理ペイン
-（有効/無効化、状態・エラー表示）。パックのコード実行は §8 のとおり M3 で未実装。
+（有効/無効化、状態・エラー表示）。パックのコード実行は §8 のとおり M3b-2 以降サンドボックス iframe で実装済み。
 
 - スキーマ: `SettingField`(`boolean | enum | string | number | font`、ja/en ラベル・説明、既定値、`options`/`min`/`max`/`step`)と `SettingSection`。`src/renderer/settings/schema.ts` の `defaultsOf` / `coerce` / `isModified` / `matches` は純粋関数で単体テストする。数値は範囲にクランプし、型違い・未知の enum は既定値へ戻す。検索は両言語のラベル・説明を対象にする。
 - 保存: `settings/settings.json` の `{ version: 1, app, editors }`。アプリ設定は `app`、モジュール設定は `editors.<保存 ID>`(エリア単位ではなく種別単位; 組み込みは `editors.clock`、外部は `editors.acme.tools/scratchpad`)。読み込み時にスキーマで検証し、壊れた JSON は `settings.bak` に退避して既定値で起動する。旧 `{ theme }` 形式は `app.theme` へ移行する。保存はデバウンスして 1 回にまとめ、既存の原子的書き込みを使う。
@@ -601,8 +601,8 @@ layout-app/
 | 版 | 内容 |
 |---|---|
 | **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
-| **v0.2.0（本リリース準備; version 0.2.0; 未 tag）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + module settings + appearance/fonts + module grouping + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）; docs + release prep + third-party notices. **プラグインランタイム / ツールバー・サイドバーは未実装。** |
-| v0.3.0 | キーマップ編集 UI、Markdown/LaTeX モジュール、テーマ拡充、モジュールパック実行基盤（M3; フォント設定は v0.2.0 済み） |
+| **v0.2.0（出荷済み; tag `v0.2.0`）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + module settings + appearance/fonts + module grouping + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; docs + release prep + third-party notices. |
+| **v0.3.0（リリース準備中; version 0.3.0; 未 tag）** | モジュールパック実行基盤（M1〜M3c-5: ローダー、取り込み/アンインストール、実行同意、サンドボックス iframe + ブリッジ API v1、ライブ失効、storage / network / files 権限）; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）。キーマップ編集 UI、Markdown/LaTeX モジュール、テーマ拡充は未実装。 |
 | 以降 | タスク管理モジュール、AI 委任、**Linux 版の配布（T14）** |
 
 ## 12. 未決事項
