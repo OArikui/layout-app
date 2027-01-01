@@ -35,6 +35,12 @@ hidden windows. Builds remain **unsigned**; SmartScreen may warn
   packs need explicit allowance in Settings. Grants are version-bound,
   record granted permissions and network hosts, and are cross-checked
   against what the consent dialog showed (`changed` records nothing).
+- Secrets storage foundation (M4a-1): packs may declare `secrets` bound to
+  subsets of their declared network hosts; values are entered only in
+  Settings and stored encrypted via Electron `safeStorage` (refused when
+  only plaintext-equivalent storage is available). Packs cannot read the
+  values; injection into `network.fetch` is the next stage (M4a-2).
+  Revoke/uninstall/data deletion remove stored secrets.
 - Live revocation: revoke/disable/uninstall/replace stop running modules
   in every window at once and stop `lmpack://` serving; granting,
   enabling and fresh imports still apply after restart.

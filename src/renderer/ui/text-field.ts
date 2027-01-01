@@ -4,6 +4,9 @@
 
 export interface TextFieldOptions {
   value?: string;
+  /** `password` for secret input (M4a-1); the value is never rendered as text. */
+  type?: 'text' | 'password';
+  disabled?: boolean;
   /** Placeholder and accessible name come from i18n at the call site. */
   placeholder?: string;
   ariaLabel: string;
@@ -24,6 +27,7 @@ export interface TextFieldWidget {
   getValue(): string;
   setValue(value: string): void;
   setInvalid(invalid: boolean): void;
+  setDisabled(disabled: boolean): void;
   focus(): void;
   selectAll(): void;
   destroy(): void;
@@ -33,7 +37,9 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
   const el = document.createElement('div');
   el.className = `ui-field${options.className ? ` ${options.className}` : ''}`;
   const input = document.createElement('input');
-  input.type = 'text';
+  input.type = options.type ?? 'text';
+  if (options.type === 'password') input.autocomplete = 'off';
+  input.disabled = options.disabled ?? false;
   input.className = 'ui-field-input';
   input.value = options.value ?? '';
   input.setAttribute('aria-label', options.ariaLabel);
@@ -89,6 +95,9 @@ export function createTextField(options: TextFieldOptions): TextFieldWidget {
     },
     setValue(value: string): void {
       input.value = value;
+    },
+    setDisabled(disabled: boolean): void {
+      input.disabled = disabled;
     },
     setInvalid(next: boolean): void {
       invalid = next;

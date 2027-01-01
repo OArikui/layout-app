@@ -1,0 +1,289 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createModulePackSecrets,
+  isValidSecretValue,
+  modulePackSecretsName,
+  parseModulePackSecrets,
+  serializeModulePackSecrets,
+} from '../../../src/main/modulepack-secrets';
+import type { SafeStorageLike } from '../../../src/main/modulepack-secrets';
+import { createModulePackQueue } from '../../../src/main/modulepack-state';
+
+/** Reversible fake cipher: ciphertext never contains the plaintext. */
+function fakeSafeStorage(overrides: Partial<SafeStorageLike> = {}): SafeStorageLike {
+  return {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+    encryptString: (value) => Buffer.from(`cipher:${Buffer.from(value).toString('base64')}`),
+    decryptString: (encrypted) => {
+      const text = Buffer.from(encrypted).toString('utf8');
+      if (!text.startsWith('cipher:')) throw new Error('decrypt failed');
+      return Buffer.from(text.slice('cipher:'.length), 'base64').toString('utf8');
+    },
+    ...overrides,
+  };
+}
+
+function makeStore(
+  safeStorage: SafeStorageLike = fakeSafeStorage(),
+  options: { appReady?: boolean; platform?: NodeJS.Platform } = {},
+) {
+  const files = new Map<string, string>();
+  const store = {
+    load: async (name: string) => files.get(name) ?? null,
+    save: async (name: string, text: string) => {
+      files.set(name, text);
+    },
+    remove: async (name: string) => {
+      files.delete(name);
+    },
+  };
+  let appReady = options.appReady ?? true;
+  const queue = createModulePackQueue();
+  const inner = createModulePackSecrets({
+    store,
+    queue,
+    safeStorage,
+    isAppReady: () => appReady,
+    platform: options.platform ?? 'win32',
+    warn: () => {},
+  });
+  // The store's mutating methods assume the caller holds the shared queue;
+  // wrap them the way production callers do.
+  const secrets = {
+    status: (packId: string, ids: readonly string[]) =>
+      queue(() => inner.statusWithinExclusive(packId, ids)),
+    set: (packId: string, id: string, value: string) =>
+      queue(() => inner.setWithinExclusive(packId, id, value)),
+    clear: (packId: string, id: string) => queue(() => inner.clearWithinExclusive(packId, id)),
+    prune: (packId: string, keepIds: string[]) =>
+      queue(() => inner.pruneWithinExclusive(packId, new Set(keepIds))),
+    deletePackSecrets: (packId: string) =>
+      queue(() => inner.deletePackSecretsWithinExclusive(packId)),
+    snapshot: (packId: string) => queue(() => inner.snapshotWithinExclusive(packId)),
+    restore: (packId: string, text: string | null) =>
+      queue(() => inner.restoreWithinExclusive(packId, text)),
+    resolve: (packId: string, id: string) => inner.resolve(packId, id),
+  };
+  return {
+    secrets,
+    files,
+    setAppReady: (ready: boolean) => {
+      appReady = ready;
+    },
+    text: () => files.get(modulePackSecretsName('acme.tools')) ?? null,
+  };
+}
+
+describe('module pack secrets store (M4a-1)', () => {
+  it('round-trips a value through ciphertext only and reports presence without values', async () => {
+    const { secrets, text } = makeStore();
+    await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
+      ok: true,
+      secrets: [{ id: 'api_key', set: false }],
+    });
+    await expect(secrets.set('acme.tools', 'api_key', 'sk-live-123')).resolves.toEqual({
+      ok: true,
+    });
+    // Written immediately (no debounce) and never in plaintext.
+    expect(text()).not.toBeNull();
+    expect(text()).not.toContain('sk-live-123');
+    expect(parseModulePackSecrets(text() as string)).not.toBeNull();
+    const status = await secrets.status('acme.tools', ['api_key', 'other_key']);
+    expect(status).toEqual({
+      ok: true,
+      secrets: [
+        { id: 'api_key', set: true },
+        { id: 'other_key', set: false },
+      ],
+    });
+    expect(JSON.stringify(status)).not.toContain('sk-live-123');
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('sk-live-123');
+    await expect(secrets.resolve('acme.tools', 'other_key')).resolves.toBeNull();
+  });
+
+  it('decrypts on every resolve and never caches', async () => {
+    const decryptString = vi.fn(fakeSafeStorage().decryptString);
+    const { secrets } = makeStore(fakeSafeStorage({ decryptString }));
+    await secrets.set('acme.tools', 'api_key', 'value-1');
+    await secrets.status('acme.tools', ['api_key']);
+    expect(decryptString).not.toHaveBeenCalled();
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('value-1');
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('value-1');
+    expect(decryptString).toHaveBeenCalledTimes(2);
+  });
+
+  it('is unavailable before app ready and stores nothing (startup order)', async () => {
+    const encryptString = vi.fn(fakeSafeStorage().encryptString);
+    const { secrets, text, setAppReady } = makeStore(fakeSafeStorage({ encryptString }), {
+      appReady: false,
+    });
+    await expect(secrets.set('acme.tools', 'api_key', 'value-1')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    expect(encryptString).not.toHaveBeenCalled();
+    expect(text()).toBeNull();
+    setAppReady(true);
+    await expect(secrets.set('acme.tools', 'api_key', 'value-1')).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it('is unavailable when encryption is unavailable or plaintext-equivalent on Linux', async () => {
+    const noEncryption = makeStore(fakeSafeStorage({ isEncryptionAvailable: () => false }));
+    await expect(noEncryption.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(noEncryption.text()).toBeNull();
+
+    for (const backend of ['basic_text', 'unknown'] as const) {
+      const linux = makeStore(fakeSafeStorage({ getSelectedStorageBackend: () => backend }), {
+        platform: 'linux',
+      });
+      await expect(linux.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
+        ok: false,
+        reason: 'unavailable',
+      });
+      expect(linux.text()).toBeNull();
+    }
+
+    const linuxOk = makeStore(fakeSafeStorage(), { platform: 'linux' });
+    await expect(linuxOk.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
+      ok: true,
+    });
+
+    // The Linux backend is not consulted on other platforms.
+    const windows = makeStore(fakeSafeStorage({ getSelectedStorageBackend: () => 'basic_text' }), {
+      platform: 'win32',
+    });
+    await expect(windows.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it('validates values: length, control characters, surrounding whitespace', async () => {
+    const { secrets, text } = makeStore();
+    for (const value of ['', 'x'.repeat(4097), 'a\nb', 'a\tb', ' leading', 'trailing ']) {
+      await expect(secrets.set('acme.tools', 'api_key', value)).resolves.toEqual({
+        ok: false,
+        reason: 'invalid-params',
+      });
+    }
+    expect(text()).toBeNull();
+    await expect(secrets.set('acme.tools', 'api_key', 'x'.repeat(4096))).resolves.toEqual({
+      ok: true,
+    });
+    expect(isValidSecretValue('a b')).toBe(true);
+    expect(isValidSecretValue(42)).toBe(false);
+  });
+
+  it('treats a corrupt store file as unset and removes it', async () => {
+    const { secrets, files, text } = makeStore();
+    files.set(modulePackSecretsName('acme.tools'), '{"version":1,"entries":{"api_key":42}}');
+    await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
+      ok: true,
+      secrets: [{ id: 'api_key', set: false }],
+    });
+    expect(text()).toBeNull();
+
+    files.set(modulePackSecretsName('acme.tools'), 'not json');
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    expect(text()).toBeNull();
+  });
+
+  it('treats decrypt failure as unset and deletes the entry', async () => {
+    const { secrets, files, text } = makeStore();
+    await secrets.set('acme.tools', 'api_key', 'value-1');
+    await secrets.set('acme.tools', 'other_key', 'value-2');
+    const parsed = parseModulePackSecrets(text() as string);
+    if (!parsed) throw new Error('expected stored secrets');
+    parsed['api_key'] = Buffer.from('garbage').toString('base64');
+    files.set(modulePackSecretsName('acme.tools'), serializeModulePackSecrets(parsed));
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    const after = parseModulePackSecrets(text() as string);
+    expect(after?.['api_key']).toBeUndefined();
+    expect(after?.['other_key']).toBeDefined();
+    await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
+      ok: true,
+      secrets: [{ id: 'api_key', set: false }],
+    });
+  });
+
+  it('clears, prunes and deletes even while unavailable', async () => {
+    let available = true;
+    const { secrets, text } = makeStore(
+      fakeSafeStorage({ isEncryptionAvailable: () => available }),
+    );
+    await secrets.set('acme.tools', 'api_key', 'value-1');
+    await secrets.set('acme.tools', 'other_key', 'value-2');
+    available = false;
+    await expect(secrets.clear('acme.tools', 'api_key')).resolves.toEqual({ ok: true });
+    expect(parseModulePackSecrets(text() as string)).not.toHaveProperty('api_key');
+    await expect(secrets.prune('acme.tools', [])).resolves.toEqual({ ok: true });
+    expect(text()).toBeNull();
+
+    available = true;
+    await secrets.set('acme.tools', 'api_key', 'value-1');
+    available = false;
+    await expect(secrets.deletePackSecrets('acme.tools')).resolves.toEqual({ ok: true });
+    expect(text()).toBeNull();
+  });
+
+  it('snapshots and restores the exact ciphertext for installer rollback', async () => {
+    const { secrets, text } = makeStore();
+    await expect(secrets.snapshot('acme.tools')).resolves.toBeNull();
+    await secrets.set('acme.tools', 'api_key', 'value-1');
+    const snapshot = await secrets.snapshot('acme.tools');
+    expect(snapshot).toBe(text());
+    await secrets.deletePackSecrets('acme.tools');
+    expect(text()).toBeNull();
+    await expect(secrets.restore('acme.tools', snapshot)).resolves.toEqual({ ok: true });
+    expect(text()).toBe(snapshot);
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('value-1');
+    await expect(secrets.restore('acme.tools', null)).resolves.toEqual({ ok: true });
+    expect(text()).toBeNull();
+  });
+
+  it('rejects invalid pack and secret ids without writing', async () => {
+    const { secrets, files } = makeStore();
+    await expect(secrets.set('../evil', 'api_key', 'v')).resolves.toEqual({
+      ok: false,
+      reason: 'invalid-params',
+    });
+    await expect(secrets.set('acme.tools', 'Bad Id', 'v')).resolves.toEqual({
+      ok: false,
+      reason: 'invalid-params',
+    });
+    await expect(secrets.status('acme.tools', ['Bad Id'])).resolves.toEqual({
+      ok: false,
+      reason: 'invalid-params',
+    });
+    expect(files.size).toBe(0);
+  });
+
+  it('strictly parses the stored file shape', () => {
+    const good = serializeModulePackSecrets({
+      api_key: Buffer.from('cipher').toString('base64'),
+    });
+    expect(parseModulePackSecrets(good)).not.toBeNull();
+    for (const text of [
+      '{"version":2,"entries":{}}',
+      '{"version":1,"entries":{},"extra":true}',
+      '{"version":1,"entries":{"Bad Id":"YQ=="}}',
+      '{"version":1,"entries":{"api_key":"not base64!"}}',
+      '{"version":1,"entries":{"api_key":""}}',
+      '[]',
+      'null',
+    ]) {
+      expect(parseModulePackSecrets(text)).toBeNull();
+    }
+  });
+});

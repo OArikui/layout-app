@@ -24,6 +24,8 @@ import type {
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
+  ModulePackSecretStatusResult,
+  ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
@@ -181,6 +183,25 @@ export class BrowserHost implements HostAPI {
     _request: ModulePackFilesRequest,
   ): Promise<ModulePackFilesResult> {
     return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
+  }
+
+  async modulePackSecretStatus(_packId: string): Promise<ModulePackSecretStatusResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async modulePackSecretSet(
+    _packId: string,
+    _secretId: string,
+    _value: string,
+  ): Promise<ModulePackSecretWriteResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async modulePackSecretClear(
+    _packId: string,
+    _secretId: string,
+  ): Promise<ModulePackSecretWriteResult> {
+    return { ok: false, reason: 'unsupported' };
   }
 
   onModulePackUnload(_handler: (event: ModulePackUnloadEvent) => void): void {

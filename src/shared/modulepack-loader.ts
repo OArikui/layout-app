@@ -4,8 +4,10 @@
  * source is ever returned to the renderer.
  */
 import type {
+  LocalizedText,
   ModulePackErrorCode,
   ModulePackManifest,
+  ModulePackSecretGrant,
   ModulePackValidationError,
   PackPermission,
 } from './modulepack';
@@ -112,22 +114,18 @@ export interface ModulePackScanResult {
 }
 
 export type ModulePackSetEnabledErrorReason =
-  | 'invalid-pack-id'
-  | 'builtin'
-  | 'unknown-pack'
-  | 'too-many'
-  | 'write-failed'
-  | 'unsupported';
+  'invalid-pack-id' | 'builtin' | 'unknown-pack' | 'too-many' | 'write-failed' | 'unsupported';
 
 export type ModulePackSetEnabledResult =
-  | { ok: true }
-  | { ok: false; reason: ModulePackSetEnabledErrorReason };
+  { ok: true } | { ok: false; reason: ModulePackSetEnabledErrorReason };
 
 /** What the consent dialog showed; main compares it with its own fresh scan. */
 export interface ModulePackConsentExpected {
   version: string;
   permissions: PackPermission[];
   networkHosts: string[];
+  /** Declared secrets as {id, hosts} exactly as the dialog showed (M4a-1). */
+  secrets: ModulePackSecretGrant[];
 }
 
 export type ModulePackSetConsentErrorReason =
@@ -136,8 +134,7 @@ export type ModulePackSetConsentErrorReason =
   | 'changed';
 
 export type ModulePackSetConsentResult =
-  | { ok: true }
-  | { ok: false; reason: ModulePackSetConsentErrorReason };
+  { ok: true } | { ok: false; reason: ModulePackSetConsentErrorReason };
 
 export type ModulePackImportErrorReason =
   | 'cancelled'
@@ -206,16 +203,21 @@ export interface ModulePackImportSummary {
   permissions: PackPermission[];
   /** Declared network hosts shown in the import confirmation (M3c-3). */
   networkHosts: string[];
+  /** Declared secrets shown in the import confirmation (M4a-1; never values). */
+  secrets: Array<{ id: string; label: LocalizedText; hosts: string[] }>;
   replacesExisting: boolean;
   existingVersion: string | null;
   /** Permissions of the replaced pack, when readable (M3b-1). */
   existingPermissions?: PackPermission[];
   /** Network hosts of the replaced pack, when readable (M3c-3). */
   existingNetworkHosts?: string[];
+  /** Secret declarations of the replaced pack, when readable (M4a-1). */
+  existingSecrets?: ModulePackSecretGrant[];
   downgrade: boolean;
 }
 
-export type ModulePackImportPrepareResult = { ok: true; summary: ModulePackImportSummary } | ModulePackImportFailure;
+export type ModulePackImportPrepareResult =
+  { ok: true; summary: ModulePackImportSummary } | ModulePackImportFailure;
 
 export type ModulePackImportConfirmResult =
   { ok: true; packId: string; replacesExisting: boolean } | ModulePackImportFailure;
@@ -255,8 +257,7 @@ export type ModulePackStorageErrorReason =
   | 'unsupported';
 
 export type ModulePackStorageResult =
-  | { ok: true; value: unknown }
-  | { ok: false; reason: ModulePackStorageErrorReason };
+  { ok: true; value: unknown } | { ok: false; reason: ModulePackStorageErrorReason };
 
 /** Settings-pane data deletion (user action; no pack consent required). */
 export type ModulePackDeleteDataResult =
@@ -339,5 +340,33 @@ export type ModulePackFilesErrorReason =
  * writeText/release. A filesystem path is never included.
  */
 export type ModulePackFilesResult =
-  | { ok: true; value: unknown }
-  | { ok: false; reason: ModulePackFilesErrorReason; message: string };
+  { ok: true; value: unknown } | { ok: false; reason: ModulePackFilesErrorReason; message: string };
+
+/**
+ * Host-renderer-only secret management (M4a-1). Values are write-only over
+ * IPC: status reports presence only and no result ever carries a value.
+ * `unavailable` means OS-backed encryption is not usable (for example a
+ * plaintext-equivalent Linux backend); nothing is stored in that state.
+ */
+export type ModulePackSecretErrorReason =
+  | 'invalid-pack-id'
+  | 'builtin'
+  | 'unknown-pack'
+  | 'unknown-secret'
+  | 'permission-denied'
+  | 'invalid-params'
+  | 'unavailable'
+  | 'write-failed'
+  | 'unsupported';
+
+export interface ModulePackSecretStatusEntry {
+  id: string;
+  set: boolean;
+}
+
+export type ModulePackSecretStatusResult =
+  | { ok: true; secrets: ModulePackSecretStatusEntry[] }
+  | { ok: false; reason: ModulePackSecretErrorReason };
+
+export type ModulePackSecretWriteResult =
+  { ok: true } | { ok: false; reason: ModulePackSecretErrorReason };

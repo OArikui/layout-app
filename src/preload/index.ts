@@ -15,13 +15,11 @@ import type {
   ModulePackStorageResult,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
+  ModulePackSecretStatusResult,
+  ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
-import type {
-  StorageChangeResult,
-  StorageInfo,
-  StoragePreview,
-} from '../shared/storage';
+import type { StorageChangeResult, StorageInfo, StoragePreview } from '../shared/storage';
 import { windowLabelFromArgs } from '../shared/window-label';
 
 /** The main process passes the label via `webPreferences.additionalArguments`. */
@@ -183,6 +181,25 @@ const host: HostAPI = {
       moduleId,
       request,
     ) as Promise<ModulePackFilesResult>,
+
+  modulePackSecretStatus: (packId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackSecretStatus,
+      packId,
+    ) as Promise<ModulePackSecretStatusResult>,
+  modulePackSecretSet: (packId, secretId, value) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackSecretSet,
+      packId,
+      secretId,
+      value,
+    ) as Promise<ModulePackSecretWriteResult>,
+  modulePackSecretClear: (packId, secretId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackSecretClear,
+      packId,
+      secretId,
+    ) as Promise<ModulePackSecretWriteResult>,
 
   onModulePackUnload: (handler) => {
     modulePackUnloadHandlers.push(handler);

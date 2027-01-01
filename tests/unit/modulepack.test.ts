@@ -389,7 +389,7 @@ describe('validateModulePack', () => {
     const withFiles = validManifest();
     withFiles.permissions = ['files'];
     expect(validateModulePack(withFiles).ok).toBe(true);
-    expect(MAX_PACK_PERMISSIONS).toBe(5);
+    expect(MAX_PACK_PERMISSIONS).toBe(6);
 
     const raw = validManifest();
     raw.integrity = {
@@ -467,6 +467,111 @@ describe('validateModulePack', () => {
     unknownField.permissions = ['network'];
     unknownField.network = { hosts: ['api.example.com'], proxy: 'x' };
     expectError(validateModulePack(unknownField), 'unknown-field', 'network.proxy');
+  });
+
+  it('validates the secrets declaration against the secrets/network permissions (M4a-1)', () => {
+    const base = (): Record<string, unknown> => {
+      const raw = validManifest();
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com', 'cdn.example.com'] };
+      raw.secrets = [
+        { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['api.example.com'] },
+      ];
+      return raw;
+    };
+    expect(validateModulePack(base()).ok).toBe(true);
+
+    const missing = base();
+    delete missing.secrets;
+    expectError(validateModulePack(missing), 'missing', 'secrets');
+
+    const undeclared = base();
+    undeclared.permissions = ['network'];
+    expectError(validateModulePack(undeclared), 'invalid-secrets', 'secrets');
+
+    const noNetwork = base();
+    noNetwork.permissions = ['secrets'];
+    delete noNetwork.network;
+    expectError(validateModulePack(noNetwork), 'invalid-secrets', 'secrets');
+
+    const noNetworkNoField = validManifest();
+    noNetworkNoField.permissions = ['secrets'];
+    expectError(validateModulePack(noNetworkNoField), 'invalid-secrets', 'secrets');
+
+    const subsetViolation = base();
+    subsetViolation.secrets = [
+      { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['other.example.com'] },
+    ];
+    expectError(validateModulePack(subsetViolation), 'invalid-secrets', 'secrets[0].hosts[0]');
+
+    const duplicateId = base();
+    duplicateId.secrets = [
+      { id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['api.example.com'] },
+      { id: 'api_key', label: { ja: 'B', en: 'B' }, hosts: ['cdn.example.com'] },
+    ];
+    expectError(validateModulePack(duplicateId), 'duplicate', 'secrets[1].id');
+
+    const duplicateHost = base();
+    duplicateHost.secrets = [
+      {
+        id: 'api_key',
+        label: { ja: 'APIキー', en: 'API key' },
+        hosts: ['api.example.com', 'api.example.com'],
+      },
+    ];
+    expectError(validateModulePack(duplicateHost), 'duplicate', 'secrets[0].hosts[1]');
+
+    for (const id of ['Api_key', '1key', '-key', 'a'.repeat(33), '']) {
+      const raw = base();
+      raw.secrets = [{ id, label: { ja: 'A', en: 'A' }, hosts: ['api.example.com'] }];
+      expectError(validateModulePack(raw), 'invalid-secrets', 'secrets[0].id');
+    }
+
+    const empty = base();
+    empty.secrets = [];
+    expectError(validateModulePack(empty), 'invalid-secrets', 'secrets');
+
+    const tooMany = base();
+    tooMany.secrets = Array.from({ length: 9 }, (_, i) => ({
+      id: `key${i}`,
+      label: { ja: 'A', en: 'A' },
+      hosts: ['api.example.com'],
+    }));
+    expectError(validateModulePack(tooMany), 'too-many', 'secrets');
+
+    const emptyHosts = base();
+    emptyHosts.secrets = [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: [] }];
+    expectError(validateModulePack(emptyHosts), 'invalid-secrets', 'secrets[0].hosts');
+
+    const tooManyHosts = base();
+    tooManyHosts.network = {
+      hosts: Array.from({ length: 8 }, (_, i) => `h${i}.example.com`),
+    };
+    tooManyHosts.secrets = [
+      {
+        id: 'api_key',
+        label: { ja: 'A', en: 'A' },
+        hosts: Array.from({ length: 9 }, (_, i) => `h${i % 8}.example.com`),
+      },
+    ];
+    expectError(validateModulePack(tooManyHosts), 'too-many', 'secrets[0].hosts');
+
+    const unknownField = base();
+    unknownField.secrets = [
+      {
+        id: 'api_key',
+        label: { ja: 'A', en: 'A' },
+        hosts: ['api.example.com'],
+        header: 'Authorization',
+      },
+    ];
+    expectError(validateModulePack(unknownField), 'unknown-field', 'secrets[0].header');
+
+    const badLabel = base();
+    badLabel.secrets = [
+      { id: 'api_key', label: { ja: '  ', en: 'A' }, hosts: ['api.example.com'] },
+    ];
+    expect(validateModulePack(badLabel).ok).toBe(false);
   });
 
   it('validates declared assets paths, duplicates, conflicts and limits', () => {
@@ -745,8 +850,11 @@ function buildParityCorpus(): {
       module.entry = 'modules/my mod.v1/app.js';
     }),
     manifestCase('all permissions', (raw) => {
-      raw.permissions = ['commands', 'settings', 'storage', 'network', 'files'];
+      raw.permissions = ['commands', 'settings', 'storage', 'network', 'files', 'secrets'];
       raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [
+        { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['api.example.com'] },
+      ];
     }),
     manifestCase('network declaration with several hosts', (raw) => {
       raw.permissions = ['network'];
@@ -1125,6 +1233,66 @@ function buildParityCorpus(): {
       raw.permissions = ['network'];
       raw.network = { hosts: ['api.example.com'], proxy: 'x' };
     }),
+    manifestCase('secrets permission without declaration', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+    }),
+    manifestCase('secrets declaration without permission', (raw) => {
+      raw.permissions = ['network'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['api.example.com'] }];
+    }),
+    manifestCase('secrets permission without network', (raw) => {
+      raw.permissions = ['secrets'];
+      raw.secrets = [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['api.example.com'] }];
+    }),
+    manifestCase('secrets empty', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [];
+    }),
+    manifestCase('secrets too many', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = Array.from({ length: 9 }, (_, i) => ({
+        id: `key${i}`,
+        label: { ja: 'A', en: 'A' },
+        hosts: ['api.example.com'],
+      }));
+    }),
+    manifestCase('secret id invalid', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [{ id: 'ApiKey', label: { ja: 'A', en: 'A' }, hosts: ['api.example.com'] }];
+    }),
+    manifestCase('secret hosts empty', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: [] }];
+    }),
+    manifestCase('secret host duplicate', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [
+        {
+          id: 'api_key',
+          label: { ja: 'A', en: 'A' },
+          hosts: ['api.example.com', 'api.example.com'],
+        },
+      ];
+    }),
+    manifestCase('secret unknown field', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [
+        {
+          id: 'api_key',
+          label: { ja: 'A', en: 'A' },
+          hosts: ['api.example.com'],
+          header: 'Authorization',
+        },
+      ];
+    }),
     manifestCase('duplicate permission', (raw) => {
       raw.permissions = ['commands', 'commands'];
     }),
@@ -1194,6 +1362,32 @@ function buildParityCorpus(): {
   // Rules the JSON Schema cannot express as a single-document validator. Each case is
   // schema-valid and validateModulePack-invalid; the test asserts that mismatch explicitly.
   const limitationCases: ManifestCase[] = [
+    // JSON Schema cannot express "secret hosts subset of network.hosts" or
+    // uniqueness of secret ids across array entries.
+    manifestCase('secret host outside declared network hosts', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [{ id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['other.example.com'] }];
+    }),
+    manifestCase('duplicate secret ids', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [
+        { id: 'api_key', label: { ja: 'A', en: 'A' }, hosts: ['api.example.com'] },
+        { id: 'api_key', label: { ja: 'B', en: 'B' }, hosts: ['api.example.com'] },
+      ];
+    }),
+    manifestCase('secret label over 120 chars', (raw) => {
+      raw.permissions = ['network', 'secrets'];
+      raw.network = { hosts: ['api.example.com'] };
+      raw.secrets = [
+        {
+          id: 'api_key',
+          label: { ja: 'あ'.repeat(121), en: 'A' },
+          hosts: ['api.example.com'],
+        },
+      ];
+    }),
     manifestCase('whitespace-only localized name', (raw) => {
       raw.name = { ja: '  ', en: 'Name' };
     }),
@@ -1302,8 +1496,26 @@ function buildParityCorpus(): {
 }
 
 const SCHEMA_LIMITATIONS: ReadonlyMap<string, string> = new Map([
-  ['whitespace-only localized name', 'validator trims text and rejects empty; schema checks minLength only'],
-  ['whitespace-only author', 'validator trims text and rejects empty; schema checks minLength only'],
+  [
+    'secret host outside declared network hosts',
+    'JSON Schema cannot express that each secret host is a subset of network.hosts.',
+  ],
+  [
+    'duplicate secret ids',
+    'JSON Schema cannot express uniqueness of one field across array entries.',
+  ],
+  [
+    'secret label over 120 chars',
+    'Localized text length limits are validator-only (same as setting labels).',
+  ],
+  [
+    'whitespace-only localized name',
+    'validator trims text and rejects empty; schema checks minLength only',
+  ],
+  [
+    'whitespace-only author',
+    'validator trims text and rejects empty; schema checks minLength only',
+  ],
   [
     'whitespace-only description string',
     'validator trims text and rejects empty; schema checks minLength only',
@@ -1379,6 +1591,7 @@ describe('modulepack.schema.json', () => {
         'assets',
         'permissions',
         'network',
+        'secrets',
         'integrity',
       ]),
     );

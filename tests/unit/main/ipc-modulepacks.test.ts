@@ -106,6 +106,12 @@ describe('IPC listModulePacks handler', () => {
     }),
     deleteModulePackData: async () => ({ ok: true as const }),
     modulePackNetworkFetch,
+    modulePackSecretStatus: async (packId: string) => ({
+      ok: true as const,
+      secrets: [{ id: 'api_key', set: packId === 'acme.tools' }],
+    }),
+    modulePackSecretSet: async () => ({ ok: true as const }),
+    modulePackSecretClear: async () => ({ ok: true as const }),
     modulePackFiles: async (
       packId: string,
       moduleId: string,
@@ -132,6 +138,9 @@ describe('IPC listModulePacks handler', () => {
   const deleteDataHandler = harness.handlers.get(IPC_CHANNELS.deleteModulePackData);
   const networkHandler = harness.handlers.get(IPC_CHANNELS.modulePackNetworkFetch);
   const filesHandler = harness.handlers.get(IPC_CHANNELS.modulePackFiles);
+  const secretStatusHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretStatus);
+  const secretSetHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretSet);
+  const secretClearHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretClear);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
@@ -177,10 +186,11 @@ describe('IPC listModulePacks handler', () => {
       version: '1.0.0',
       permissions: ['commands'],
       networkHosts: [],
+      secrets: [],
     };
-    await expect(
-      setConsentHandler?.(trusted, 'acme.tools', true, expected),
-    ).resolves.toEqual({ ok: true });
+    await expect(setConsentHandler?.(trusted, 'acme.tools', true, expected)).resolves.toEqual({
+      ok: true,
+    });
     expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true, expected);
     // Granting without the dialog snapshot is rejected at the boundary.
     expect(() => setConsentHandler?.(trusted, 'acme.tools', true)).toThrow(TypeError);
@@ -197,12 +207,29 @@ describe('IPC listModulePacks handler', () => {
       setConsentHandler?.(trusted, 'acme.tools', true, {
         ...expected,
         networkHosts: ['*.example.com'],
+        secrets: [],
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      setConsentHandler?.(trusted, 'acme.tools', true, {
+        ...expected,
+        secrets: [{ id: 'Bad Id', hosts: ['a.example.com'] }],
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      setConsentHandler?.(trusted, 'acme.tools', true, {
+        ...expected,
+        secrets: [{ id: 'api_key', hosts: ['*.example.com'] }],
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      setConsentHandler?.(trusted, 'acme.tools', true, {
+        ...expected,
+        secrets: [{ id: 'api_key', hosts: ['a.example.com'], extra: 1 }],
       }),
     ).toThrow(TypeError);
     // Revoke takes no expected.
-    expect(() => setConsentHandler?.(trusted, 'acme.tools', false, expected)).toThrow(
-      TypeError,
-    );
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', false, expected)).toThrow(TypeError);
     await expect(setConsentHandler?.(trusted, 'missing.pack', false)).resolves.toEqual({
       ok: false,
       reason: 'unknown-pack',
@@ -302,12 +329,40 @@ describe('IPC listModulePacks handler', () => {
     ]) {
       expect(() => filesHandler?.(trusted, 'acme.files', 'panel', request)).toThrow(TypeError);
     }
-    expect(() =>
-      filesHandler?.(trusted, 'acme.files', 'panel', { op: 'open' }, 'extra'),
-    ).toThrow(TypeError);
+    expect(() => filesHandler?.(trusted, 'acme.files', 'panel', { op: 'open' }, 'extra')).toThrow(
+      TypeError,
+    );
     expect(() => filesHandler?.(untrusted, 'acme.files', 'panel', { op: 'open' })).toThrow(
       'IPC sender is not the app page',
     );
   });
 
+  it('validates secret management IPC and never returns values (M4a-1)', async () => {
+    expect(secretStatusHandler).toBeTypeOf('function');
+    const status = await secretStatusHandler?.(trusted, 'acme.tools');
+    expect(status).toEqual({ ok: true, secrets: [{ id: 'api_key', set: true }] });
+    expect(JSON.stringify(status)).not.toContain('sk-');
+    await expect(secretSetHandler?.(trusted, 'acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
+      ok: true,
+    });
+    await expect(secretClearHandler?.(trusted, 'acme.tools', 'api_key')).resolves.toEqual({
+      ok: true,
+    });
+    expect(() => secretStatusHandler?.(trusted, 'acme.tools', 'extra')).toThrow(TypeError);
+    expect(() => secretSetHandler?.(trusted, 'acme.tools', 'Bad Id', 'sk-1')).toThrow(TypeError);
+    expect(() => secretSetHandler?.(trusted, 'acme.tools', 'api_key', 42)).toThrow(TypeError);
+    expect(() => secretSetHandler?.(trusted, 'acme.tools', 'api_key', 'x'.repeat(8193))).toThrow(
+      TypeError,
+    );
+    expect(() => secretSetHandler?.(trusted, 'acme.tools', 'api_key', 'sk-1', 'extra')).toThrow(
+      TypeError,
+    );
+    expect(() => secretClearHandler?.(trusted, 'acme.tools')).toThrow(TypeError);
+    expect(() => secretStatusHandler?.(untrusted, 'acme.tools')).toThrow(
+      'IPC sender is not the app page',
+    );
+    expect(() => secretSetHandler?.(untrusted, 'acme.tools', 'api_key', 'sk-1')).toThrow(
+      'IPC sender is not the app page',
+    );
+  });
 });

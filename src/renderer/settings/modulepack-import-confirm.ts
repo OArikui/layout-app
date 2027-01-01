@@ -92,6 +92,17 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
     hostsRow.dataset.importNetworkHosts = 'true';
     details.append(hostsRow);
   }
+  if (summary.secrets.length > 0) {
+    const secretsRow = detailRow(
+      t('settings.modulepacks.import.secrets'),
+      summary.secrets
+        .map((secret) => `${secret.label[lang]}: ${secret.hosts.join(', ')}`)
+        .join('; '),
+      'secrets',
+    );
+    secretsRow.dataset.importSecrets = 'true';
+    details.append(secretsRow);
+  }
   if (summary.replacesExisting) {
     if (summary.existingVersion !== null) {
       details.append(
@@ -134,6 +145,24 @@ export function showModulePackImportConfirm(summary: ModulePackImportSummary): P
         );
         added.classList.add('modulepack-import-added-permissions');
         added.dataset.importAddedNetworkHosts = 'true';
+        details.append(added);
+      }
+      const addedSecrets = summary.secrets.filter((secret) => {
+        const existing = summary.existingSecrets?.find((entry) => entry.id === secret.id);
+        return (
+          existing === undefined || secret.hosts.some((host) => !existing.hosts.includes(host))
+        );
+      });
+      if (addedSecrets.length > 0) {
+        const added = detailRow(
+          t('settings.modulepacks.import.addedSecrets'),
+          addedSecrets
+            .map((secret) => `${secret.label[lang]}: ${secret.hosts.join(', ')}`)
+            .join('; '),
+          'addedSecrets',
+        );
+        added.classList.add('modulepack-import-added-permissions');
+        added.dataset.importAddedSecrets = 'true';
         details.append(added);
       }
     }

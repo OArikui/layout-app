@@ -28,8 +28,9 @@ function validPack(
     enabled?: boolean;
     name?: { ja: string; en: string };
     shortcutWarnings?: string[];
-    permissions?: ('commands' | 'settings' | 'storage' | 'network' | 'files')[];
+    permissions?: ('commands' | 'settings' | 'storage' | 'network' | 'files' | 'secrets')[];
     networkHosts?: string[];
+    secrets?: Array<{ id: string; label: { ja: string; en: string }; hosts: string[] }>;
     storageBytes?: number;
     assetCount?: number;
     consent?: 'granted' | 'required';
@@ -62,9 +63,8 @@ function validPack(
         },
       ],
       ...(permissions.length > 0 ? { permissions } : {}),
-      ...(options.networkHosts !== undefined
-        ? { network: { hosts: options.networkHosts } }
-        : {}),
+      ...(options.networkHosts !== undefined ? { network: { hosts: options.networkHosts } } : {}),
+      ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
     },
     permissions,
     ...(options.storageBytes !== undefined ? { storageBytes: options.storageBytes } : {}),
@@ -364,6 +364,7 @@ describe('module packs settings section', () => {
       moduleCount: 2,
       permissions: ['commands', 'settings'],
       networkHosts: [],
+      secrets: [],
       replacesExisting: true,
       existingVersion: '2.0.0',
       downgrade: true,
@@ -430,6 +431,7 @@ describe('module packs settings section', () => {
       moduleCount: 1,
       permissions: [],
       networkHosts: [],
+      secrets: [],
       replacesExisting: false,
       existingVersion: null,
       downgrade: false,
@@ -523,14 +525,18 @@ describe('module packs settings section', () => {
       'example.notes/scratchpad': [section('wrap')],
     });
     expect(row('builtin').querySelector('[data-modulepack-uninstall]')).toBeNull();
-    const uninstallButton = row('acme.tools').querySelector<HTMLButtonElement>('[data-modulepack-uninstall]');
+    const uninstallButton = row('acme.tools').querySelector<HTMLButtonElement>(
+      '[data-modulepack-uninstall]',
+    );
     expect(uninstallButton).not.toBeNull();
     uninstallButton?.click();
     await flush();
     const dialogs = document.querySelectorAll<HTMLElement>('.dlg-backdrop .dlg');
     const dialog = dialogs[dialogs.length - 1] ?? null;
     expect(dialog?.textContent).toContain('「Acme ツール」をアンインストールします');
-    expect(dialog?.textContent).toContain('設定と専用ストレージのデータも削除されます');
+    expect(dialog?.textContent).toContain(
+      '設定と専用ストレージのデータ、保存済みシークレットも削除されます',
+    );
     expect(dialog?.textContent).toContain('欠落プレースホルダ');
     expect(uninstallModulePack).not.toHaveBeenCalled();
     const confirmButton = [...(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
@@ -658,6 +664,7 @@ describe('module packs settings section', () => {
       version: '1.2.3',
       permissions: ['commands'],
       networkHosts: [],
+      secrets: [],
     });
     expect(row('acme.tools').dataset.modulepackConsent).toBe('granted');
     expect(row('acme.tools').textContent).toContain('許可済み');
@@ -810,6 +817,177 @@ describe('module packs settings section', () => {
     await flush();
     expect(deleteModulePackData).toHaveBeenCalledWith('acme.tools');
     expect(row('acme.tools').textContent).toContain('0 / 5242880 バイト');
+    section.dispose();
+  });
+  const SECRET_PACK = {
+    permissions: ['network', 'secrets'] as const,
+    networkHosts: ['api.example.com'],
+    secrets: [
+      { id: 'api_key', label: { ja: 'APIキー', en: 'API key' }, hosts: ['api.example.com'] },
+    ],
+  };
+
+  it('manages secrets write-only: save trims, clears the input, clear resets status (M4a-1)', async () => {
+    let isSet = false;
+    const modulePackSecretStatus = vi.fn(async () => ({
+      ok: true as const,
+      secrets: [{ id: 'api_key', set: isSet }],
+    }));
+    const modulePackSecretSet = vi.fn(async () => {
+      isSet = true;
+      return { ok: true as const };
+    });
+    const modulePackSecretClear = vi.fn(async () => {
+      isSet = false;
+      return { ok: true as const };
+    });
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: [...SECRET_PACK.permissions],
+            networkHosts: SECRET_PACK.networkHosts,
+            secrets: SECRET_PACK.secrets,
+            consent: 'granted',
+          }),
+        ],
+        warnings: [],
+      }),
+      modulePackSecretStatus,
+      modulePackSecretSet,
+      modulePackSecretClear,
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    const packRow = row('acme.tools');
+    expect(packRow.textContent).toContain('シークレット');
+    expect(packRow.textContent).toContain('APIキー');
+    expect(packRow.textContent).toContain('送信先ホスト: api.example.com');
+    expect(packRow.textContent).toContain('未設定');
+    expect(packRow.textContent).toContain(
+      'このPCのWindowsユーザーアカウントで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
+    );
+    const input = packRow.querySelector<HTMLInputElement>(
+      '[data-modulepack-secret-input="api_key"] input',
+    );
+    expect(input?.type).toBe('password');
+    if (!input) throw new Error('missing secret input');
+    input.value = '  sk-live-123  ';
+    packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-save="api_key"]')?.click();
+    await flush();
+    await flush();
+    expect(modulePackSecretSet).toHaveBeenCalledWith('acme.tools', 'api_key', 'sk-live-123');
+    // The value is gone from the DOM after saving.
+    expect(input.value).toBe('');
+    expect(document.body.innerHTML).not.toContain('sk-live-123');
+    expect(
+      packRow.querySelector('[data-modulepack-secret-status="api_key"]')?.textContent,
+    ).toContain('設定済み');
+
+    packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-clear="api_key"]')?.click();
+    await flush();
+    await flush();
+    expect(modulePackSecretClear).toHaveBeenCalledWith('acme.tools', 'api_key');
+    expect(
+      packRow.querySelector('[data-modulepack-secret-status="api_key"]')?.textContent,
+    ).toContain('未設定');
+    section.dispose();
+  });
+
+  it('shows the unavailable reason and disables secret input (M4a-1)', async () => {
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: [...SECRET_PACK.permissions],
+            networkHosts: SECRET_PACK.networkHosts,
+            secrets: SECRET_PACK.secrets,
+            consent: 'granted',
+          }),
+        ],
+        warnings: [],
+      }),
+      modulePackSecretStatus: async () => ({ ok: false as const, reason: 'unavailable' as const }),
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    const packRow = row('acme.tools');
+    expect(packRow.textContent).toContain('OSによる暗号化が利用できない');
+    const input = packRow.querySelector<HTMLInputElement>(
+      '[data-modulepack-secret-input="api_key"] input',
+    );
+    expect(input?.disabled).toBe(true);
+    expect(
+      packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-save="api_key"]')?.disabled,
+    ).toBe(true);
+    // Deletion remains possible while unavailable.
+    expect(
+      packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-clear="api_key"]')
+        ?.disabled,
+    ).toBe(false);
+    section.dispose();
+  });
+
+  it('disables secret input until consent and lists secrets in the consent dialog (M4a-1)', async () => {
+    const setModulePackConsent = vi.fn(async () => ({ ok: true as const }));
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: [...SECRET_PACK.permissions],
+            networkHosts: SECRET_PACK.networkHosts,
+            secrets: SECRET_PACK.secrets,
+            consent: 'required',
+          }),
+        ],
+        warnings: [],
+      }),
+      setModulePackConsent,
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    const packRow = row('acme.tools');
+    expect(packRow.textContent).toContain('実行を許可し、有効化すると');
+    expect(
+      packRow.querySelector<HTMLInputElement>('[data-modulepack-secret-input="api_key"] input')
+        ?.disabled,
+    ).toBe(true);
+    packRow
+      .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
+      ?.click();
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
+    const item = dialog?.querySelector('[data-consent-permission="secrets"]');
+    expect(item?.textContent).toContain(
+      'シークレットを保管し、宣言ホストへの通信にのみ使用（pack自身は値を読めません）',
+    );
+    expect(dialog?.querySelector('[data-consent-secret="api_key"]')?.textContent).toContain(
+      'APIキー: api.example.com',
+    );
+    dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-submit]')?.click();
+    await flush();
+    await flush();
+    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true, {
+      version: '1.2.3',
+      permissions: ['network', 'secrets'],
+      networkHosts: ['api.example.com'],
+      secrets: [{ id: 'api_key', hosts: ['api.example.com'] }],
+    });
     section.dispose();
   });
 });

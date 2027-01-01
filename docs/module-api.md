@@ -156,7 +156,47 @@ if (res.ok) render(res.json());
   アドレス・不許可リダイレクト）、`network-error`（DNS/TLS/接続・
   応答過大・リダイレクト過多）、`timeout`、`permission-denied`、
   `rate-limited`、`invalid-params`、`disposed`。
-- API キーは当面 `storage` に平文で置くしかない。取り扱いに注意。
+- API キーを `storage` に置くと平文になる。宣言ホスト向けのキーは
+  下記の `secrets`（M4a-1）を使うこと。
+
+## シークレット（M4a-1 保管基盤、権限 `secrets`）
+
+API キーを `storage` に置くと平文で保存される。`secrets` 権限は、
+キーを OS 保護（Electron `safeStorage`、Windows では DPAPI）で暗号化して
+main が保管するための宣言・同意・設定 UI の基盤である。**パックは平文を
+読めない**。値の入力は設定画面のみで、パック向け API はまだ無い
+（`network.fetch` への注入と `secrets.has` のような有無確認は M4a-2）。
+
+マニフェストに `network` と `secrets` の両権限を宣言し、`secrets` 配列
+（1〜8 件）を書く。各要素は `id`（`/^[a-z][a-z0-9_-]{0,31}$/`、一意）、
+`label`（ja/en）、`hosts`（1〜8 件、宣言済み `network.hosts` の
+サブセット）:
+
+```json
+{
+  "permissions": ["network", "secrets"],
+  "network": { "hosts": ["api.example.com"] },
+  "secrets": [
+    { "id": "api_key", "label": { "ja": "APIキー", "en": "API key" },
+      "hosts": ["api.example.com"] }
+  ]
+}
+```
+
+- 実行同意の際、各シークレット名と送信先ホストが確認ダイアログに表示
+  され、同意した内容が grant に記録される。シークレットの追加・送信先
+  ホストの拡大は再同意が必要。
+- ユーザーは設定画面のパック詳細「シークレット」欄で値を入力・削除する。
+  状態（未設定/設定済み）だけが表示され、値は再表示されない。
+- 同意の取り消し・アンインストール・データ削除で保存済みシークレットは
+  削除される。置換で宣言から消えた、または送信先が縮小したシークレット
+  も削除される。
+- OS による暗号化が利用できない環境（平文相当の保存しかできない場合を
+  含む）では保存できず、設定画面に理由が表示される。
+- 保護は Windows ユーザーアカウント単位。同じアカウントで動く他の
+  プログラムからは取り出せる場合がある。
+- Basic 認証と、クエリ/ボディへの注入は非対応（M4a-2 の注入は
+  ヘッダー想定）。
 
 ## ファイル（M3c-5、権限 `files`）
 

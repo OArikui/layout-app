@@ -22,20 +22,27 @@ import type {
   ModulePackConsentExpected,
   ModulePackGrant,
   ModulePackScanResult,
+  ModulePackSecretStatusResult,
+  ModulePackSecretWriteResult,
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
   ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import {
+  declaredSecretGrants,
   isValidPackId,
   isValidSemver,
+  normalizeSecretGrants,
   PACK_PERMISSIONS,
+  secretGrantsEqual,
+  secretIdsToKeep,
 } from '../shared/modulepack';
-import type { PackPermission } from '../shared/modulepack';
+import type { ModulePackSecretGrant, PackPermission } from '../shared/modulepack';
 import { modulePackConsentFor } from '../shared/modulepack-consent';
 import { normalizeNetworkHosts } from '../shared/network-host';
 import type { DataStore } from './data';
 import { scanModulePacks } from './modulepacks';
+import type { ModulePackSecrets } from './modulepack-secrets';
 
 export interface ModulePackState {
   readonly version: typeof MODULEPACK_STATE_VERSION;
@@ -136,7 +143,11 @@ function parseGrant(value: unknown): ModulePackGrant | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record).sort().join(',');
-  if (keys !== 'grantedAt,permissions,version' && keys !== 'grantedAt,hosts,permissions,version') {
+  if (
+    keys !== 'grantedAt,permissions,version' &&
+    keys !== 'grantedAt,hosts,permissions,version' &&
+    keys !== 'grantedAt,hosts,permissions,secrets,version'
+  ) {
     return null;
   }
   if (typeof record.version !== 'string' || !isValidSemver(record.version)) return null;
@@ -171,9 +182,26 @@ function parseGrant(value: unknown): ModulePackGrant | null {
   } else if ('hosts' in record) {
     return null;
   }
+  // Secrets follow the hosts rule (M4a-1): present exactly when the
+  // `secrets` permission is granted (which also requires `network`), ids
+  // ascending with sorted unique hosts, each host within the granted
+  // network hosts. Any mismatch corrupts the whole grants file.
+  let secrets: ModulePackSecretGrant[] | undefined;
+  if (permissions.includes('secrets')) {
+    if (!permissions.includes('network') || hosts === undefined) return null;
+    const normalized = normalizeSecretGrants(record.secrets, true);
+    if (normalized === null) return null;
+    if (!normalized.every((entry) => entry.hosts.every((host) => hosts.includes(host)))) {
+      return null;
+    }
+    secrets = normalized;
+  } else if ('secrets' in record) {
+    return null;
+  }
   return {
     permissions,
     ...(hosts === undefined ? {} : { hosts }),
+    ...(secrets === undefined ? {} : { secrets }),
     version: record.version,
     grantedAt: record.grantedAt,
   };
@@ -287,6 +315,23 @@ export interface ModulePackController {
    * hosts; empty after consent is revoked.
    */
   currentGrantedHosts(packId: string): readonly string[];
+  /**
+   * Secret declarations currently granted to a pack (M4a-1), from the same
+   * cache. M4a-2 injection must check the destination host against these,
+   * never the manifest; empty after consent is revoked. Values are never
+   * exposed here.
+   */
+  currentGrantedSecrets(packId: string): readonly ModulePackSecretGrant[];
+  /**
+   * Settings-pane secret presence (M4a-1). Main re-scans inside the queue
+   * and requires a valid, enabled pack whose current declaration is fully
+   * granted including `secrets`; values are never returned.
+   */
+  secretStatus(packId: string): Promise<ModulePackSecretStatusResult>;
+  /** Stores one secret from the settings input (same authorization). */
+  secretSet(packId: string, secretId: string, value: string): Promise<ModulePackSecretWriteResult>;
+  /** Deletes one stored secret (same authorization; works when unavailable). */
+  secretClear(packId: string, secretId: string): Promise<ModulePackSecretWriteResult>;
   /** Removes a pack id from the disabled list (uninstall / fresh import). */
   removeDisabled(packId: string): Promise<ModulePackSetEnabledResult>;
   /**
@@ -301,6 +346,7 @@ export interface ModulePackController {
     permissions: readonly PackPermission[],
     version: string,
     hosts: readonly string[],
+    secrets: readonly ModulePackSecretGrant[],
   ): Promise<ModulePackSetEnabledResult>;
   /** Removes a grant from the installer while it already holds the queue. */
   clearGrantWithinExclusive(packId: string): Promise<ModulePackSetEnabledResult>;
@@ -326,6 +372,13 @@ export interface ModulePackControllerOptions {
    * Never called for a failed/rolled-back change, a grant, or an enable.
    */
   readonly onUnload?: (event: ModulePackUnloadEvent) => void;
+  /**
+   * Secret store (M4a-1). Consent revocation deletes the pack's secrets
+   * before the grant is cleared, granting prunes entries the new
+   * declaration no longer covers, and the settings secret operations are
+   * authorized here against the fresh scan + grant.
+   */
+  readonly secrets?: ModulePackSecrets;
 }
 
 async function readState(
@@ -454,6 +507,18 @@ export function createModulePackController(options: ModulePackControllerOptions)
         const saved = await writeGrants(cleaned);
         if (saved.ok) {
           grants = cleaned;
+          // The pack folder is gone, so its stored secrets go with the
+          // grant; a later hand-placed pack must not resurrect them.
+          if (options.secrets !== undefined) {
+            for (const packId of stale) {
+              const removed = await options.secrets.deletePackSecretsWithinExclusive(packId);
+              if (!removed.ok) {
+                warnings.push(
+                  'could not remove stored secrets for a removed module pack; it will be retried on the next scan',
+                );
+              }
+            }
+          }
         } else {
           warnings.push(
             `could not remove stale execution consent for ${stale.join(', ')}; it will be retried on the next scan`,
@@ -493,6 +558,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
     permissions: readonly PackPermission[],
     version: string,
     hosts: readonly string[],
+    secrets: readonly ModulePackSecretGrant[],
   ): Promise<ModulePackSetEnabledResult> {
     if (packId === 'builtin') return { ok: false, reason: 'builtin' };
     if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
@@ -505,6 +571,18 @@ export function createModulePackController(options: ModulePackControllerOptions)
       if (valid === null) return { ok: false, reason: 'write-failed' };
       grantedHosts = valid;
     }
+    let grantedSecrets: ModulePackSecretGrant[] | undefined;
+    if (normalized.includes('secrets')) {
+      if (grantedHosts === undefined) return { ok: false, reason: 'write-failed' };
+      const valid = normalizeSecretGrants(secrets);
+      if (valid === null) return { ok: false, reason: 'write-failed' };
+      if (!valid.every((entry) => entry.hosts.every((host) => grantedHosts.includes(host)))) {
+        return { ok: false, reason: 'write-failed' };
+      }
+      grantedSecrets = valid;
+    } else if (secrets.length > 0) {
+      return { ok: false, reason: 'write-failed' };
+    }
     const { state } = await readGrantsCached();
     const grants = copyGrantMap(state.grants);
     if (!(packId in grants) && Object.keys(grants).length >= MAX_MODULE_PACK_GRANTS) {
@@ -514,6 +592,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
       value: {
         permissions: normalized,
         ...(grantedHosts === undefined ? {} : { hosts: grantedHosts }),
+        ...(grantedSecrets === undefined ? {} : { secrets: grantedSecrets }),
         version,
         grantedAt: new Date(now()).toISOString(),
       },
@@ -533,6 +612,14 @@ export function createModulePackController(options: ModulePackControllerOptions)
       : {
           permissions: [...grant.permissions],
           ...(grant.hosts === undefined ? {} : { hosts: [...grant.hosts] }),
+          ...(grant.secrets === undefined
+            ? {}
+            : {
+                secrets: grant.secrets.map((entry) => ({
+                  id: entry.id,
+                  hosts: [...entry.hosts],
+                })),
+              }),
           version: grant.version,
           grantedAt: grant.grantedAt,
         };
@@ -560,6 +647,14 @@ export function createModulePackController(options: ModulePackControllerOptions)
         value: {
           permissions: [...grant.permissions],
           ...(grant.hosts === undefined ? {} : { hosts: [...grant.hosts] }),
+          ...(grant.secrets === undefined
+            ? {}
+            : {
+                secrets: grant.secrets.map((entry) => ({
+                  id: entry.id,
+                  hosts: [...entry.hosts],
+                })),
+              }),
           version: grant.version,
           grantedAt: grant.grantedAt,
         },
@@ -579,6 +674,44 @@ export function createModulePackController(options: ModulePackControllerOptions)
     const grants = copyGrantMap(state.grants);
     delete grants[packId];
     return writeGrants(grants);
+  }
+
+  type SecretAuthorization =
+    | { ok: true; declaredIds: string[] }
+    | { ok: false; reason: 'unknown-pack' | 'permission-denied' | 'unsupported' };
+
+  /**
+   * Authorizes a settings secret operation from main's own fresh scan and
+   * grant (queue already held): the pack must be valid, enabled, declare
+   * `secrets`, and its current declaration must be fully granted. Nothing
+   * about permissions is taken from the renderer.
+   */
+  async function authorizeSecretsUnlocked(packId: string): Promise<SecretAuthorization> {
+    if (options.secrets === undefined) return { ok: false, reason: 'unsupported' };
+    const { state } = await readState(store);
+    const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
+    const pack = scan.packs.find(
+      (candidate) =>
+        candidate.status === 'ok' &&
+        candidate.manifest !== undefined &&
+        candidate.manifest.id === packId,
+    );
+    if (pack === undefined || pack.manifest === undefined) {
+      return { ok: false, reason: 'unknown-pack' };
+    }
+    const { state: grantsState } = await readGrantsCached();
+    const grant = grantsState.grants[packId];
+    if (
+      !pack.enabled ||
+      !pack.permissions.includes('secrets') ||
+      modulePackConsentFor(pack, grant) !== 'granted'
+    ) {
+      return { ok: false, reason: 'permission-denied' };
+    }
+    return {
+      ok: true,
+      declaredIds: (pack.manifest.secrets ?? []).map((secret) => secret.id),
+    };
   }
 
   return {
@@ -635,6 +768,14 @@ export function createModulePackController(options: ModulePackControllerOptions)
           return { ok: false, reason: 'unknown-pack' };
         }
         if (!granted) {
+          // Stored secrets are deleted before the grant is cleared: if the
+          // deletion fails the revoke aborts with consent intact (retryable),
+          // and if clearing then fails the values are already gone, which is
+          // the safe direction.
+          if (options.secrets !== undefined) {
+            const removed = await options.secrets.deletePackSecretsWithinExclusive(packId);
+            if (!removed.ok) return { ok: false, reason: 'write-failed' };
+          }
           const result = await clearGrantUnlocked(packId);
           // Persisted: stop running instances now (M3c-1). Granting stays a
           // next-launch change because module registration happens at boot.
@@ -646,14 +787,29 @@ export function createModulePackController(options: ModulePackControllerOptions)
         // confirmation cannot widen what was consented to (M3c-4 A0). The
         // recorded values always come from this scan, never the renderer.
         const scannedHosts = [...(pack.manifest.network?.hosts ?? [])].sort();
+        const scannedSecrets = declaredSecretGrants(pack.manifest.secrets);
         const matches =
           expected !== undefined &&
           expected.version === pack.manifest.version &&
-          [...expected.permissions].sort().join(',') ===
-            [...pack.permissions].sort().join(',') &&
-          [...expected.networkHosts].sort().join(',') === scannedHosts.join(',');
+          [...expected.permissions].sort().join(',') === [...pack.permissions].sort().join(',') &&
+          [...expected.networkHosts].sort().join(',') === scannedHosts.join(',') &&
+          secretGrantsEqual(expected.secrets, scannedSecrets);
         if (!matches) return { ok: false, reason: 'changed' };
-        return recordGrantUnlocked(packId, pack.permissions, pack.manifest.version, scannedHosts);
+        if (options.secrets !== undefined) {
+          const previous = await snapshotGrantUnlocked(packId);
+          const pruned = await options.secrets.pruneWithinExclusive(
+            packId,
+            secretIdsToKeep(previous?.secrets, scannedSecrets),
+          );
+          if (!pruned.ok) return { ok: false, reason: 'write-failed' };
+        }
+        return recordGrantUnlocked(
+          packId,
+          pack.permissions,
+          pack.manifest.version,
+          scannedHosts,
+          scannedSecrets,
+        );
       }),
     currentGrantedPermissions: (packId) => {
       if (!isValidPackId(packId)) return [];
@@ -665,10 +821,57 @@ export function createModulePackController(options: ModulePackControllerOptions)
       const grant = grantsCache[packId];
       return grant?.hosts === undefined ? [] : [...grant.hosts];
     },
+    currentGrantedSecrets: (packId) => {
+      if (!isValidPackId(packId)) return [];
+      const grant = grantsCache[packId];
+      if (grant?.secrets === undefined) return [];
+      return grant.secrets.map((entry) => ({ id: entry.id, hosts: [...entry.hosts] }));
+    },
+    secretStatus: (packId) =>
+      serialized(async (): Promise<ModulePackSecretStatusResult> => {
+        if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+        if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+        const authorized = await authorizeSecretsUnlocked(packId);
+        if (!authorized.ok) return authorized;
+        // authorizeSecretsUnlocked already required the store to exist.
+        const secrets = options.secrets;
+        if (secrets === undefined) return { ok: false, reason: 'unsupported' };
+        return secrets.statusWithinExclusive(packId, authorized.declaredIds);
+      }),
+    secretSet: (packId, secretId, value) =>
+      serialized(async (): Promise<ModulePackSecretWriteResult> => {
+        if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+        if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+        const authorized = await authorizeSecretsUnlocked(packId);
+        if (!authorized.ok) return authorized;
+        if (!authorized.declaredIds.includes(secretId)) {
+          return { ok: false, reason: 'unknown-secret' };
+        }
+        const secrets = options.secrets;
+        if (secrets === undefined) return { ok: false, reason: 'unsupported' };
+        // Drop entries for ids no longer declared before writing, so stale
+        // ciphertext cannot linger past a declaration change.
+        const pruned = await secrets.pruneWithinExclusive(packId, new Set(authorized.declaredIds));
+        if (!pruned.ok) return pruned;
+        return secrets.setWithinExclusive(packId, secretId, value);
+      }),
+    secretClear: (packId, secretId) =>
+      serialized(async (): Promise<ModulePackSecretWriteResult> => {
+        if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+        if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+        const authorized = await authorizeSecretsUnlocked(packId);
+        if (!authorized.ok) return authorized;
+        if (!authorized.declaredIds.includes(secretId)) {
+          return { ok: false, reason: 'unknown-secret' };
+        }
+        const secrets = options.secrets;
+        if (secrets === undefined) return { ok: false, reason: 'unsupported' };
+        return secrets.clearWithinExclusive(packId, secretId);
+      }),
     removeDisabled: (packId) => serialized(() => removeDisabledUnlocked(packId)),
     removeDisabledWithinExclusive: (packId) => removeDisabledUnlocked(packId),
-    recordGrantWithinExclusive: (packId, permissions, version, hosts) =>
-      recordGrantUnlocked(packId, permissions, version, hosts),
+    recordGrantWithinExclusive: (packId, permissions, version, hosts, secrets) =>
+      recordGrantUnlocked(packId, permissions, version, hosts, secrets),
     clearGrantWithinExclusive: (packId) => clearGrantUnlocked(packId),
     snapshotGrantWithinExclusive: (packId) => snapshotGrantUnlocked(packId),
     restoreGrantWithinExclusive: (packId, grant) => restoreGrantUnlocked(packId, grant),

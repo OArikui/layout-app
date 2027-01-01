@@ -532,3 +532,17 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   - Isolation probe record (v0.3.0, ASTRO-PC / Windows): date: 2027-01-01,
     Electron: ^45.5.0 (package.json), Node: v24.18.1,
     `PROBE-RESULT hostResponsive=true evaluateMs=3`, host responsive: yes.
+
+- 2027-01-01 (M4a-1): `secrets` permission storage foundation implemented
+  (ADR-0010 M4a-1 notes): manifest declaration bound to declared network
+  hosts, consent/grants with re-consent on add/widen, Settings-only input,
+  `safeStorage`-encrypted storage (plaintext-equivalent backends refused),
+  lifecycle deletion on revoke/uninstall/data deletion/replacement shrink.
+  The pack cannot read values. Still open / next stage (M4a-2): injection
+  into `network.fetch` (header-oriented; **Basic authentication and
+  query/body injection are not supported**), any `secrets.has`-style
+  presence API, per-module permission granularity, real-machine DPAPI
+  check (manual-checklist M4a-1), and whether status should attempt a
+  decrypt to surface corrupt entries before injection (M4a-1 deliberately
+  never decrypts for status, so a corrupt-but-parseable entry shows as
+  set until injection or deletion).

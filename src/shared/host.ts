@@ -23,6 +23,8 @@ import type {
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
+  ModulePackSecretStatusResult,
+  ModulePackSecretWriteResult,
 } from './modulepack-loader';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
@@ -125,13 +127,30 @@ export interface HostAPI {
     moduleId: string,
     request: ModulePackFilesRequest,
   ): Promise<ModulePackFilesResult>;
+  /**
+   * Secret presence for the settings pane (M4a-1, host renderer only; never
+   * exposed to pack code). Main re-scans the pack and requires a live
+   * `secrets` grant; values are never returned.
+   */
+  modulePackSecretStatus(packId: string): Promise<ModulePackSecretStatusResult>;
+  /** Stores one secret value (settings input only; main encrypts at rest). */
+  modulePackSecretSet(
+    packId: string,
+    secretId: string,
+    value: string,
+  ): Promise<ModulePackSecretWriteResult>;
+  /** Deletes one stored secret value. */
+  modulePackSecretClear(packId: string, secretId: string): Promise<ModulePackSecretWriteResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;
   /** Validates a change and reports conflicts/restart without writing anything. */
   previewStorage(request: StorageChangeRequest): Promise<StoragePreview>;
   /** Writes location.json; moving files is optional and never overwrites by default. */
-  setStorage(request: StorageChangeRequest, options?: StorageApplyOptions): Promise<StorageChangeResult>;
+  setStorage(
+    request: StorageChangeRequest,
+    options?: StorageApplyOptions,
+  ): Promise<StorageChangeResult>;
   /** Native folder picker; null when cancelled or unsupported (browser). */
   pickFolder(defaultPath?: string): Promise<string | null>;
   /** Opens a storage folder in the OS file manager. */

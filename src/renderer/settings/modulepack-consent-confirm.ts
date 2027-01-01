@@ -24,6 +24,12 @@ export interface ModulePackConsentConfirmOptions {
   readonly permissions: readonly PackPermission[];
   /** Declared network hosts; listed under the network permission (M3c-3). */
   readonly networkHosts?: readonly string[];
+  /** Declared secrets with destination hosts (M4a-1; labels only, never values). */
+  readonly secrets?: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly hosts: readonly string[];
+  }>;
 }
 
 export function showModulePackConsentConfirm(
@@ -93,6 +99,27 @@ export function showModulePackConsentConfirm(
           t('settings.modulepacks.consent.networkHostsNote'),
         );
         note.dataset.consentNetworkNote = 'true';
+        item.append(note);
+      }
+      if (permission === 'secrets' && (options.secrets?.length ?? 0) > 0) {
+        const secrets = h('ul', 'modulepack-consent-secrets');
+        secrets.dataset.consentSecrets = 'true';
+        for (const secret of options.secrets ?? []) {
+          const secretItem = h(
+            'li',
+            'modulepack-consent-secret',
+            `${secret.label}: ${secret.hosts.join(', ')}`,
+          );
+          secretItem.dataset.consentSecret = secret.id;
+          secrets.append(secretItem);
+        }
+        item.append(secrets);
+        const note = h(
+          'div',
+          'modulepack-consent-secrets-note',
+          t('settings.modulepacks.consent.secretsNote'),
+        );
+        note.dataset.consentSecretsNote = 'true';
         item.append(note);
       }
       list.append(item);
