@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : null,
     });
   }
 });
@@ -135,6 +135,14 @@ describe('module pack SDK', () => {
         '  api.root.dataset.netStatus = String(res.status);',
         '  api.root.dataset.netOk = String(res.ok);',
         '  api.root.dataset.netJson = String(res.json().ok);',
+        "  const opened = await api.files.open({ accept: [{ description: 'Text', extensions: ['txt'] }] });",
+        '  api.root.dataset.fileName = opened.name;',
+        '  const read = await api.files.readText(opened.handle);',
+        '  api.root.dataset.fileText = read.text;',
+        "  const saved = await api.files.save({ suggestedName: 'out.txt' });",
+        "  await api.files.writeText(saved.handle, 'written');",
+        '  await api.files.release(saved.handle);',
+        '  await api.files.release(opened.handle);',
         '}',
         '',
       ].join('\n'),
@@ -162,12 +170,19 @@ describe('module pack SDK', () => {
     expect(result.dataset['netStatus']).toBe('201');
     expect(result.dataset['netOk']).toBe('true');
     expect(result.dataset['netJson']).toBe('true');
+    expect(result.dataset['fileName']).toBe('notes.txt');
+    expect(result.dataset['fileText']).toBe('hello');
     for (const method of [
       'storage.get',
       'storage.set',
       'storage.keys',
       'storage.remove',
       'network.fetch',
+      'files.open',
+      'files.save',
+      'files.readText',
+      'files.writeText',
+      'files.release',
     ]) {
       expect(result.received.some((message) => message['method'] === method)).toBe(true);
     }
@@ -186,5 +201,16 @@ describe('module pack SDK', () => {
     expect(
       result.received.some((message) => message['kind'] === 'response' && message['id'] === 77),
     ).toBe(true);
+    // Wire params carry no path and no dialog title (host-built in main).
+    const openParams = result.received.find(
+      (message) => message['method'] === 'files.open',
+    )?.['params'] as Record<string, unknown>;
+    expect(openParams).toEqual({
+      accept: [{ description: 'Text', extensions: ['txt'] }],
+    });
+    const saveParams = result.received.find(
+      (message) => message['method'] === 'files.save',
+    )?.['params'] as Record<string, unknown>;
+    expect(saveParams).toEqual({ suggestedName: 'out.txt' });
   });
 });

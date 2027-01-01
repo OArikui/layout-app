@@ -18,6 +18,8 @@ import type {
   ModulePackDeleteDataResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
+  ModulePackFilesRequest,
+  ModulePackFilesResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUninstallResult,
@@ -25,7 +27,9 @@ import type {
 import {
   isValidStorageKey,
   storageValueBytes,
+  validateFilesRequest,
   validateNetworkFetchRequest,
+  FILES_MAX_TEXT_BYTES,
   STORAGE_MAX_VALUE_BYTES,
 } from '../shared/modulepack-bridge';
 import { isValidNetworkHost } from '../shared/network-host';
@@ -131,6 +135,12 @@ export interface IpcDependencies {
     packId: string,
     request: ModulePackNetworkFetchRequest,
   ) => Promise<ModulePackNetworkFetchResult>;
+  readonly modulePackFiles?: (
+    packId: string,
+    moduleId: string,
+    request: ModulePackFilesRequest,
+    parent: BrowserWindow | null,
+  ) => Promise<ModulePackFilesResult>;
   /** Only true when the app was launched by the E2E harness. */
   readonly e2e?: boolean;
   readonly getAppMetrics: () => AppMetrics;
@@ -407,6 +417,29 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return { ok: false, reason: 'unsupported', message: 'network fetch is unavailable' };
     }
     return fetchPack(id, parsed);
+  });
+
+  handle(IPC_CHANNELS.modulePackFiles, (event, packId, moduleId, request, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackFiles takes three arguments');
+    const id = requireString(packId, 'packId');
+    const mod = requireString(moduleId, 'moduleId');
+    // Exact field set per op; a renderer-supplied permission or path has
+    // no field to ride in on. The dialog title is host-built (renderer
+    // core), and main sanitizes it again.
+    const parsed = validateFilesRequest(request, true);
+    if (parsed === null) throw new TypeError('files request is invalid');
+    if (
+      parsed.op === 'writeText' &&
+      new TextEncoder().encode(parsed.text).length > FILES_MAX_TEXT_BYTES
+    ) {
+      return { ok: false, reason: 'quota-exceeded', message: 'file text exceeds 1 MiB' };
+    }
+    const operate = deps.modulePackFiles;
+    if (!operate) {
+      return { ok: false, reason: 'unsupported', message: 'files are unavailable' };
+    }
+    // The native dialog is parented to the sender's window.
+    return operate(id, mod, parsed, BrowserWindow.fromWebContents(event.sender));
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

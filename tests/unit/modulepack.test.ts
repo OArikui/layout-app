@@ -385,12 +385,11 @@ describe('validateModulePack', () => {
     unknown.permissions = ['root-shell'];
     expectError(validateModulePack(unknown), 'invalid-permission', 'permissions[0]');
 
-    for (const reserved of ['files']) {
-      const withReserved = validManifest();
-      withReserved.permissions = [reserved];
-      expectError(validateModulePack(withReserved), 'reserved-permission', 'permissions[0]');
-    }
-    expect(MAX_PACK_PERMISSIONS).toBe(4);
+    // `files` became a live permission in M3c-5; nothing is reserved now.
+    const withFiles = validManifest();
+    withFiles.permissions = ['files'];
+    expect(validateModulePack(withFiles).ok).toBe(true);
+    expect(MAX_PACK_PERMISSIONS).toBe(5);
 
     const raw = validManifest();
     raw.integrity = {
@@ -746,7 +745,7 @@ function buildParityCorpus(): {
       module.entry = 'modules/my mod.v1/app.js';
     }),
     manifestCase('all permissions', (raw) => {
-      raw.permissions = ['commands', 'settings', 'storage', 'network'];
+      raw.permissions = ['commands', 'settings', 'storage', 'network', 'files'];
       raw.network = { hosts: ['api.example.com'] };
     }),
     manifestCase('network declaration with several hosts', (raw) => {
@@ -1058,9 +1057,6 @@ function buildParityCorpus(): {
     ),
     manifestCase('unknown permission', (raw) => {
       raw.permissions = ['root-shell'];
-    }),
-    manifestCase('reserved files permission', (raw) => {
-      raw.permissions = ['files'];
     }),
     manifestCase('network permission without declaration', (raw) => {
       raw.permissions = ['network'];

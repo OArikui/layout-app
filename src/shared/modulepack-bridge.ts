@@ -9,6 +9,11 @@
  * responses, and `null` for events.
  */
 
+import type {
+  ModulePackFileFilter,
+  ModulePackFilesRequest,
+} from './modulepack-loader';
+
 export const MODULEPACK_BRIDGE_PROTOCOL = 1;
 
 /** Hard limits applied to every inbound message before it is acted on. */
@@ -30,6 +35,13 @@ export const NETWORK_MAX_HEADER_NAME_LENGTH = 64;
 export const NETWORK_MAX_HEADER_VALUE_LENGTH = 1024;
 export const NETWORK_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type NetworkMethod = (typeof NETWORK_METHODS)[number];
+/** User-chosen file limits (M3c-5); enforced again in main. */
+export const FILES_MAX_TEXT_BYTES = 1024 * 1024;
+export const FILES_MAX_FILTERS = 8;
+export const FILES_MAX_FILTER_EXTENSIONS = 16;
+export const FILES_MAX_FILTER_DESCRIPTION_LENGTH = 64;
+export const FILES_MAX_SUGGESTED_NAME_LENGTH = 128;
+export const FILES_MAX_HANDLES_PER_PACK = 32;
 /** Messages per second allowed from one module instance before rate limiting. */
 export const BRIDGE_RATE_LIMIT_PER_SECOND = 200;
 /** Forwarded keys (`input.keydown`) accepted per second from one instance. */
@@ -48,6 +60,10 @@ export type BridgeErrorCode =
   | 'quota-exceeded'
   | 'host-not-allowed'
   | 'network-error'
+  | 'invalid-handle'
+  | 'path-denied'
+  | 'file-error'
+  | 'invalid-encoding'
   | 'timeout'
   | 'disposed'
   | 'internal';
@@ -79,6 +95,11 @@ export const BRIDGE_HOST_METHODS = [
   'storage.remove',
   'storage.keys',
   'network.fetch',
+  'files.open',
+  'files.save',
+  'files.readText',
+  'files.writeText',
+  'files.release',
   'log.write',
 ] as const;
 export type BridgeHostMethod = (typeof BRIDGE_HOST_METHODS)[number];
@@ -280,6 +301,152 @@ export function validateNetworkFetchRequest(
   return result;
 }
 
+const FILE_HANDLE_RE = /^fh_[A-Za-z0-9_-]{22}$/;
+
+/** Opaque file handle issued by main (`fh_` + base64url of 16 random bytes). */
+export function isValidFileHandle(value: unknown): value is string {
+  return typeof value === 'string' && FILE_HANDLE_RE.test(value);
+}
+
+const FILE_EXTENSION_RE = /^[a-z0-9]{1,16}$/;
+
+/**
+ * Strict `accept` filter validation shared by the bridge, IPC and main.
+ * Extensions carry no dot and no `*`: a pack can narrow the dialog, never
+ * widen it to "all files" by declaration. Returns a clean copy or null.
+ */
+export function validateFileAccept(value: unknown): ModulePackFileFilter[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > FILES_MAX_FILTERS) {
+    return null;
+  }
+  const filters: ModulePackFileFilter[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const keys = Object.keys(entry).sort().join(',');
+    if (keys !== 'description,extensions') return null;
+    const description = entry['description'];
+    const extensions = entry['extensions'];
+    if (
+      typeof description !== 'string' ||
+      description.length === 0 ||
+      description.length > FILES_MAX_FILTER_DESCRIPTION_LENGTH ||
+      hasControlCharacter(description) ||
+      !Array.isArray(extensions) ||
+      extensions.length === 0 ||
+      extensions.length > FILES_MAX_FILTER_EXTENSIONS ||
+      !extensions.every(
+        (extension) => typeof extension === 'string' && FILE_EXTENSION_RE.test(extension),
+      )
+    ) {
+      return null;
+    }
+    filters.push({ description, extensions: [...(extensions as string[])] });
+  }
+  return filters;
+}
+
+const WINDOWS_RESERVED_FILE_NAMES = new Set([
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`),
+  ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`),
+]);
+
+/**
+ * A suggested save name is a bare file name, never a path. Anything that
+ * could escape the dialog's folder choice, address an alternate data
+ * stream, or hit a Windows reserved device name is rejected outright
+ * (never silently rewritten).
+ */
+export function isValidSuggestedFileName(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  if (value.length > FILES_MAX_SUGGESTED_NAME_LENGTH) return false;
+  if (/[/\\:]/.test(value) || hasControlCharacter(value)) return false;
+  if (value.endsWith('.') || value.endsWith(' ')) return false;
+  const base = value.split('.')[0] ?? '';
+  if (WINDOWS_RESERVED_FILE_NAMES.has(base.toUpperCase())) return false;
+  return true;
+}
+
+function isHandleField(value: unknown): value is string {
+  // Shape only; whether the handle exists and belongs to the caller is
+  // main's `invalid-handle` decision, so malformed strings pass through.
+  return typeof value === 'string' && value.length > 0 && value.length <= 128;
+}
+
+/**
+ * Exact-field validation of one files request, shared by the bridge
+ * (pack params, `allowDialogTitle: false` — pack code never sets the
+ * dialog title), the IPC boundary and main (`allowDialogTitle: true`,
+ * title built by the host renderer). The writeText size cap is checked by
+ * callers so it can report `quota-exceeded` instead of `invalid-params`.
+ */
+export function validateFilesRequest(
+  value: unknown,
+  allowDialogTitle: boolean,
+): ModulePackFilesRequest | null {
+  if (!isRecord(value)) return null;
+  const keys = new Set(Object.keys(value));
+  const exact = (allowed: string[], required: string[]): boolean =>
+    required.every((key) => keys.has(key)) &&
+    [...keys].every((key) => allowed.includes(key));
+  const dialogTitle = value['dialogTitle'];
+  if (
+    dialogTitle !== undefined &&
+    (!allowDialogTitle || typeof dialogTitle !== 'string' || dialogTitle.length > 512)
+  ) {
+    return null;
+  }
+  const title = dialogTitle === undefined ? {} : { dialogTitle: dialogTitle as string };
+  switch (value['op']) {
+    case 'open': {
+      if (!exact(['op', 'accept', 'dialogTitle'], ['op'])) return null;
+      if (value['accept'] === undefined) return { op: 'open', ...title };
+      const accept = validateFileAccept(value['accept']);
+      return accept === null ? null : { op: 'open', accept, ...title };
+    }
+    case 'save': {
+      if (!exact(['op', 'suggestedName', 'accept', 'dialogTitle'], ['op'])) return null;
+      const suggestedName = value['suggestedName'];
+      if (suggestedName !== undefined && !isValidSuggestedFileName(suggestedName)) return null;
+      const name = suggestedName === undefined ? {} : { suggestedName };
+      if (value['accept'] === undefined) return { op: 'save', ...name, ...title };
+      const accept = validateFileAccept(value['accept']);
+      return accept === null ? null : { op: 'save', ...name, accept, ...title };
+    }
+    case 'readText':
+    case 'release': {
+      if (!exact(['op', 'handle'], ['op', 'handle']) || !isHandleField(value['handle'])) {
+        return null;
+      }
+      return { op: value['op'], handle: value['handle'] };
+    }
+    case 'writeText': {
+      if (
+        !exact(['op', 'handle', 'text'], ['op', 'handle', 'text']) ||
+        !isHandleField(value['handle']) ||
+        typeof value['text'] !== 'string'
+      ) {
+        return null;
+      }
+      return { op: 'writeText', handle: value['handle'], text: value['text'] };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Bridge method -> files op, for pack-supplied params (no `op` field). */
+export const FILES_BRIDGE_OPS = {
+  'files.open': 'open',
+  'files.save': 'save',
+  'files.readText': 'readText',
+  'files.writeText': 'writeText',
+  'files.release': 'release',
+} as const;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -362,8 +529,16 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
     // storage.set carries one JSON value up to 256 KiB serialized, far beyond
     // the generic bridge bounds; validate it with the storage rules instead.
     // The host core and main re-check key, shape and quota before persisting.
+    const filesOp =
+      kind === 'request'
+        ? FILES_BRIDGE_OPS[method as keyof typeof FILES_BRIDGE_OPS]
+        : undefined;
     const paramsOk =
-      method === 'network.fetch' && kind === 'request'
+      filesOp !== undefined
+        ? isRecord(raw['params']) &&
+          !('op' in raw['params']) &&
+          validateFilesRequest({ ...raw['params'], op: filesOp }, false) !== null
+        : method === 'network.fetch' && kind === 'request'
         ? validateNetworkFetchRequest(raw['params']) !== null
         : method === 'storage.set' && kind === 'request'
         ? isRecord(raw['params']) &&
@@ -379,15 +554,25 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
         isRecord(raw['params']) &&
         'value' in raw['params'] &&
         (storageValueBytes(raw['params']['value']) ?? 0) > STORAGE_MAX_VALUE_BYTES;
-      return oversized
-        ? bad(id, 'storage value exceeds 256 KiB', 'quota-exceeded')
-        : bad(
-            id,
-            'invalid params',
-            method.startsWith('storage.') || method === 'network.fetch'
-              ? 'invalid-params'
-              : 'bad-request',
-          );
+      if (oversized) return bad(id, 'storage value exceeds 256 KiB', 'quota-exceeded');
+      return bad(
+        id,
+        'invalid params',
+        method.startsWith('storage.') ||
+          method.startsWith('files.') ||
+          method === 'network.fetch'
+          ? 'invalid-params'
+          : 'bad-request',
+      );
+    }
+    if (
+      method === 'files.writeText' &&
+      kind === 'request' &&
+      isRecord(raw['params']) &&
+      typeof raw['params']['text'] === 'string' &&
+      new TextEncoder().encode(raw['params']['text']).length > FILES_MAX_TEXT_BYTES
+    ) {
+      return bad(id, 'file text exceeds 1 MiB', 'quota-exceeded');
     }
     message.params = raw['params'] as Record<string, unknown>;
   }
@@ -395,7 +580,17 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
     // A network.fetch response body may be up to 2 MiB; it gets its own bound
     // instead of the generic bridge value limits.
     const resultOk =
-      method === 'network.fetch'
+      method === 'files.readText'
+        ? // A readText result carries up to 1 MiB of text, far beyond the
+          // generic bridge string bound; it gets its own exact shape.
+          isRecord(raw['result']) &&
+          Object.keys(raw['result']).sort().join(',') === 'size,text' &&
+          typeof raw['result']['text'] === 'string' &&
+          new TextEncoder().encode(raw['result']['text']).length <= FILES_MAX_TEXT_BYTES &&
+          typeof raw['result']['size'] === 'number' &&
+          Number.isSafeInteger(raw['result']['size']) &&
+          (raw['result']['size'] as number) >= 0
+        : method === 'network.fetch'
         ? isRecord(raw['result']) &&
           typeof raw['result']['status'] === 'number' &&
           typeof raw['result']['body'] === 'string' &&

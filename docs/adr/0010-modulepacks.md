@@ -851,6 +851,92 @@ reachable directly.
   permission is a candidate decision after M3c-4. Per-module permission
   granularity stays deferred.
 
+
+### M3c-5 実装メモ (2027-01-01)
+
+M3c-5 makes `files` a live permission: user-chosen files only, read/write
+text through opaque handles. `RESERVED_PACK_PERMISSIONS` is now empty;
+the `reserved-permission` error code and mechanism stay for future
+capabilities. No manifest field is added, so a pack that newly declares
+`files` against an older grant needs re-consent by the existing
+declared-subset-of-granted rule.
+
+- **Paths never leave main; handles instead.** A pack cannot name a path
+  anywhere in the API: `files.open` / `files.save` run the native dialog
+  in main (parented to the IPC sender's window) and return
+  `fh_` + base64url(16 random bytes) plus the base name (and size for
+  open). Rationale: a path would let pack code reopen, enumerate around,
+  or leak the user's filesystem layout, and would need a path-policy
+  language; a handle is a capability for exactly the file the user just
+  picked, in one mode (read or write, never both), for this launch only
+  (never persisted). Handles are bound to pack + module; another owner
+  gets `invalid-handle`, indistinguishable from nonexistent. At most 32
+  per pack, least-recently-used evicted. The dialog title is built by the
+  host renderer from the manifest name and locale (main strips control
+  characters and caps at 120 chars); pack code has no title field.
+  A hidden module or unfocused window cannot open a dialog
+  (`permission-denied`, "module is not visible or focused").
+- **Re-verification on every operation.** Selection records the real
+  path; `readText` re-runs realpath and requires an exact match plus a
+  regular non-symlink file (lstat), `writeText` requires the parent
+  directory's realpath to still match and an existing target to be a
+  regular non-symlink file resolving to itself. Swapping the chosen file
+  (or its parent) for a symlink after selection is `path-denied`, not
+  followed. Choosing a symlink in the dialog is fine as long as its real
+  target passes every check; the handle then names the target.
+- **Protected roots:** the data directory (base plus every category
+  directory, so storage overrides are covered), `app.getAppPath()` and
+  `process.resourcesPath` are refused for read and write even when the
+  user picks a file there (`path-denied`). Comparison uses realpaths and
+  is case-insensitive on Windows/macOS. This keeps packs out of their own
+  storage/grants, other packs, and the app install, where a user could
+  otherwise be talked into picking a sensitive file.
+- **Save-name policy:** the final extension is denylisted
+  (exe/dll/bat/cmd/com/msi/msc/scr/pif/lnk/url/vbs/vbe/js/jse/wsf/wsh/
+  hta/cpl/reg/ps1/jar/appx/msix/scf/inf, lowercased comparison), as are
+  `:` in the base name (alternate data streams) and trailing dot/space
+  (Windows trimming). This is a denylist by design: packs legitimately
+  write many text formats, and an allowlist would need a per-pack
+  declaration story (open question); the denylist only stops the
+  drop-an-executable / startup-script shapes. `suggestedName` is stricter
+  (`invalid-params`, never rewritten): no separators/`:`/control
+  characters, no Windows reserved device names even with an extension,
+  no trailing dot/space, at most 128 chars. `accept` filters (max 8,
+  extensions lowercase alphanumeric without dot/`*`) can only narrow the
+  dialog.
+- **Text only, 1 MiB:** reads stat-check then read at most limit + 1
+  bytes, decode UTF-8 with `fatal: true` (`invalid-encoding`), strip the
+  BOM. Writes cap UTF-8 bytes at 1 MiB (`quota-exceeded`) and replace
+  atomically via a sibling temp file (`.<name>.<random>.tmp`, `wx`) plus
+  rename; failures unlink the temp file and leave the original intact.
+  TOCTOU limit, accepted: check-then-rename is not atomic against a
+  local attacker who can already write the same folder — the temp name
+  is unpredictable and `wx` prevents pre-planting it, but the target can
+  still be swapped between the lstat check and the rename, in which case
+  rename replaces the swapped entry. Closing that needs handle-relative
+  APIs Node does not expose portably; the threat model is pack code, not
+  a local process with write access to the user's chosen folder.
+- **Dialog abuse limits:** one dialog globally at a time, 10 per minute
+  per pack, 3 consecutive cancels impose a 30 s cooldown (all
+  `rate-limited`). If the pack is unloaded or loses the permission while
+  the dialog is open, the selection is discarded (`disposed`).
+  `abortPack` from the unload hook revokes all of the pack's handles,
+  next to `modulePackNetwork.abortPack`. Logging is packId/op/handle
+  prefix (6 chars)/bytes only, never a path or file name. Errors:
+  `permission-denied`, `invalid-params`, `invalid-handle`,
+  `path-denied`, `file-error` (errno code only in the message),
+  `invalid-encoding`, `quota-exceeded`, `rate-limited`, `disposed`.
+- **Bridge/SDK:** `files.open/save/readText/writeText/release` (permission
+  `files`) with dedicated size validation (1 MiB write params, 1 MiB
+  readText result) separate from the generic bridge bounds; SDK
+  `api.files.*` with a 10-minute bridge timeout for the dialog calls.
+  Dialog and fs are injected into `createModulePackFiles` so unit tests
+  use neither real dialogs nor real files; e2e stubs
+  `dialog.showOpenDialog` / `showSaveDialog` via `electronApp.evaluate`.
+- **Next:** folder picking, binary data, read/write handles, handle
+  persistence and per-pack denylist exceptions are open questions, not
+  silently included. Per-module permission granularity stays deferred.
+
 ## Example manifest (two modules)
 
 ```json

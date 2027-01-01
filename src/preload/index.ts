@@ -11,6 +11,7 @@ import type {
   ModulePackUninstallResult,
   ModulePackDeleteDataResult,
   ModulePackNetworkFetchResult,
+  ModulePackFilesResult,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
@@ -175,6 +176,13 @@ const host: HostAPI = {
       packId,
       request,
     ) as Promise<ModulePackNetworkFetchResult>,
+  modulePackFiles: (packId, moduleId, request) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackFiles,
+      packId,
+      moduleId,
+      request,
+    ) as Promise<ModulePackFilesResult>,
 
   onModulePackUnload: (handler) => {
     modulePackUnloadHandlers.push(handler);

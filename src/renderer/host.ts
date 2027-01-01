@@ -19,6 +19,8 @@ import type {
   ModulePackDeleteDataResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
+  ModulePackFilesRequest,
+  ModulePackFilesResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
@@ -170,6 +172,14 @@ export class BrowserHost implements HostAPI {
     _packId: string,
     _request: ModulePackNetworkFetchRequest,
   ): Promise<ModulePackNetworkFetchResult> {
+    return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
+  }
+
+  async modulePackFiles(
+    _packId: string,
+    _moduleId: string,
+    _request: ModulePackFilesRequest,
+  ): Promise<ModulePackFilesResult> {
     return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
   }
 

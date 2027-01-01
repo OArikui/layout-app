@@ -1,0 +1,15 @@
+{
+  "apiVersion": 1,
+  "description": { "en": "Files fixture", "ja": "ファイルフィクスチャ" },
+  "id": "acme.files",
+  "modules": [
+    {
+      "entry": "modules/panel.js",
+      "id": "panel",
+      "title": { "en": "Files Panel", "ja": "ファイルパネル" }
+    }
+  ],
+  "name": { "en": "Acme Files", "ja": "Acme ファイル" },
+  "permissions": ["files"],
+  "version": "1.0.0"
+}

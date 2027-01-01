@@ -177,6 +177,17 @@ module layout and an invalid pack folder if checking diagnostics.
   real machine, GET a declared public-API host and confirm it succeeds;
   record the Electron and Node versions used for that check (the pinned
   lookup depends on Node 20+ `autoSelectFamily` behavior).
+- [ ] **User-chosen files (M3c-5).** With a consented `files` pack on the real
+  machine, open a text file through the native dialog (title names the pack)
+  and confirm its contents read back; cancel once and confirm `null` handling;
+  save to a new file and to an existing file and confirm the contents on disk
+  and that no temp file remains. Pick a file inside the data directory and
+  confirm `path-denied`; try saving as `evil.exe` and confirm `path-denied`.
+  Hide the module (other workspace / maximized sibling) and confirm no dialog
+  appears. Revoke consent (or disable/uninstall) with a handle held and
+  confirm further reads/writes fail and the module stops; re-granting in the
+  same launch shows the restart placeholder and old handles stay invalid
+  after restart. Check ja and en dialog titles and permission wording.
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)
