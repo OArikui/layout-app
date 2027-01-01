@@ -20,6 +20,8 @@ import type {
   ModulePackNetworkFetchResult,
   ModulePackFilesRequest,
   ModulePackFilesResult,
+  ModulePackFoldersRequest,
+  ModulePackFoldersResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
@@ -130,6 +132,18 @@ export interface HostAPI {
     moduleId: string,
     request: ModulePackFilesRequest,
   ): Promise<ModulePackFilesResult>;
+  /**
+   * One user-chosen-folder operation for a running module (M4c,
+   * read-only). Main runs the native directory dialog and checks the
+   * live grant; the renderer only forwards the bridge request for its
+   * own pack/module instance and adds the host-built dialog title.
+   * Paths never reach the renderer.
+   */
+  modulePackFolders(
+    packId: string,
+    moduleId: string,
+    request: ModulePackFoldersRequest,
+  ): Promise<ModulePackFoldersResult>;
   /**
    * Secret presence for the settings pane (M4a-1, host renderer only; never
    * exposed to pack code). Main re-scans the pack and requires a live

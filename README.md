@@ -30,7 +30,10 @@ Undo / Redo・別ウィンドウ・日本語 / English に対応する。
   ヘッダへ付与。パックは平文を読めず、有無確認 `api.secrets.has` のみ）を
   追加する。M4b はモジュール単位の権限縮小（`modules[].permissions` は
   パック権限の部分集合、省略は継承。同意はパック単位のまま、設定画面と
-  同意ダイアログにモジュール×権限表）を追加する。
+  同意ダイアログにモジュール×権限表）を追加する。M4c は権限 `folders`
+  のユーザーが選んだフォルダ内の一覧表示とテキスト読み取り
+  （読み取り専用、相対パス指定、保護パス・認証情報系 denylist・
+  ドライブルート拒否）を追加する。
   [docs/adr/0010-modulepacks.md](docs/adr/0010-modulepacks.md)、
   [docs/design-module-runtime.md](docs/design-module-runtime.md)）。
 - **レイアウト操作**: 角ドラッグで分割 / 結合、Ctrl + 角ドラッグで入れ替え、境界ドラッグでリサイズ
@@ -301,7 +304,10 @@ OS-encrypted storage). M4a-2 adds secret injection into `network.fetch`
 and only get the `api.secrets.has` presence check). M4b adds per-module
 permission narrowing (`modules[].permissions` is a subset of the pack
 permissions, omission inherits; consent stays pack-wide, with a
-module × permission table in Settings and the consent dialog).
+module × permission table in Settings and the consent dialog). M4c
+adds the `folders` permission: list and read text inside a
+user-chosen folder only (read-only, relative paths, protected
+directories, credential denylist and drive roots refused).
 Shortcuts:
 `Ctrl+Space` maximize · `Ctrl+Alt+Space` area
 fullscreen · `F11` window fullscreen · `Shift+F1…F4` switch module · `Ctrl+Alt+H` hide header · `Ctrl+Alt+J`

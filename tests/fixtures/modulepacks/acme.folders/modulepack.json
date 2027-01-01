@@ -1,0 +1,1 @@
+{"apiVersion":1,"description":{"en":"Folders fixture","ja":"フォルダフィクスチャ"},"id":"acme.folders","modules":[{"entry":"modules/panel.js","id":"panel","title":{"en":"Folders Panel","ja":"フォルダパネル"}}],"name":{"en":"Acme Folders","ja":"Acme フォルダ"},"permissions":["folders"],"version":"1.0.0"}

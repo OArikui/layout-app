@@ -395,7 +395,7 @@ describe('validateModulePack', () => {
     const withFiles = validManifest();
     withFiles.permissions = ['files'];
     expect(validateModulePack(withFiles).ok).toBe(true);
-    expect(MAX_PACK_PERMISSIONS).toBe(6);
+    expect(MAX_PACK_PERMISSIONS).toBe(7);
 
     const raw = validManifest();
     raw.integrity = {

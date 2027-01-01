@@ -137,6 +137,26 @@
         return request('files.release', { handle }).then(() => undefined);
       },
     },
+    folders: {
+      // User-chosen folder only (read-only): the host runs the native
+      // directory dialog and returns an opaque handle; entries are then
+      // addressed by relative path. The request timeout is 10 minutes
+      // because a human is picking the folder.
+      open() {
+        return request('folders.open', {}, 600000);
+      },
+      list(handle, options) {
+        const params = { handle };
+        if (options && options.path !== undefined) params.path = options.path;
+        return request('folders.list', params);
+      },
+      readText(handle, path) {
+        return request('folders.readText', { handle, path });
+      },
+      release(handle) {
+        return request('folders.release', { handle }).then(() => undefined);
+      },
+    },
     log: {
       write(level, message) {
         return request('log.write', { level, message: String(message).slice(0, 1024) });

@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'secrets.has' ? true : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'secrets.has' ? true : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : message.method === 'files.open' ? { handle: 'fh_read', name: 'notes.txt', size: 5 } : message.method === 'files.save' ? { handle: 'fh_write', name: 'out.txt' } : message.method === 'files.readText' ? { text: 'hello', size: 5 } : message.method === 'folders.open' ? { handle: 'fd_read', name: 'work' } : message.method === 'folders.list' ? [{ name: 'notes.txt', kind: 'file', size: 5 }] : message.method === 'folders.readText' ? { text: 'hello', size: 5 } : null,
     });
   }
 });
@@ -144,6 +144,13 @@ describe('module pack SDK', () => {
         "  await api.files.writeText(saved.handle, 'written');",
         '  await api.files.release(saved.handle);',
         '  await api.files.release(opened.handle);',
+        '  const folder = await api.folders.open();',
+        '  api.root.dataset.folderName = folder.name;',
+        '  const entries = await api.folders.list(folder.handle);',
+        "  api.root.dataset.folderEntries = entries.map((entry) => entry.name).join(',');",
+        "  const folderRead = await api.folders.readText(folder.handle, 'notes.txt');",
+        '  api.root.dataset.folderText = folderRead.text;',
+        '  await api.folders.release(folder.handle);',
         '}',
         '',
       ].join('\n'),
@@ -174,6 +181,9 @@ describe('module pack SDK', () => {
     expect(result.dataset['netJson']).toBe('true');
     expect(result.dataset['fileName']).toBe('notes.txt');
     expect(result.dataset['fileText']).toBe('hello');
+    expect(result.dataset['folderName']).toBe('work');
+    expect(result.dataset['folderEntries']).toBe('notes.txt');
+    expect(result.dataset['folderText']).toBe('hello');
     for (const method of [
       'storage.get',
       'storage.set',
@@ -186,6 +196,10 @@ describe('module pack SDK', () => {
       'files.readText',
       'files.writeText',
       'files.release',
+      'folders.open',
+      'folders.list',
+      'folders.readText',
+      'folders.release',
     ]) {
       expect(result.received.some((message) => message['method'] === method)).toBe(true);
     }
@@ -228,14 +242,27 @@ describe('module pack SDK', () => {
       (message) => message['method'] === 'files.save',
     )?.['params'] as Record<string, unknown>;
     expect(saveParams).toEqual({ suggestedName: 'out.txt' });
+    // Folders wire params carry only the handle and a relative path.
+    const folderOpenParams = result.received.find(
+      (message) => message['method'] === 'folders.open',
+    )?.['params'] as Record<string, unknown>;
+    expect(folderOpenParams).toEqual({});
+    const folderReadParams = result.received.find(
+      (message) => message['method'] === 'folders.readText',
+    )?.['params'] as Record<string, unknown>;
+    expect(folderReadParams).toEqual({ handle: 'fd_read', path: 'notes.txt' });
   });
 
-  it('uses a 10-minute timeout for files.open/save and the default elsewhere', async () => {
+  it('uses a 10-minute timeout for dialog calls and the default elsewhere', async () => {
     interface SdkFilesApi {
       files: {
         open(): Promise<unknown>;
         save(): Promise<unknown>;
         readText(handle: string): Promise<unknown>;
+      };
+      folders: {
+        open(): Promise<unknown>;
+        list(handle: string): Promise<unknown>;
       };
     }
     const dir = mkdtempSync(join(tmpdir(), 'layoutapp-sdk-timeout-'));
@@ -296,7 +323,13 @@ describe('module pack SDK', () => {
       if (api === undefined) throw new Error('SDK did not activate the test module');
 
       vi.useFakeTimers();
-      const settled = { open: false, save: false, readText: false };
+      const settled = {
+        open: false,
+        save: false,
+        readText: false,
+        folderOpen: false,
+        folderList: false,
+      };
       const errors: Record<string, unknown> = {};
       const watch = (name: keyof typeof settled, promise: Promise<unknown>): void => {
         void promise.then(
@@ -312,21 +345,39 @@ describe('module pack SDK', () => {
       watch('open', api.files.open());
       watch('save', api.files.save());
       watch('readText', api.files.readText('fh_test'));
+      watch('folderOpen', api.folders.open());
+      watch('folderList', api.folders.list('fd_test'));
 
       await vi.advanceTimersByTimeAsync(9_000);
-      expect(settled).toEqual({ open: false, save: false, readText: false });
+      expect(settled).toEqual({
+        open: false,
+        save: false,
+        readText: false,
+        folderOpen: false,
+        folderList: false,
+      });
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(settled).toEqual({ open: false, save: false, readText: true });
+      expect(settled).toEqual({
+        open: false,
+        save: false,
+        readText: true,
+        folderOpen: false,
+        folderList: true,
+      });
       expect(errors['readText']).toMatchObject({ code: 'timeout' });
+      expect(errors['folderList']).toMatchObject({ code: 'timeout' });
 
       await vi.advanceTimersByTimeAsync(588_000); // 599 s after the calls
       expect(settled.open).toBe(false);
       expect(settled.save).toBe(false);
+      expect(settled.folderOpen).toBe(false);
       await vi.advanceTimersByTimeAsync(2_000); // 601 s after the calls
       expect(settled.open).toBe(true);
       expect(settled.save).toBe(true);
+      expect(settled.folderOpen).toBe(true);
       expect(errors['open']).toMatchObject({ code: 'timeout' });
       expect(errors['save']).toMatchObject({ code: 'timeout' });
+      expect(errors['folderOpen']).toMatchObject({ code: 'timeout' });
     } finally {
       vi.useRealTimers();
       channel.port1.close();

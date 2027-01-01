@@ -1,4 +1,4 @@
-# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4、ファイル M3c-5、シークレット M4a、モジュール別権限 M4b）
+# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4、ファイル M3c-5、シークレット M4a、モジュール別権限 M4b、フォルダ M4c）
 
 モジュールパックのコードが使える API。型定義は
 [`module-api.d.ts`](module-api.d.ts)。マニフェスト形式は
@@ -16,8 +16,9 @@
 - 配信は `lmpack://<packId>/` の専用プロトコル。宣言ファイル
   （`modules[].entry` と `assets`）だけが配信され、アセット URL には
   起動ごとのパック別トークンが付く。他パックのファイルは読めない。
-- ファイルは権限 `files` のユーザーが選んだファイルのみ（下記。パスは
-  パックに渡らない）。ネットワークは権限 `network` の宣言・同意した
+- ファイルは権限 `files` のユーザーが選んだファイルのみ、フォルダは
+  権限 `folders` のユーザーが選んだフォルダ内の一覧表示とテキスト
+  読み取りのみ（下記。絶対パスはパックに渡らない）。ネットワークは権限 `network` の宣言・同意した
   ホストへの main 経由 fetch のみ（下記）。
   iframe 自身の外部通信は引き続き CSP で禁止。
   永続化はマニフェストで宣言した設定値と、権限 `storage` の
@@ -105,6 +106,10 @@ export function deactivate() {
 | `api.files.readText(handle)` | 開いたファイルを読む（権限 `files`）。Promise |
 | `api.files.writeText(handle, text)` | 保存先へ書く（権限 `files`）。Promise |
 | `api.files.release(handle)` | ハンドルを失効させる（権限 `files`）。Promise |
+| `api.folders.open()` | ユーザーが選んだフォルダを開く（権限 `folders`）。Promise |
+| `api.folders.list(handle, options?)` | フォルダ内を 1 階層一覧する（権限 `folders`）。Promise |
+| `api.folders.readText(handle, path)` | フォルダ内のテキストを読む（権限 `folders`）。Promise |
+| `api.folders.release(handle)` | ハンドルを失効させる（権限 `folders`）。Promise |
 | `api.log.debug/info/warn/error(msg)` | ホストのコンソールへ（権限不要、1024 文字まで） |
 | `api.onVisibilityChange(fn)` | エリアの表示/非表示 |
 | `api.onDispose(fn)` | 破棄直前通知 |
@@ -324,8 +329,62 @@ if (saved !== null) {
   コードのみ）、`invalid-encoding`、`quota-exceeded`、`rate-limited`、
   `disposed`。
 - 既存の同意に `files` が無いパックが新しく宣言した場合は再同意が必要。
-  フォルダ選択・バイナリ・読み書き両用ハンドル・ハンドルの永続化は
-  対象外（後続）。
+  バイナリ・読み書き両用ハンドル・ハンドルの永続化は対象外（後続）。
+
+## フォルダ（M4c、権限 `folders`、読み取り専用）
+
+マニフェストの `permissions` に `folders` を宣言し、実行同意で付与された
+パックだけが使える（同意文言は「選んだフォルダ内の一覧表示とテキスト
+読み取り」）。**パックは絶対パスを指定できない**。フォルダ選択は常に
+main のネイティブダイアログ（`openDirectory`）で、返るのは不透明な
+ハンドルとフォルダ名（basename）だけ。以後は相対パスで中身を指す。
+ハンドルはこの起動の間だけ有効（永続化されない）。1 パック最大 8 件で、
+超えると最も古く使ったものが失効する。他パック・他モジュールの
+ハンドルは `invalid-handle`（存在を漏らさない）。
+
+```js
+const opened = await api.folders.open();
+if (opened !== null) {
+  const entries = await api.folders.list(opened.handle);
+  const sub = await api.folders.list(opened.handle, { path: 'docs' });
+  const { text, size } = await api.folders.readText(opened.handle, 'docs/notes.txt');
+  await api.folders.release(opened.handle);
+}
+```
+
+- `open()` → `{ handle, name } | null`（キャンセル時 `null`）。
+  `list(handle, { path? })` → `[{ name, kind: 'file' | 'dir', size? }]`
+  （1 階層のみ、名前順、`size` はファイルのみ）。`path` 省略・空文字は
+  ルート。`readText(handle, path)` → `{ text, size }`（`path` 必須）。
+  `release(handle)` → `void`（存在しないハンドルでも成功）。
+- 相対パスは `/` 区切り。要素の `.` / `..` / 空 / `:` / `\` / 制御文字 /
+  Windows 予約名（`CON` 等、拡張子付き含む）/ 末尾ドット・空白は
+  `invalid-params`（黙って書き換えない）。深さ 16、全体 512 文字、
+  要素 255 文字まで。
+- 一覧は最大 1000 件。超えるフォルダは切り捨てず `quota-exceeded`。
+  シンボリックリンク／ジャンクションと特殊ファイル（ソケット等）は
+  一覧に出ない（リンク先は辿らない）。経路の途中にリンクがある
+  `list` / `readText`、選択後に差し替えられたルートも操作ごとの
+  再検証で `path-denied`。
+- テキストのみ、UTF-8、最大 1 MiB（超過は `quota-exceeded`）。不正な
+  UTF-8 は `invalid-encoding`、BOM は除かれる。読み取り量はパック毎
+  32 MiB/分まで（超過は `rate-limited`）。
+- ドライブルート（`C:\`、`/`）は選べない。保護パス（データ
+  ディレクトリ、アプリのインストール先、リソース内）自身・その配下・
+  それを含む祖先フォルダも選択時点で `path-denied`。
+- 認証情報系は読めない: 相対パスのどの要素が `.ssh` / `.gnupg` /
+  `.aws` / `.azure` / `.kube` / `.env*` / `id_rsa*` / `*.pem` /
+  `*.key` / `*.pfx` / `*.kdbx`（大小文字無視）に当たっても
+  `readText` は `path-denied`（例 `.ssh/config`、`sub/.env`）。
+  親の一覧には名前と `kind` が出る（存在は隠さない）が、その
+  ディレクトリへ `list` で降りることもできない。
+- ダイアログの規則は `files` と共通で予算も共有する（全体で同時 1 つ、
+  パック毎 10 回/分、3 回連続キャンセルで 30 秒 `rate-limited`、
+  非表示・非フォーカスでは開かない、表示中の停止は `disposed`）。
+  タイトルはホストがマニフェスト名とロケールから作る。
+- エラー（`error.code`）は `files` と同じ集合。既存の同意に `folders`
+  が無いパックが新しく宣言した場合は再同意が必要。書き込み・再帰
+  一覧・mtime 等のメタデータは対象外（後続）。
 
 ## コマンドとキーマップ
 
@@ -360,7 +419,8 @@ if (saved !== null) {
   （権限 `storage`）、`network.fetch`（権限 `network`、`auth` は
   `secrets` も）、`secrets.has`（権限 `secrets`）、
   `files.open` / `files.save` / `files.readText` / `files.writeText` /
-  `files.release`（権限 `files`）、`log.write`
+  `files.release`（権限 `files`）、`folders.open` / `folders.list` /
+  `folders.readText` / `folders.release`（権限 `folders`）、`log.write`
 - host → iframe events: `command.invoke`, `settings.changed`,
   `lifecycle.visible`, `lifecycle.dispose`, `theme.changed`, `lang.changed`
 - エラーコード: `bad-request`, `unknown-method`, `invalid-params`,
@@ -369,8 +429,8 @@ if (saved !== null) {
   `invalid-encoding`, `rate-limited`, `timeout`, `disposed`, `internal`
 - 制限: 200 メッセージ/秒を超えると `rate-limited`、継続的な洪水で切断。
   リクエストのタイムアウトは 10 秒（`network.fetch` は fetch の
-  タイムアウト＋5 秒、`files.open` / `files.save` はダイアログ待ちの
-  ため 10 分）。ホストは 5 秒ごとに ping し、
+  タイムアウト＋5 秒、`files.open` / `files.save` / `folders.open` は
+  ダイアログ待ちのため 10 分）。ホストは 5 秒ごとに ping し、
   15 秒応答が無いモジュールは「応答していません」表示になる
   （再読み込み / パック無効化を選べる）。
 

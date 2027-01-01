@@ -64,13 +64,18 @@ export function modulePackAssetMimeType(path: string): string | null {
     : null;
 }
 
-/** Permission vocabulary; `secrets` (M4a-1 storage, M4a-2 injection) also needs `network`. */
+/**
+ * Permission vocabulary; `secrets` (M4a-1 storage, M4a-2 injection) also
+ * needs `network`. `folders` (M4c) is read-only listing/text inside one
+ * user-chosen folder, separate from the single-file `files` grant.
+ */
 export const PACK_PERMISSIONS = [
   'commands',
   'settings',
   'storage',
   'network',
   'files',
+  'folders',
   'secrets',
 ] as const;
 export type PackPermission = (typeof PACK_PERMISSIONS)[number];

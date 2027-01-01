@@ -39,6 +39,9 @@ import type {
 } from './modulepack-network';
 import { createModulePackFiles } from './modulepack-files';
 import type { ModulePackFilesController } from './modulepack-files';
+import { createModulePackFolders } from './modulepack-folders';
+import type { ModulePackFoldersController } from './modulepack-folders';
+import { createModulePackDialogGuard } from './modulepack-dialog-guard';
 import { createModulePackStorage } from './modulepack-storage';
 import { createModulePackSecrets } from './modulepack-secrets';
 import { createModulePackSecretHas } from './modulepack-secret-has';
@@ -177,15 +180,17 @@ if (!primaryInstance) {
     let modulePackRegistry: ModulePackRegistry | null = null;
     let modulePackNetwork: ModulePackNetworkController | null = null;
     let modulePackFiles: ModulePackFilesController | null = null;
+    let modulePackFolders: ModulePackFoldersController | null = null;
     const unloadModulePack = (event: ModulePackUnloadEvent): void => {
       // The hook fires after the state change has committed (inside the
       // installer's try, for replace/uninstall); an exception here must not
       // turn a committed change into a reported failure (M3c-1 review).
       try {
         // Abort in-flight network requests (M3c-4) and revoke file
-        // handles (M3c-5) first, then stop serving.
+        // (M3c-5) and folder (M4c) handles first, then stop serving.
         modulePackNetwork?.abortPack(event.packId);
         modulePackFiles?.abortPack(event.packId);
+        modulePackFolders?.abortPack(event.packId);
         modulePackRegistry?.revoke(event.packId);
         appWindows?.broadcastModulePackUnload(event);
       } catch (error) {
@@ -258,23 +263,50 @@ if (!primaryInstance) {
           }
         : {}),
     });
+    // One dialog guard for files (M3c-5) and folders (M4c): a single
+    // dialog at a time and one per-pack budget across both.
+    const modulePackDialogGuard = createModulePackDialogGuard();
+    // Looked up on the dialog object at call time so e2e can stub it.
+    // The controller chooses openFile vs openDirectory via `properties`.
+    const showModulePackOpenDialog = (
+      options: {
+        title?: string;
+        properties?: string[];
+        filters?: Array<{ name: string; extensions: string[] }>;
+      },
+      parent: unknown,
+    ) => {
+      const electronOptions: OpenDialogOptions = {
+        properties: (options.properties ?? ['openFile']) as NonNullable<
+          OpenDialogOptions['properties']
+        >,
+        ...(options.title === undefined ? {} : { title: options.title }),
+        ...(options.filters === undefined ? {} : { filters: options.filters }),
+      };
+      return parent instanceof BrowserWindow
+        ? dialog.showOpenDialog(parent, electronOptions)
+        : dialog.showOpenDialog(electronOptions);
+    };
+    // Packs may never read or write inside the data directory (their
+    // own storage, grants, other packs), the app install, or the
+    // bundled resources, even if the user picks a file/folder there;
+    // a folder containing one of these may not be chosen either (M4c).
+    const modulePackProtectedRoots = [
+      runtime.base,
+      ...Object.values(categoryDirs),
+      app.getAppPath(),
+      process.resourcesPath,
+      dirname(process.execPath),
+      app.getPath('userData'),
+    ];
     modulePackFiles = createModulePackFiles({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
       // Per-module narrowing (M4b) from the served snapshot.
       modulePermissions: (packId, moduleId) =>
         modulePackRegistry?.modulePermissions(packId, moduleId) ?? null,
-      // Looked up on the dialog object at call time so e2e can stub it.
-      showOpenDialog: (options, parent) => {
-        const electronOptions: OpenDialogOptions = {
-          properties: ['openFile'],
-          ...(options.title === undefined ? {} : { title: options.title }),
-          ...(options.filters === undefined ? {} : { filters: options.filters }),
-        };
-        return parent instanceof BrowserWindow
-          ? dialog.showOpenDialog(parent, electronOptions)
-          : dialog.showOpenDialog(electronOptions);
-      },
+      showOpenDialog: showModulePackOpenDialog,
+      dialogGuard: modulePackDialogGuard,
       showSaveDialog: (options, parent) => {
         const electronOptions: SaveDialogOptions = {
           ...(options.title === undefined ? {} : { title: options.title }),
@@ -287,17 +319,16 @@ if (!primaryInstance) {
           ? dialog.showSaveDialog(parent, electronOptions)
           : dialog.showSaveDialog(electronOptions);
       },
-      // Packs may never read or write inside the data directory (their
-      // own storage, grants, other packs), the app install, or the
-      // bundled resources, even if the user picks a file there.
-      protectedRoots: [
-        runtime.base,
-        ...Object.values(categoryDirs),
-        app.getAppPath(),
-        process.resourcesPath,
-        dirname(process.execPath),
-        app.getPath('userData'),
-      ],
+      protectedRoots: modulePackProtectedRoots,
+    });
+    modulePackFolders = createModulePackFolders({
+      isServed: (packId) => modulePackRegistry?.has(packId) === true,
+      grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
+      modulePermissions: (packId, moduleId) =>
+        modulePackRegistry?.modulePermissions(packId, moduleId) ?? null,
+      showOpenDialog: showModulePackOpenDialog,
+      dialogGuard: modulePackDialogGuard,
+      protectedRoots: modulePackProtectedRoots,
     });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,
@@ -574,6 +605,13 @@ if (!primaryInstance) {
           ok: false as const,
           reason: 'unsupported' as const,
           message: 'files are unavailable',
+        }),
+      modulePackFolders: (packId, moduleId, request, parent) =>
+        modulePackFolders?.operate(packId, moduleId, request, parent) ??
+        Promise.resolve({
+          ok: false as const,
+          reason: 'unsupported' as const,
+          message: 'folders are unavailable',
         }),
       e2e: e2eMode,
       getAppMetrics: () => collectAppMetrics(windowManager.isReleased()),

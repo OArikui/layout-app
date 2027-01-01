@@ -59,7 +59,7 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 6,
+      "maxItems": 7,
       "items": { "$ref": "#/$defs/permission" },
       "description": "Declared permissions, granted only with explicit execution consent."
     },
@@ -147,7 +147,7 @@
         "permissions": {
           "type": "array",
           "uniqueItems": true,
-          "maxItems": 6,
+          "maxItems": 7,
           "items": { "$ref": "#/$defs/permission" },
           "description": "Per-module narrowing of the pack permissions (M4b); must be a subset of the pack permissions (validator-only rule). Omitted means the module inherits every pack permission."
         }
@@ -249,7 +249,7 @@
       ]
     },
     "permission": {
-      "enum": ["commands", "settings", "storage", "network", "files", "secrets"]
+      "enum": ["commands", "settings", "storage", "network", "files", "folders", "secrets"]
     },
     "networkHost": {
       "type": "string",

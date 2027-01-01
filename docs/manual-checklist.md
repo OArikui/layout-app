@@ -230,6 +230,26 @@ module layout and an invalid pack folder if checking diagnostics.
   `permission-denied` while its storage works, and the sibling module
   keeps every pack permission. Entering a non-ASCII secret value in
   Settings is refused with the printable-ASCII message.
+- [ ] **User-chosen folders (M4c).** With a consented `folders` pack on
+  the real machine, open a folder through the native directory dialog
+  (title names the pack; check ja and en titles and the consent wording
+  「選んだフォルダ内の一覧表示とテキスト読み取り」 / "List and read
+  text inside a user-chosen folder" in Settings, the consent dialog and
+  the import confirmation) and confirm listing and text reads work;
+  cancel once and confirm `null` handling. Try choosing a drive root
+  (`C:\`), the data directory, a folder containing the data directory,
+  and — in the packaged build — the install directory (the folder
+  containing the executable) and a folder containing it: each must be
+  `path-denied`. Inside a chosen folder, confirm reading `.ssh/config`
+  (or a `.env` file / `*.pem`) is `path-denied` while the parent
+  listing still shows the entry, and that a symlink/junction inside the
+  folder neither appears in the listing nor can be read or descended
+  into (create a junction with `mklink /J` on Windows). Hide the module
+  and confirm no dialog appears. Revoke consent (or disable/uninstall)
+  with a handle held and confirm further list/read calls fail and the
+  module stops; old handles stay invalid after restart. The e2e spec
+  stubs the dialog, so this real-dialog pass is the only native-dialog
+  verification.
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
       writes beyond each limit fail with `quota-exceeded` and existing data stays

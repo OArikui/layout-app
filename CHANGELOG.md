@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table, and a scan warning flags pack permissions no module uses.
   `api.secrets.has` is now rate limited to 120 calls/minute per pack
   (`rate-limited`).
+- User-chosen folders (M4c): packs may declare the `folders` permission
+  to list and read text inside one folder the user picks in the native
+  directory dialog (`api.folders.open/list/readText/release`, read-only).
+  Packs never see an absolute path; entries are addressed by validated
+  relative paths through an opaque per-launch handle (max 8 per pack).
+  Drive roots, protected directories (and ancestors of them), symlink/
+  junction routes and credential locations (`.ssh`, `.env*`, `id_rsa*`,
+  `*.pem` and similar) are refused. Listings cap at 1000 entries, text
+  at 1 MiB, read volume at 32 MiB/minute per pack, and the dialog
+  budget is shared with `files`.
 
 ### Changed
 

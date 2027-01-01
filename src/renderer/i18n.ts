@@ -374,6 +374,7 @@ const ja = {
   'settings.modulepacks.permission.storage': '専用ストレージ',
   'settings.modulepacks.permission.network': 'ネットワーク（宣言したホストとの HTTPS 通信）',
   'settings.modulepacks.permission.files': 'ユーザーが選んだファイルの読み書き（選択ダイアログ経由のみ）',
+  'settings.modulepacks.permission.folders': '選んだフォルダ内の一覧表示とテキスト読み取り',
   'settings.modulepacks.permission.secrets':
     'シークレットを保管し、宣言ホストへの通信にのみ使用（pack自身は値を読めません）',
   'settings.modulepacks.modulePermissions': 'モジュール別権限',
@@ -384,6 +385,7 @@ const ja = {
   'settings.modulepacks.permissionShort.storage': 'ストレージ',
   'settings.modulepacks.permissionShort.network': 'ネットワーク',
   'settings.modulepacks.permissionShort.files': 'ファイル',
+  'settings.modulepacks.permissionShort.folders': 'フォルダ',
   'settings.modulepacks.permissionShort.secrets': 'シークレット',
   'settings.modulepacks.permissionGranted': '許可',
   'settings.modulepacks.permissionNotGranted': '許可なし',
@@ -411,6 +413,7 @@ const ja = {
   'settings.modulepacks.import.addedSecrets': '新たに追加・拡大されるシークレット',
   'modulepack.files.openTitle': '{name} — ファイルを開く',
   'modulepack.files.saveTitle': '{name} — ファイルを保存',
+  'modulepack.folders.openTitle': '{name} — フォルダを開く',
   'settings.modulepacks.networkHosts': '許可ホスト',
   'settings.modulepacks.consent.networkHostsNote':
     '上記のホストへの HTTPS 通信が許可されます。ホストが追加された場合は、再度同意が必要です。',
@@ -837,6 +840,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.permission.network': 'Network (HTTPS to declared hosts)',
   'settings.modulepacks.permission.files':
     'Read/write user-chosen files (via the file picker only)',
+  'settings.modulepacks.permission.folders': 'List and read text inside a user-chosen folder',
   'settings.modulepacks.permission.secrets':
     'Store secrets and use them only for traffic to declared hosts (the pack itself cannot read the values)',
   'settings.modulepacks.modulePermissions': 'Per-module permissions',
@@ -847,6 +851,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.permissionShort.storage': 'Storage',
   'settings.modulepacks.permissionShort.network': 'Network',
   'settings.modulepacks.permissionShort.files': 'Files',
+  'settings.modulepacks.permissionShort.folders': 'Folders',
   'settings.modulepacks.permissionShort.secrets': 'Secrets',
   'settings.modulepacks.permissionGranted': 'granted',
   'settings.modulepacks.permissionNotGranted': 'not granted',
@@ -875,6 +880,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.import.addedSecrets': 'Newly added or widened secrets',
   'modulepack.files.openTitle': '{name} — Open a file',
   'modulepack.files.saveTitle': '{name} — Save a file',
+  'modulepack.folders.openTitle': '{name} — Open a folder',
   'settings.modulepacks.networkHosts': 'Allowed hosts',
   'settings.modulepacks.consent.networkHostsNote':
     'HTTPS traffic to the hosts above will be allowed. Adding a host requires consent again.',

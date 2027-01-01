@@ -1,8 +1,8 @@
 /**
  * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4, files M3c-5,
- * secrets M4a-1/M4a-2, per-module permissions M4b). Copy this file into a
- * pack for editor types; the
- * runtime object is the `api` argument passed to `activate(api)`.
+ * secrets M4a-1/M4a-2, per-module permissions M4b, folders M4c). Copy
+ * this file into a pack for editor types; the runtime object is the
+ * `api` argument passed to `activate(api)`.
  * Secrets are manifest-declared and entered in Settings only; the pack
  * cannot read values. It can check presence (`api.secrets.has`) and ask
  * main to inject a value into a network.fetch header (`auth`).
@@ -180,6 +180,60 @@ export interface ModuleFilesApi {
   release(handle: string): Promise<void>;
 }
 
+export interface ModuleOpenedFolder {
+  /** Opaque folder handle for this launch; never a path. */
+  handle: string;
+  /** Base name of the chosen folder. */
+  name: string;
+}
+
+export interface ModuleFolderEntry {
+  name: string;
+  kind: 'file' | 'dir';
+  /** Present for files only. */
+  size?: number;
+}
+
+export interface ModuleFoldersApi {
+  /**
+   * Opens the native directory picker in main (read-only). Resolves to
+   * `null` when the user cancels. A drive root, a protected directory
+   * (data dir, install dir, resources) and any ancestor of one are
+   * refused with `path-denied`. The dialog title is host-built from the
+   * pack name; a hidden module or unfocused window is refused with
+   * `permission-denied`. Dialog budget is shared with `files`.
+   * Requires the `folders` permission.
+   */
+  open(): Promise<ModuleOpenedFolder | null>;
+  /**
+   * Lists one level inside the chosen folder, sorted by name. `path` is
+   * a `/`-separated relative path (omitted/empty means the root; depth
+   * at most 16, at most 512 characters; `.`/`..`/empty segments, `:`,
+   * backslashes, control characters, Windows reserved names and
+   * trailing dot/space reject with `invalid-params`). More than 1000
+   * entries rejects with `quota-exceeded` (never truncated). Symlinks,
+   * junctions and special files are excluded, never followed.
+   * Requires the `folders` permission.
+   */
+  list(
+    handle: string,
+    options?: { path?: string },
+  ): Promise<ModuleFolderEntry[]>;
+  /**
+   * Reads a file inside the chosen folder as UTF-8 text (max 1 MiB;
+   * BOM stripped; invalid UTF-8 rejects with `invalid-encoding`).
+   * Credential locations (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`,
+   * `.env*`, `id_rsa*`, `*.pem`, `*.key`, `*.pfx`, `*.kdbx` in any
+   * path segment, case-insensitive) reject with `path-denied`, as does
+   * any symlink/junction in the route. Read volume is limited to
+   * 32 MiB/minute per pack (`rate-limited`).
+   * Requires the `folders` permission.
+   */
+  readText(handle: string, path: string): Promise<{ text: string; size: number }>;
+  /** Revokes a handle; succeeds even when it does not exist. */
+  release(handle: string): Promise<void>;
+}
+
 export interface ModuleSecretsApi {
   /**
    * True when a value is stored for the declared secret id and OS
@@ -215,6 +269,7 @@ export interface ModuleApi {
   readonly storage: ModuleStorageApi;
   readonly network: ModuleNetworkApi;
   readonly files: ModuleFilesApi;
+  readonly folders: ModuleFoldersApi;
   readonly secrets: ModuleSecretsApi;
   readonly log: ModuleLogApi;
   onThemeChange(listener: (tokens: ModuleThemeTokens) => void): () => void;

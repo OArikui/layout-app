@@ -12,6 +12,7 @@ import type {
   ModulePackDeleteDataResult,
   ModulePackNetworkFetchResult,
   ModulePackFilesResult,
+  ModulePackFoldersResult,
   ModulePackStorageResult,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
@@ -187,6 +188,13 @@ const host: HostAPI = {
       moduleId,
       request,
     ) as Promise<ModulePackFilesResult>,
+  modulePackFolders: (packId, moduleId, request) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.modulePackFolders,
+      packId,
+      moduleId,
+      request,
+    ) as Promise<ModulePackFoldersResult>,
 
   modulePackSecretStatus: (packId) =>
     ipcRenderer.invoke(

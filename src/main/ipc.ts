@@ -20,6 +20,8 @@ import type {
   ModulePackNetworkFetchResult,
   ModulePackFilesRequest,
   ModulePackFilesResult,
+  ModulePackFoldersRequest,
+  ModulePackFoldersResult,
   ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
@@ -31,6 +33,7 @@ import {
   isValidStorageKey,
   storageValueBytes,
   validateFilesRequest,
+  validateFoldersRequest,
   validateNetworkFetchRequest,
   FILES_MAX_TEXT_BYTES,
   STORAGE_MAX_VALUE_BYTES,
@@ -145,6 +148,12 @@ export interface IpcDependencies {
     request: ModulePackFilesRequest,
     parent: BrowserWindow | null,
   ) => Promise<ModulePackFilesResult>;
+  readonly modulePackFolders?: (
+    packId: string,
+    moduleId: string,
+    request: ModulePackFoldersRequest,
+    parent: BrowserWindow | null,
+  ) => Promise<ModulePackFoldersResult>;
   readonly modulePackSecretStatus?: (packId: string) => Promise<ModulePackSecretStatusResult>;
   readonly modulePackSecretSet?: (
     packId: string,
@@ -464,6 +473,24 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const operate = deps.modulePackFiles;
     if (!operate) {
       return { ok: false, reason: 'unsupported', message: 'files are unavailable' };
+    }
+    // The native dialog is parented to the sender's window.
+    return operate(id, mod, parsed, BrowserWindow.fromWebContents(event.sender));
+  });
+
+  handle(IPC_CHANNELS.modulePackFolders, (event, packId, moduleId, request, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackFolders takes three arguments');
+    const id = requireString(packId, 'packId');
+    const mod = requireString(moduleId, 'moduleId');
+    // Exact field set per op; a renderer-supplied permission or absolute
+    // path has no field to ride in on, and relative paths are validated
+    // here and again in main. The dialog title is host-built (renderer
+    // core), and main sanitizes it again.
+    const parsed = validateFoldersRequest(request, true);
+    if (parsed === null) throw new TypeError('folders request is invalid');
+    const operate = deps.modulePackFolders;
+    if (!operate) {
+      return { ok: false, reason: 'unsupported', message: 'folders are unavailable' };
     }
     // The native dialog is parented to the sender's window.
     return operate(id, mod, parsed, BrowserWindow.fromWebContents(event.sender));

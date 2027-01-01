@@ -126,6 +126,12 @@ describe('IPC listModulePacks handler', () => {
       request: unknown,
       parent: unknown,
     ) => ({ ok: true as const, value: { packId, moduleId, request, parent } }),
+    modulePackFolders: async (
+      packId: string,
+      moduleId: string,
+      request: unknown,
+      parent: unknown,
+    ) => ({ ok: true as const, value: { packId, moduleId, request, parent } }),
     getAppMetrics: () => ({
       available: false,
       at: 0,
@@ -146,6 +152,7 @@ describe('IPC listModulePacks handler', () => {
   const deleteDataHandler = harness.handlers.get(IPC_CHANNELS.deleteModulePackData);
   const networkHandler = harness.handlers.get(IPC_CHANNELS.modulePackNetworkFetch);
   const filesHandler = harness.handlers.get(IPC_CHANNELS.modulePackFiles);
+  const foldersHandler = harness.handlers.get(IPC_CHANNELS.modulePackFolders);
   const secretStatusHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretStatus);
   const secretSetHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretSet);
   const secretClearHandler = harness.handlers.get(IPC_CHANNELS.modulePackSecretClear);
@@ -344,6 +351,44 @@ describe('IPC listModulePacks handler', () => {
       filesHandler?.(trusted, 'acme.files', 'panel', { op: 'open' }, 'extra'),
     ).toThrow(TypeError);
     expect(() => filesHandler?.(untrusted, 'acme.files', 'panel', { op: 'open' })).toThrow(
+      'IPC sender is not the app page',
+    );
+  });
+
+  it('validates folders requests strictly (M4c)', async () => {
+    expect(foldersHandler).toBeTypeOf('function');
+    await expect(
+      foldersHandler?.(trusted, 'acme.folders', 'panel', {
+        op: 'open',
+        dialogTitle: 'Acme — Open a folder',
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { packId: 'acme.folders', moduleId: 'panel', parent: null },
+    });
+    await expect(
+      foldersHandler?.(trusted, 'acme.folders', 'panel', {
+        op: 'readText',
+        handle: 'fd_x',
+        path: 'sub/notes.txt',
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    for (const request of [
+      { op: 'open', path: '/home/user' },
+      { op: 'open', permissions: ['folders'] },
+      { op: 'list', handle: 'fd_x', path: '../secret' },
+      { op: 'list', handle: 'fd_x', path: '/etc' },
+      { op: 'readText', handle: 'fd_x', path: '' },
+      { op: 'readText', handle: 'fd_x' },
+      { op: 'release', handle: 'fd_x', extra: 1 },
+      { op: 'writeText', handle: 'fd_x', path: 'x.txt', text: 'y' },
+    ]) {
+      expect(() => foldersHandler?.(trusted, 'acme.folders', 'panel', request)).toThrow(TypeError);
+    }
+    expect(() =>
+      foldersHandler?.(trusted, 'acme.folders', 'panel', { op: 'open' }, 'extra'),
+    ).toThrow(TypeError);
+    expect(() => foldersHandler?.(untrusted, 'acme.folders', 'panel', { op: 'open' })).toThrow(
       'IPC sender is not the app page',
     );
   });

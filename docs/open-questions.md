@@ -595,3 +595,22 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   check (manual-checklist M4a-1/M4a-2) and the M4b manual check, and
   whether `has`/status should attempt a decrypt to surface corrupt
   entries.
+
+- 2027-01-02 (M4c): `folders` permission implemented as read-only
+  listing/text inside one user-chosen folder (ADR-0010 M4c notes):
+  native directory dialog in main, opaque launch-only handles
+  (8/pack LRU), relative paths only, drive-root / protected-root /
+  ancestor refusal, per-operation realpath-equality checks, credential
+  denylist, 1000-entry / 1 MiB / 32 MiB-per-minute limits, dialog
+  budget shared with `files`. Assumptions made where the design was
+  open: symlink/junction and special-file entries are excluded from
+  listings (not reported as `file`); descending into a denylisted
+  directory with `list` is refused even though the parent listing
+  shows its kind; `.env*` is the whole prefix (`.envrc` included);
+  a UNC share root counts as a drive root. Still open: writing into a
+  chosen folder, recursive listing, mtime/other metadata, binary
+  reads, handle persistence across launches, per-pack denylist
+  exceptions, denylist coverage beyond the listed shapes (for example
+  `id_ed25519` outside `.ssh`, `.netrc`, cloud credential files with
+  other names), and the real-machine dialog/junction check
+  (manual-checklist M4c; e2e stubs the native dialog).
