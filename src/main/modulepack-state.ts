@@ -32,6 +32,7 @@ import {
 } from '../shared/modulepack';
 import type { PackPermission } from '../shared/modulepack';
 import { modulePackConsentFor } from '../shared/modulepack-consent';
+import { normalizeNetworkHosts } from '../shared/network-host';
 import type { DataStore } from './data';
 import { scanModulePacks } from './modulepacks';
 
@@ -133,8 +134,10 @@ export function serializeModulePackState(state: ModulePackState): string {
 function parseGrant(value: unknown): ModulePackGrant | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
-  if (keys.join(',') !== 'grantedAt,permissions,version') return null;
+  const keys = Object.keys(record).sort().join(',');
+  if (keys !== 'grantedAt,permissions,version' && keys !== 'grantedAt,hosts,permissions,version') {
+    return null;
+  }
   if (typeof record.version !== 'string' || !isValidSemver(record.version)) return null;
   if (typeof record.grantedAt !== 'string' || record.grantedAt.length === 0) return null;
   if (record.grantedAt.length > 80) return null;
@@ -152,7 +155,27 @@ function parseGrant(value: unknown): ModulePackGrant | null {
     seen.add(item);
     permissions.push(item as PackPermission);
   }
-  return { permissions, version: record.version, grantedAt: record.grantedAt };
+  // Hosts are part of the consent itself (M3c-3): present exactly when the
+  // network permission is granted, stored sorted and unique. Any mismatch
+  // makes the whole grants file corrupt (see sanitizeGrants).
+  let hosts: string[] | undefined;
+  if (permissions.includes('network')) {
+    const normalized = normalizeNetworkHosts(record.hosts);
+    if (normalized === null) return null;
+    const stored = record.hosts as string[];
+    if (stored.length !== normalized.length || stored.some((host, i) => host !== normalized[i])) {
+      return null;
+    }
+    hosts = normalized;
+  } else if ('hosts' in record) {
+    return null;
+  }
+  return {
+    permissions,
+    ...(hosts === undefined ? {} : { hosts }),
+    version: record.version,
+    grantedAt: record.grantedAt,
+  };
 }
 
 /**
@@ -252,6 +275,13 @@ export interface ModulePackController {
    * supplied by the renderer instead of this.
    */
   currentGrantedPermissions(packId: string): readonly PackPermission[];
+  /**
+   * Network hosts currently granted to a pack (M3c-3), from the same cache
+   * as currentGrantedPermissions. Future network.fetch must check the
+   * destination against these granted hosts, never the manifest's declared
+   * hosts; empty after consent is revoked.
+   */
+  currentGrantedHosts(packId: string): readonly string[];
   /** Removes a pack id from the disabled list (uninstall / fresh import). */
   removeDisabled(packId: string): Promise<ModulePackSetEnabledResult>;
   /**
@@ -265,6 +295,7 @@ export interface ModulePackController {
     packId: string,
     permissions: readonly PackPermission[],
     version: string,
+    hosts: readonly string[],
   ): Promise<ModulePackSetEnabledResult>;
   /** Removes a grant from the installer while it already holds the queue. */
   clearGrantWithinExclusive(packId: string): Promise<ModulePackSetEnabledResult>;
@@ -456,9 +487,19 @@ export function createModulePackController(options: ModulePackControllerOptions)
     packId: string,
     permissions: readonly PackPermission[],
     version: string,
+    hosts: readonly string[],
   ): Promise<ModulePackSetEnabledResult> {
     if (packId === 'builtin') return { ok: false, reason: 'builtin' };
     if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+    // Hosts come from main's own scan of the manifest, never the renderer.
+    // A network grant without valid hosts must not be recorded at all.
+    const normalized = normalizedPermissions(permissions);
+    let grantedHosts: string[] | undefined;
+    if (normalized.includes('network')) {
+      const valid = normalizeNetworkHosts([...hosts]);
+      if (valid === null) return { ok: false, reason: 'write-failed' };
+      grantedHosts = valid;
+    }
     const { state } = await readGrantsCached();
     const grants = copyGrantMap(state.grants);
     if (!(packId in grants) && Object.keys(grants).length >= MAX_MODULE_PACK_GRANTS) {
@@ -466,7 +507,8 @@ export function createModulePackController(options: ModulePackControllerOptions)
     }
     Object.defineProperty(grants, packId, {
       value: {
-        permissions: normalizedPermissions(permissions),
+        permissions: normalized,
+        ...(grantedHosts === undefined ? {} : { hosts: grantedHosts }),
         version,
         grantedAt: new Date(now()).toISOString(),
       },
@@ -483,7 +525,12 @@ export function createModulePackController(options: ModulePackControllerOptions)
     const grant = state.grants[packId];
     return grant === undefined
       ? null
-      : { permissions: [...grant.permissions], version: grant.version, grantedAt: grant.grantedAt };
+      : {
+          permissions: [...grant.permissions],
+          ...(grant.hosts === undefined ? {} : { hosts: [...grant.hosts] }),
+          version: grant.version,
+          grantedAt: grant.grantedAt,
+        };
   }
 
   async function restoreGrantUnlocked(
@@ -507,6 +554,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
       Object.defineProperty(grants, packId, {
         value: {
           permissions: [...grant.permissions],
+          ...(grant.hosts === undefined ? {} : { hosts: [...grant.hosts] }),
           version: grant.version,
           grantedAt: grant.grantedAt,
         },
@@ -588,17 +636,27 @@ export function createModulePackController(options: ModulePackControllerOptions)
           if (result.ok) options.onUnload?.({ packId, reason: 'revoked' });
           return result;
         }
-        return recordGrantUnlocked(packId, pack.permissions, pack.manifest.version);
+        return recordGrantUnlocked(
+          packId,
+          pack.permissions,
+          pack.manifest.version,
+          pack.manifest.network?.hosts ?? [],
+        );
       }),
     currentGrantedPermissions: (packId) => {
       if (!isValidPackId(packId)) return [];
       const grant = grantsCache[packId];
       return grant === undefined ? [] : [...grant.permissions];
     },
+    currentGrantedHosts: (packId) => {
+      if (!isValidPackId(packId)) return [];
+      const grant = grantsCache[packId];
+      return grant?.hosts === undefined ? [] : [...grant.hosts];
+    },
     removeDisabled: (packId) => serialized(() => removeDisabledUnlocked(packId)),
     removeDisabledWithinExclusive: (packId) => removeDisabledUnlocked(packId),
-    recordGrantWithinExclusive: (packId, permissions, version) =>
-      recordGrantUnlocked(packId, permissions, version),
+    recordGrantWithinExclusive: (packId, permissions, version, hosts) =>
+      recordGrantUnlocked(packId, permissions, version, hosts),
     clearGrantWithinExclusive: (packId) => clearGrantUnlocked(packId),
     snapshotGrantWithinExclusive: (packId) => snapshotGrantUnlocked(packId),
     restoreGrantWithinExclusive: (packId, grant) => restoreGrantUnlocked(packId, grant),

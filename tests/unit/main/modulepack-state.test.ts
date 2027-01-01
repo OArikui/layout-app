@@ -8,6 +8,7 @@ import type { DataStore } from '../../../src/main/data';
 import {
   createModulePackController,
   createModulePackQueue,
+  parseModulePackGrants,
   parseModulePackState,
   serializeModulePackState,
 } from '../../../src/main/modulepack-state';
@@ -41,6 +42,7 @@ async function writePack(
   shortcut = 'shift+f5',
   permissions?: PackPermission[],
   version = '1.0.0',
+  networkHosts?: string[],
 ): Promise<void> {
   const dir = join(root, id);
   await mkdir(join(dir, 'modules'), { recursive: true });
@@ -50,6 +52,7 @@ async function writePack(
     version,
     apiVersion: 1,
     ...(permissions !== undefined ? { permissions } : {}),
+    ...(networkHosts !== undefined ? { network: { hosts: networkHosts } } : {}),
     modules: [
       {
         id: 'scratchpad',
@@ -428,8 +431,9 @@ describe('createModulePackController', () => {
     return parsed.grants;
   }
 
-  const grantFor = (version: string, permissions: PackPermission[] = []) => ({
+  const grantFor = (version: string, permissions: PackPermission[] = [], hosts?: string[]) => ({
     permissions,
+    ...(hosts !== undefined ? { hosts } : {}),
     version,
     grantedAt: '2027-01-01T00:00:00.000Z',
   });
@@ -599,5 +603,85 @@ describe('createModulePackController', () => {
     expect(events).toEqual([]);
     // The grant is still in force because the revoke never persisted.
     expect(controller.currentGrantedPermissions('acme.tools')).toEqual(['commands']);
+  });
+
+  it('records granted network hosts sorted and exposes them (M3c-3)', async () => {
+    await writePack('acme.tools', 'shift+f5', ['network'], '1.0.0', [
+      'b.example.com',
+      'a.example.com',
+    ]);
+    const controller = createModulePackController({ store, packsDir: root });
+    let listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('required');
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
+
+    await expect(controller.setConsent('acme.tools', true)).resolves.toEqual({ ok: true });
+    listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual([
+      'a.example.com',
+      'b.example.com',
+    ]);
+    const saved = (await readGrants())['acme.tools'] as { hosts?: string[] };
+    expect(saved.hosts).toEqual(['a.example.com', 'b.example.com']);
+
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
+    expect(controller.currentGrantedHosts('acme.tools')).toEqual([]);
+    expect(controller.currentGrantedHosts('../escape')).toEqual([]);
+  });
+
+  it('requires re-consent when declared hosts grow, not when they shrink (M3c-3)', async () => {
+    await writePack('acme.tools', 'shift+f5', ['network'], '1.0.0', [
+      'a.example.com',
+      'b.example.com',
+    ]);
+    await writeGrants({
+      'acme.tools': grantFor('1.0.0', ['network'], ['a.example.com']),
+    });
+    const controller = createModulePackController({ store, packsDir: root });
+    let listed = await controller.list();
+    // Hand-editing the manifest to add a host must not widen the grant.
+    expect(listed.packs[0]?.consent).toBe('required');
+    expect(
+      isModulePackExecutable(
+        listed.packs[0] as never,
+        grantFor('1.0.0', ['network'], ['a.example.com']),
+      ),
+    ).toBe(false);
+
+    // Shrinking the declaration stays within the granted hosts.
+    await writePack('acme.tools', 'shift+f5', ['network'], '1.0.0', ['a.example.com']);
+    await writeGrants({
+      'acme.tools': grantFor('1.0.0', ['network'], ['a.example.com', 'b.example.com']),
+    });
+    listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(
+      isModulePackExecutable(
+        listed.packs[0] as never,
+        grantFor('1.0.0', ['network'], ['a.example.com', 'b.example.com']),
+      ),
+    ).toBe(true);
+  });
+
+  it('treats inconsistent grant hosts as corrupt (M3c-3)', () => {
+    const file = (grant: unknown): string =>
+      JSON.stringify({ version: 1, grants: { 'acme.tools': grant } });
+    // Existing files without hosts stay valid.
+    expect(parseModulePackGrants(file(grantFor('1.0.0', ['commands']))).corrupt).toBe(false);
+    expect(
+      parseModulePackGrants(file(grantFor('1.0.0', ['network'], ['a.example.com']))).corrupt,
+    ).toBe(false);
+    for (const grant of [
+      grantFor('1.0.0', ['network']), // network without hosts
+      grantFor('1.0.0', ['network'], []), // empty hosts
+      grantFor('1.0.0', ['commands'], ['a.example.com']), // hosts without network
+      grantFor('1.0.0', ['network'], ['b.example.com', 'a.example.com']), // unsorted
+      grantFor('1.0.0', ['network'], ['a.example.com', 'a.example.com']), // duplicate
+      grantFor('1.0.0', ['network'], ['*.example.com']), // invalid host
+      grantFor('1.0.0', ['network'], ['API.example.com']), // uppercase
+    ]) {
+      expect(parseModulePackGrants(file(grant)).corrupt).toBe(true);
+    }
   });
 });

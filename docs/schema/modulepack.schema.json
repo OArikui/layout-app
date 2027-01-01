@@ -59,12 +59,29 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 3,
+      "maxItems": 4,
       "items": { "$ref": "#/$defs/permission" },
-      "description": "Declared permissions, granted only with explicit execution consent; files/network are reserved."
+      "description": "Declared permissions, granted only with explicit execution consent; files is reserved."
     },
+    "network": { "$ref": "#/$defs/network" },
     "integrity": { "$ref": "#/$defs/integrity" }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "permissions": { "contains": { "const": "network" } } },
+        "required": ["permissions"]
+      },
+      "then": { "required": ["network"] }
+    },
+    {
+      "if": { "required": ["network"] },
+      "then": {
+        "required": ["permissions"],
+        "properties": { "permissions": { "contains": { "const": "network" } } }
+      }
+    }
+  ],
   "$defs": {
     "localizedText": {
       "type": "object",
@@ -201,7 +218,28 @@
       ]
     },
     "permission": {
-      "enum": ["commands", "settings", "storage"]
+      "enum": ["commands", "settings", "storage", "network"]
+    },
+    "networkHost": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(?![0-9]+(?:\\.[0-9]+)+$)(?![a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:local|localhost|internal)$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+      "description": "Exact lowercase ASCII host name: no wildcard, port, scheme, path, IP literal, localhost, or .local/.localhost/.internal suffix."
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts"],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/networkHost" }
+        }
+      },
+      "description": "Declared HTTPS hosts; required exactly when the network permission is declared. Declaration only in M3c-3; no traffic yet."
     },
     "assetPath": {
       "type": "string",

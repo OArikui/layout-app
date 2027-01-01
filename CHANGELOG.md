@@ -232,6 +232,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (persistence across restart, permission-denied, uninstall deletes data) plus an A0 case in
   `modulepack-live-revoke.spec.ts`. Updated ADR-0010 (M3c-2 notes), DESIGN §8, module-api
   (md + d.ts), README, manual checklist, E2E coverage and open questions.
+- M3c-3: network permission declaration and consent model (no traffic yet). Manifests may
+  declare `network` with a required `network: { hosts }` block (1-8 exact lowercase ASCII
+  host names; no wildcard/port/scheme/path, IP literals, `localhost`, or
+  `.local`/`.localhost`/`.internal`; uppercase rejected) — schema/validator/ajv parity,
+  ja/en labels; `files` stays reserved. Granted hosts are recorded in the grant
+  (`hosts`, sorted; grants file stays version 1) and executability requires declared
+  hosts to be a subset of granted hosts, so editing a hand-placed manifest to add a host
+  requires re-consent while removing one stays executable. Import/consent dialogs and the
+  settings pack row list the allowed hosts (replacement import highlights newly added
+  hosts). Pure policy only: host validation, URL normalization (https, 443, no
+  userinfo/fragment, IDN rejected), exact-match check, and resolved-address classification
+  (private/loopback/link-local/CGNAT/multicast/reserved blocked; IPv4-mapped/NAT64/6to4
+  judged by the embedded IPv4) with boundary unit tests. No bridge method, SDK API, or
+  network I/O is added. Unit tests (policy, schema parity, grant parse, host re-consent,
+  import hosts, settings display) and `tests/e2e/modulepack-network.spec.ts` (unconsented
+  pack does not run, consent dialog lists hosts, runs after consent + restart). Updated
+  ADR-0010 (M3c-3 notes), DESIGN §8, module-api, README, manual checklist, E2E coverage
+  and open questions (M3c-4 transport decision, API key storage).
 
 ## [0.2.0] - Unreleased
 

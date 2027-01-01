@@ -731,6 +731,52 @@ subset of granted). `files` / `network` stay reserved.
   (main-proxied, declared-host allowlist). Per-module permission
   granularity stays deferred.
 
+### M3c-3 実装メモ (2027-01-01)
+
+M3c-3 adds the `network` permission as a declaration and consent model
+only: no traffic, no bridge method, no SDK API. `files` stays reserved.
+The manifest gains `network?: { hosts: string[] }`, required exactly when
+`network` is declared (1-8 exact lowercase ASCII host names; no wildcard,
+port, scheme, path, IP literal, `localhost`, or `.local` / `.localhost` /
+`.internal` suffix; uppercase is rejected, not normalized).
+
+- **Hosts are recorded in the grant, not read from the manifest at use
+  time.** `ModulePackGrant` gains `hosts?: string[]` (sorted, unique;
+  grants file stays version 1, existing files without `hosts` stay valid).
+  Strict parse: `hosts` is allowed exactly when `permissions` includes
+  `network`; a network grant without hosts is corrupt (existing style).
+  Rationale: a hand-placed pack's manifest could otherwise be edited at
+  the same version to widen the allowed hosts without re-consent.
+  Executability now requires declared permissions subset of granted
+  permissions **and** declared hosts subset of granted hosts (version
+  binding unchanged): adding a host requires re-consent, removing one
+  stays executable. Main passes hosts from its own scanned manifest to
+  `recordGrant`; no renderer-supplied hosts path exists. Import
+  replacement/rollback/uninstall snapshot/restore carry hosts, and the
+  controller exposes `currentGrantedHosts` (cache, empty after revoke)
+  for the M3c-4 fetch check.
+- **Pure policy, no I/O:** host rules live in `src/shared/network-host.ts`
+  (shared with the manifest validator, Node-free); `src/main/network-policy.ts`
+  re-exports them and adds `classifyAddress` on `node:net` `BlockList`
+  (renderer never imports it). `normalizeNetworkUrl` accepts https only,
+  port absent or 443, no userinfo/fragment, lowercase ASCII host (IDN
+  rejected, punycode allowed), path/query preserved. `isHostAllowed` is
+  exact match only. `classifyAddress` blocks loopback/private/link-local/
+  CGNAT/benchmarking/multicast/reserved ranges and judges IPv4-mapped,
+  NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) by the embedded IPv4;
+  malformed input is blocked. Unit tests cover range boundaries and the
+  embedding forms. Nothing calls these yet except validation/consent.
+- **UI:** import confirmation, execution-consent confirmation and the
+  settings pack row list the allowed hosts (bullets under the permission
+  in the consent dialog; replacement import highlights newly added
+  hosts). The consent dialog states that adding a host requires consent
+  again — the host list is the substance of the consent.
+- **Next:** M3c-4 `network.fetch` (main-proxied). Transport choice is an
+  open decision (Node `https` with DNS resolution + IP pinning vs
+  Electron `net.fetch`); see `docs/open-questions.md`. Then files
+  (user-picked opaque handles). Per-module permission granularity stays
+  deferred.
+
 ## Example manifest (two modules)
 
 ```json

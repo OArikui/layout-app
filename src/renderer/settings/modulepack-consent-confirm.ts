@@ -22,6 +22,8 @@ function h<K extends keyof HTMLElementTagNameMap>(
 export interface ModulePackConsentConfirmOptions {
   readonly name: string;
   readonly permissions: readonly PackPermission[];
+  /** Declared network hosts; listed under the network permission (M3c-3). */
+  readonly networkHosts?: readonly string[];
 }
 
 export function showModulePackConsentConfirm(
@@ -76,6 +78,23 @@ export function showModulePackConsentConfirm(
         t(`settings.modulepacks.permission.${permission}` as Key),
       );
       item.dataset.consentPermission = permission;
+      if (permission === 'network' && (options.networkHosts?.length ?? 0) > 0) {
+        const hosts = h('ul', 'modulepack-consent-network-hosts');
+        hosts.dataset.consentNetworkHosts = 'true';
+        for (const host of options.networkHosts ?? []) {
+          const hostItem = h('li', 'modulepack-consent-network-host', host);
+          hostItem.dataset.consentNetworkHost = host;
+          hosts.append(hostItem);
+        }
+        item.append(hosts);
+        const note = h(
+          'div',
+          'modulepack-consent-network-note',
+          t('settings.modulepacks.consent.networkHostsNote'),
+        );
+        note.dataset.consentNetworkNote = 'true';
+        item.append(note);
+      }
       list.append(item);
     }
   }

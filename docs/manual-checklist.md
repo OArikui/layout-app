@@ -158,6 +158,14 @@ module layout and an invalid pack folder if checking diagnostics.
   is deleted too and the data file is gone. Revoking consent or disabling stops storage
   access immediately; re-granting/re-enabling in the same launch shows the restart
   placeholder (also in a new window), never a broken iframe.
+- [ ] **Network declaration and consent (M3c-3).** Hand-place a pack declaring `network`
+  with `network.hosts`: it shows the consent-required placeholder and does not run.
+  Settings > Module packs lists the allowed hosts in the pack row; the consent dialog
+  bullets them under the permission and notes that adding a host requires consent again.
+  After granting and restarting, the module runs (still no traffic API). Editing the
+  manifest to add a host makes it consent-required again; removing a host keeps it
+  granted. Importing a replacement that adds hosts highlights the newly added hosts.
+  Check ja and en wording.
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)
