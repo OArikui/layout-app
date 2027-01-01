@@ -24,6 +24,7 @@ export const IPC_CHANNELS = {
   uninstallModulePack: 'host:modulepacks-uninstall',
   modulePackStorage: 'host:modulepacks-storage',
   deleteModulePackData: 'host:modulepacks-delete-data',
+  modulePackNetworkFetch: 'host:modulepacks-network-fetch',
   /** Main -> renderer: stop running instances of a pack now (M3c-1). */
   modulePackUnload: 'host:modulepacks-unload',
   setFullscreen: 'host:set-fullscreen',

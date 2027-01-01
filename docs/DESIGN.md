@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1〜M3c-3 実装済み。ネットワーク通信・ファイル API は M3c 以降）
+## 8. モジュール / モジュールパック設計（M1〜M3c-4 実装済み。ファイル API は M3c 以降）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -421,7 +421,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - 再付与・再有効化・置換後のパックはこの起動では配信されず、新しい
   ウィンドウでも再起動プレースホルダになる（`servedThisLaunch`）。
 
-**M3c-3 実装済み: ネットワーク権限の宣言と同意（通信はまだ無い）**:
+**M3c-3 実装済み: ネットワーク権限の宣言と同意**:
 
 - 権限 `network` とマニフェスト `network?: { hosts }`（宣言時のみ必須、
   1〜8 件の完全一致ホスト名。小文字 ASCII のみ、ワイルドカード・ポート・
@@ -435,12 +435,37 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   `src/main/network-policy.ts`）: ホスト検証、URL 正規化（https のみ・
   443・userinfo/フラグメントなし・IDN 拒否）、完全一致判定、解決先 IP
   分類（私用/ループバック/リンクローカル等を遮断、IPv4-mapped/NAT64/
-  6to4 は埋め込み v4 で判定）。通信・ブリッジ・SDK API は追加しない。
+  6to4 は埋め込み v4 で判定）。
 - インポート確認・実行許可確認・設定画面のパック行に許可ホスト一覧を
   表示する（置換時は新規追加ホストを明示）。
 
-**未実装（M3c 以降 / 将来）**: ネットワーク通信（M3c-4、方式判断待ち）、
-ファイル API と予約権限 `files` の有効化、より強い隔離（別プロセス等）。
+**M3c-4 実装済み: `network.fetch`（main 経由、方式 A）**:
+
+- ブリッジ method `network.fetch`（権限 `network`）と SDK
+  `api.network.fetch(url, init?)`。iframe の CSP は従来どおり直接通信不可。
+- main（`src/main/modulepack-network.ts`）が配信中レジストリ＋現在の付与
+  権限を確認し、URL を正規化して **grant ホスト**への完全一致を要求する。
+  DNS は main が解決し、全アドレスが公開でなければ拒否。接続は Node
+  `https` で検査済み IP に固定し、SNI・証明書検証はホスト名（検証は
+  無効化しない）。システムプロキシ・社内 CA は非対応（方式 A の制限）。
+- メソッド GET/HEAD/POST/PUT/PATCH/DELETE、ヘッダ denylist
+  （Host/Cookie/Origin/Referer/Content-Length/Transfer-Encoding/Upgrade/
+  Connection/Proxy-*/Sec-*/Accept-Encoding/User-Agent）、最大 32 件。
+  body 文字列最大 1 MiB（GET/HEAD 不可）、応答最大 2 MiB で打ち切り、
+  UTF-8 テキスト、`set-cookie` は返さない。Cookie 送受信・キャッシュなし。
+  リダイレクト手動最大 5 回・各ホップ再検証・ホスト変更で
+  Authorization を落とす。タイムアウト既定 30 秒（1〜60 秒、全体）。
+- 制限: パック毎同時 4・全体同時 16・パック毎 60/分。進行中は
+  packId 毎に AbortController で追跡し、取り消し・無効化・アンイン
+  ストール・置換の onUnload で中断（`disposed`）。ログは
+  packId/method/host/status/bytes のみ。
+- 同意内容の照合（A0）: 同意ダイアログ表示内容（バージョン・権限・
+  ホスト）を renderer が期待値として渡し、main の再スキャンと完全一致
+  したときだけ記録する。不一致は `changed` で何も記録せず、renderer は
+  告知して一覧を再読込する。記録値は常に main のスキャン値。
+
+**未実装（M3c 以降 / 将来）**: ファイル API と予約権限 `files` の有効化、
+より強い隔離（別プロセス等）。
 
 将来のマニフェストは `modulepack.json`（[ADR-0010](adr/0010-modulepacks.md)、JSON Schema + 検証器）を
 基準にする:

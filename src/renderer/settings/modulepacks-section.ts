@@ -10,6 +10,7 @@ import type {
   ModulePackLoadResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetConsentErrorReason,
   ModulePackSetEnabledErrorReason,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
@@ -67,7 +68,9 @@ function consentLabel(consent: ModulePackConsent, enabled: boolean): string {
     : t('settings.modulepacks.consent.grantedDisabled');
 }
 
-function reasonText(reason: ModulePackSetEnabledErrorReason): string {
+function reasonText(
+  reason: ModulePackSetEnabledErrorReason | ModulePackSetConsentErrorReason,
+): string {
   return t(`settings.modulepacks.reason.${reason}`);
 }
 
@@ -298,7 +301,17 @@ export function createModulePacksSection(
     showMessage('', false);
     let result: ModulePackSetConsentResult;
     try {
-      result = await host.setModulePackConsent(id, grant);
+      result = await host.setModulePackConsent(
+        id,
+        grant,
+        grant
+          ? {
+              version: pack.manifest?.version ?? '',
+              permissions: [...pack.permissions],
+              networkHosts: [...(pack.manifest?.network?.hosts ?? [])].sort(),
+            }
+          : undefined,
+      );
     } catch (error) {
       result = { ok: false, reason: 'write-failed' };
       console.warn('module pack consent change failed', error);
@@ -314,6 +327,8 @@ export function createModulePacksSection(
         await reloadPacks(false, true);
       } else {
         showMessage(reasonText(result.reason), true);
+        // The pack changed under the dialog: show the fresh contents.
+        if (result.reason === 'changed') await reloadPacks(false, true);
       }
     } finally {
       consentInProgress = false;

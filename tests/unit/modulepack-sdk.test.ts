@@ -56,7 +56,7 @@ channel.port1.addEventListener('message', (event) => {
       id: message.id,
       kind: 'response',
       method: message.method,
-      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : null,
+      result: message.method === 'settings.get' ? { wrap: true } : message.method === 'storage.get' ? 5 : message.method === 'storage.keys' ? ['count'] : message.method === 'network.fetch' ? { status: 201, statusText: 'Created', headers: {}, body: '{"ok":true}', url: message.params.url } : null,
     });
   }
 });
@@ -131,6 +131,10 @@ describe('module pack SDK', () => {
         "  await api.storage.set('count', 6);",
         "  api.root.dataset.keys = (await api.storage.keys()).join(',');",
         "  await api.storage.remove('count');",
+        "  const res = await api.network.fetch('https://api.example.com/items', { method: 'POST', body: '{}', timeoutMs: 5000 });",
+        '  api.root.dataset.netStatus = String(res.status);',
+        '  api.root.dataset.netOk = String(res.ok);',
+        '  api.root.dataset.netJson = String(res.json().ok);',
         '}',
         '',
       ].join('\n'),
@@ -155,7 +159,16 @@ describe('module pack SDK', () => {
     expect(result.dataset['wrap']).toBe('true');
     expect(result.dataset['count']).toBe('5');
     expect(result.dataset['keys']).toBe('count');
-    for (const method of ['storage.get', 'storage.set', 'storage.keys', 'storage.remove']) {
+    expect(result.dataset['netStatus']).toBe('201');
+    expect(result.dataset['netOk']).toBe('true');
+    expect(result.dataset['netJson']).toBe('true');
+    for (const method of [
+      'storage.get',
+      'storage.set',
+      'storage.keys',
+      'storage.remove',
+      'network.fetch',
+    ]) {
       expect(result.received.some((message) => message['method'] === method)).toBe(true);
     }
     expect(decodeURIComponent(result.dataset['asset'] ?? '')).toBe(

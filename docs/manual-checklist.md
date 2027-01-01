@@ -162,10 +162,18 @@ module layout and an invalid pack folder if checking diagnostics.
   with `network.hosts`: it shows the consent-required placeholder and does not run.
   Settings > Module packs lists the allowed hosts in the pack row; the consent dialog
   bullets them under the permission and notes that adding a host requires consent again.
-  After granting and restarting, the module runs (still no traffic API). Editing the
+  After granting and restarting, the module runs. Editing the
   manifest to add a host makes it consent-required again; removing a host keeps it
   granted. Importing a replacement that adds hosts highlights the newly added hosts.
   Check ja and en wording.
+- [ ] **Network fetch (M3c-4).** With a consented `network` pack, GET a real declared
+  host (public HTTPS API) and confirm status/body come back; request an undeclared
+  host and confirm `host-not-allowed` with no traffic; start a slow request and
+  revoke consent (or disable/uninstall) mid-flight and confirm it aborts
+  (`disposed`) and the module stops. Confirm no cookies are sent/stored and the
+  fixed `LayoutApp-ModulePack/<version> (<packId>)` User-Agent is seen server-side
+  if observable. Editing the manifest between opening the consent dialog and
+  confirming shows the pack-changed message and records nothing.
 - [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)

@@ -250,6 +250,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pack does not run, consent dialog lists hosts, runs after consent + restart). Updated
   ADR-0010 (M3c-3 notes), DESIGN §8, module-api, README, manual checklist, E2E coverage
   and open questions (M3c-4 transport decision, API key storage).
+- M3c-4: `network.fetch` implemented (transport option A, owner decision
+  2027-01-01). Bridge method + SDK `api.network.fetch(url, init?)` proxied by
+  main: served-registry + live grant check, URL normalization, exact match
+  against granted hosts (never the manifest), main-side DNS resolution with
+  every address required public, connection pinned to a validated IP via Node
+  `https` lookup override with SNI/certificate verification by host name
+  (never disabled; system proxy and internal CAs unsupported). Methods
+  GET/HEAD/POST/PUT/PATCH/DELETE, header denylist (Host/Cookie/Origin/
+  Referer/Content-Length/Transfer-Encoding/Upgrade/Connection/Proxy-*/Sec-*/
+  Accept-Encoding/User-Agent), max 32 headers, string body max 1 MiB (not on
+  GET/HEAD), manual redirects max 5 with per-hop revalidation and
+  Authorization dropped cross-host, response max 2 MiB cut off while
+  streaming, UTF-8 text, `set-cookie` stripped, no cookies sent/stored, no
+  cache, fixed User-Agent, timeout default 30 s (1-60 s, whole request).
+  Limits: 4 concurrent per pack, 16 global, 60/minute per pack token bucket.
+  In-flight requests are aborted on revoke/disable/uninstall/replace
+  (`disposed`); logging is packId/method/host/status/bytes only. Consent
+  contents are now cross-checked (M3c-3 review): granting sends what the
+  dialog showed as `expected`, main records only on exact match with its
+  fresh scan (`changed` otherwise, nothing recorded; renderer reloads).
+  `files` stays reserved. Unit tests with injected resolve/transport (no real
+  network), bridge/IPC/SDK/settings tests, and e2e (granted pack requesting an
+  undeclared host gets `host-not-allowed`; pack without the permission gets
+  `permission-denied`). Updated ADR-0010 (M3c-4 notes), DESIGN §8, module-api
+  (md + d.ts), README, manual checklist, E2E coverage and open questions.
 
 ## [0.2.0] - Unreleased
 

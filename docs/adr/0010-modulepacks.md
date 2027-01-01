@@ -777,6 +777,67 @@ port, scheme, path, IP literal, `localhost`, or `.local` / `.localhost` /
   (user-picked opaque handles). Per-module permission granularity stays
   deferred.
 
+### M3c-4 実装メモ (2027-01-01)
+
+M3c-4 implements `network.fetch`. Transport is option A, decided by the
+owner on 2027-01-01: Node `https` in main, main resolves DNS itself,
+every resolved address must classify public, and the connection is
+pinned to a validated IP (lookup override) while SNI and certificate
+verification stay bound to the host name and are never disabled.
+Rationale over Electron `net.fetch` (option B): no DNS-rebinding gap
+between validation and connection. Accepted limits: the system proxy
+and internal CA stores are not consulted, so only public HTTPS APIs are
+reachable directly; the first resolved address is used (no fallback
+across addresses).
+
+- **Checks in main at call time:** served-this-launch registry plus the
+  live `network` grant (`permission-denied` otherwise), strict params
+  (shared validator: methods GET/HEAD/POST/PUT/PATCH/DELETE, header
+  denylist incl. Host/Cookie/Origin/Referer/Content-Length/
+  Transfer-Encoding/Upgrade/Connection/Proxy-*/Sec-*/Accept-Encoding and
+  User-Agent, max 32 headers, name 64 / value 1024 chars, string body
+  max 1 MiB and never on GET/HEAD, timeout 1-60 s default 30 s for the
+  whole request), URL normalization, exact match against **granted**
+  hosts, all-addresses-public DNS. Malformed/non-https URLs are
+  `invalid-params`; ungranted hosts, non-public addresses and disallowed
+  redirects are `host-not-allowed` (message distinguishes).
+- **Wire behavior:** `Accept-Encoding: identity`, fixed User-Agent
+  `LayoutApp-ModulePack/<version> (<packId>)`, `Connection: close`, no
+  cookies sent/stored, no cache, `set-cookie` stripped from the result
+  (response headers also capped at 64 entries / 8192 chars). Redirects
+  are manual, max 5, revalidated per hop (https/host/port/IP, grant
+  re-checked), Authorization dropped on host change, 301/302 POST and
+  303 rewrite to GET without body, 307/308 preserve. Response body is
+  cut off while streaming past 2 MiB (`network-error`), decoded as UTF-8
+  with replacement. Errors: `host-not-allowed`, `network-error` (DNS/
+  TLS/connect/oversize/too many redirects), `timeout`,
+  `permission-denied`, `rate-limited`, `invalid-params`, `disposed`.
+- **Limits and live stop:** 4 concurrent per pack, 16 global, 60/minute
+  per-pack token bucket (`rate-limited`). In-flight requests are tracked
+  per pack with AbortController and aborted from the unload hook
+  (revoke/disable/uninstall/replace) before the registry revoke, so they
+  settle as `disposed`. Logging is packId/method/host/status/bytes only.
+- **Consent cross-check (M3c-3 review A0):** `setModulePackConsent`
+  granting now carries `expected` {version, permissions, networkHosts}
+  exactly as the dialog showed; main compares inside the queue with its
+  fresh scan and records only on exact match, always recording scan
+  values. Mismatch (or missing expected) returns `changed` and records
+  nothing; the renderer shows the pack-changed message (ja/en) and
+  reloads the list. Revoke takes no expected; the import path is exempt
+  (staging contents are recorded as shown). IPC validates the expected
+  shape strictly (exact fields, known permissions, valid hosts).
+- **Bridge/SDK:** `network.fetch` bridge method (permission `network`)
+  with dedicated size validation (1 MiB body, 2 MiB response) separate
+  from the generic bridge bounds; SDK `api.network.fetch(url, init?)`
+  resolves `{status, ok, statusText, headers, body, url, json()}` with
+  `json()` parsing in the SDK, and its bridge timeout outlasts the fetch
+  timeout. HostAPI/preload carry it; BrowserHost/fake-host report
+  unsupported.
+- **Next:** files (user-picked opaque handles, M3c-5). API keys sit in
+  plaintext `storage` for now; a `safeStorage`-backed `secrets`
+  permission is a candidate decision after M3c-4. Per-module permission
+  granularity stays deferred.
+
 ## Example manifest (two modules)
 
 ```json

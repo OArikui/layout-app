@@ -19,6 +19,16 @@ function makeCore(
     permissions,
     settingsValues: () => ({ wrap: true }),
     storage: async () => ({ ok: true, value: null }),
+    networkFetch: async () => ({
+      ok: true,
+      value: {
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        body: '{"a":1}',
+        url: 'https://api.example.com/',
+      },
+    }),
     onLog: (level, message) => logs.push([level, message]),
     onEvent: (method, params) => events.push([method, params]),
     onAbuse: vi.fn(),
@@ -280,4 +290,74 @@ describe('bridge storage methods (M3c-2)', () => {
       parseBridgeMessage(request(2, 'storage.set', { key: 'a', value: 'x'.repeat(300 * 1024) })).ok,
     ).toBe(false);
   });
+  it('network.fetch needs the network permission and forwards to main (M3c-4)', async () => {
+    const denied = makeCore(['commands']).core;
+    expect(
+      denied.handleMessage(request(1, 'network.fetch', { url: 'https://api.example.com/' })),
+    ).toMatchObject({ error: { code: 'permission-denied' } });
+
+    const { core } = makeCore(['network']);
+    await expect(
+      core.handleMessage(request(2, 'network.fetch', { url: 'https://api.example.com/' })),
+    ).resolves.toMatchObject({ result: { status: 200, body: '{"a":1}' } });
+    expect(
+      core.handleMessage(
+        request(3, 'network.fetch', {
+          url: 'https://api.example.com/',
+          headers: { Cookie: 'a=b' },
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'invalid-params' } });
+
+    const failing = makeCore(['network'], {
+      networkFetch: async () => ({
+        ok: false,
+        reason: 'host-not-allowed',
+        message: 'host is not in the granted list: evil.example.com',
+      }),
+    }).core;
+    await expect(
+      failing.handleMessage(request(4, 'network.fetch', { url: 'https://evil.example.com/' })),
+    ).resolves.toMatchObject({ error: { code: 'host-not-allowed' } });
+  });
+
+  it('parseBridgeMessage accepts a 1 MiB network body and 2 MiB response', () => {
+    expect(
+      parseBridgeMessage(
+        request(1, 'network.fetch', {
+          url: 'https://api.example.com/',
+          method: 'POST',
+          body: 'x'.repeat(1024 * 1024),
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      parseBridgeMessage(
+        request(2, 'network.fetch', {
+          url: 'https://api.example.com/',
+          method: 'POST',
+          body: 'x'.repeat(1024 * 1024 + 1),
+        }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 3,
+        kind: 'response',
+        method: 'network.fetch',
+        result: { status: 200, body: 'x'.repeat(2 * 1024 * 1024) },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 4,
+        kind: 'response',
+        method: 'network.fetch',
+        result: { status: 200, body: 'x'.repeat(2 * 1024 * 1024 + 1) },
+      }).ok,
+    ).toBe(false);
+  });
+
 });

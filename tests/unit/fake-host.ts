@@ -43,6 +43,11 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     uninstallModulePack: async () => ({ ok: false, reason: 'unsupported' }),
     modulePackStorage: async () => ({ ok: false, reason: 'unsupported' }),
     deleteModulePackData: async () => ({ ok: false, reason: 'unsupported' }),
+    modulePackNetworkFetch: async () => ({
+      ok: false,
+      reason: 'unsupported',
+      message: 'fake host',
+    }),
     onModulePackUnload: () => undefined,
     storageInfo: async () => fakeStorageInfo(),
     previewStorage: async () => ({

@@ -481,3 +481,13 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   plaintext `storage`; a `secrets` permission backed by `safeStorage` is
   a candidate after M3c-4. Open: file API (M3c-5), bridge message size
   bound, per-module permission granularity.
+- 2027-01-01 (M3c-4): transport decided by the owner as option A (Node
+  `https`, main-resolved DNS, pinned validated IP, SNI/certificate by host
+  name) and `network.fetch` implemented (ADR-0010 M3c-4 notes). Accepted
+  limits: no system proxy, no internal CA store, first resolved address
+  only (no fallback across addresses), response headers capped at 64
+  entries / 8192 chars each. API keys sit in plaintext `storage` for now;
+  whether to add a `safeStorage`-backed `secrets` permission is a decision
+  for after M3c-4, when a real consuming pack exists. Open: file API
+  (M3c-5), bridge message size bound, per-module permission granularity,
+  real-host manual check (manual-checklist M3c-4).

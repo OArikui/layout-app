@@ -1,0 +1,481 @@
+/**
+ * Main-proxied `network.fetch` for module packs (M3c-4), transport option A:
+ * main resolves DNS itself, requires every resolved address to classify as
+ * public, then connects to a validated IP while SNI and certificate
+ * verification stay bound to the host name. The renderer/iframe never opens
+ * a socket, cookies are neither sent nor stored, and nothing is cached.
+ *
+ * Known limits of option A (accepted by the owner, 2027-01-01): the system
+ * proxy and corporate CA stores are not consulted, so packs can only reach
+ * public HTTPS APIs directly.
+ */
+import { lookup } from 'node:dns/promises';
+import { request as httpsRequest } from 'node:https';
+import type { IncomingMessage } from 'node:http';
+import {
+  NETWORK_MAX_BODY_BYTES,
+  NETWORK_MAX_RESPONSE_BYTES,
+  validateNetworkFetchRequest,
+} from '../shared/modulepack-bridge';
+import type {
+  ModulePackNetworkErrorReason,
+  ModulePackNetworkFetchRequest,
+  ModulePackNetworkFetchResponse,
+  ModulePackNetworkFetchResult,
+} from '../shared/modulepack-loader';
+import type { PackPermission } from '../shared/modulepack';
+import { classifyAddress, isHostAllowed, normalizeNetworkUrl } from './network-policy';
+
+export const NETWORK_MAX_CONCURRENT_PER_PACK = 4;
+export const NETWORK_MAX_CONCURRENT_GLOBAL = 16;
+export const NETWORK_RATE_PER_MINUTE = 60;
+export const NETWORK_MAX_REDIRECTS = 5;
+export const NETWORK_DEFAULT_TIMEOUT_MS = 30_000;
+
+export interface NetworkResolvedAddress {
+  readonly address: string;
+  readonly family: number;
+}
+
+export interface NetworkTransportRequest {
+  /** Host name for SNI / certificate verification / Host header. */
+  readonly host: string;
+  /** Validated IP literal to connect to (never re-resolved by transport). */
+  readonly ip: string;
+  readonly family: number;
+  readonly path: string;
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body?: string;
+  readonly signal: AbortSignal;
+}
+
+export interface NetworkTransportResponse {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body: AsyncIterable<Uint8Array>;
+  /** Releases the connection when the body will not be read to the end. */
+  readonly dispose?: () => void;
+}
+
+export type NetworkResolve = (host: string) => Promise<readonly NetworkResolvedAddress[]>;
+export type NetworkTransport = (
+  request: NetworkTransportRequest,
+) => Promise<NetworkTransportResponse>;
+
+export interface ModulePackNetworkLogEntry {
+  readonly packId: string;
+  readonly method: string;
+  readonly host: string;
+  readonly status: number;
+  readonly bytes: number;
+}
+
+export interface ModulePackNetworkOptions {
+  /** True while `lmpack://` serves the pack in this launch (registry). */
+  readonly isServed: (packId: string) => boolean;
+  readonly grantedPermissions: (packId: string) => readonly PackPermission[];
+  /** Granted hosts from the consent record, never the manifest. */
+  readonly grantedHosts: (packId: string) => readonly string[];
+  readonly appVersion: string;
+  readonly resolve?: NetworkResolve;
+  readonly transport?: NetworkTransport;
+  readonly now?: () => number;
+  readonly log?: (entry: ModulePackNetworkLogEntry) => void;
+  readonly setTimer?: (fn: () => void, ms: number) => unknown;
+  readonly clearTimer?: (handle: unknown) => void;
+}
+
+export interface ModulePackNetworkController {
+  fetch(packId: string, request: unknown): Promise<ModulePackNetworkFetchResult>;
+  /** Aborts every in-flight request of a pack (revoke/disable/uninstall/replace). */
+  abortPack(packId: string): void;
+}
+
+class NetworkFailure extends Error {
+  readonly reason: ModulePackNetworkErrorReason;
+  constructor(reason: ModulePackNetworkErrorReason, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+function fail(reason: ModulePackNetworkErrorReason, message: string): never {
+  throw new NetworkFailure(reason, message);
+}
+
+const productionResolve: NetworkResolve = async (host) => {
+  const addresses = await lookup(host, { all: true });
+  return addresses.map((entry) => ({ address: entry.address, family: entry.family }));
+};
+
+const productionTransport: NetworkTransport = (transportRequest) =>
+  new Promise<NetworkTransportResponse>((resolve, reject) => {
+    const req = httpsRequest(
+      {
+        host: transportRequest.host,
+        servername: transportRequest.host,
+        port: 443,
+        path: transportRequest.path,
+        method: transportRequest.method,
+        headers: { ...transportRequest.headers },
+        agent: false,
+        // Certificate verification stays on, bound to `servername` above;
+        // only the socket destination is pinned to the validated IP.
+        rejectUnauthorized: true,
+        signal: transportRequest.signal,
+        lookup: (_hostname, _options, callback) => {
+          callback(null, transportRequest.ip, transportRequest.family);
+        },
+      },
+      (res: IncomingMessage) => {
+        resolve({
+          status: res.statusCode ?? 0,
+          statusText: res.statusMessage ?? '',
+          headers: res.headers,
+          body: res as AsyncIterable<Uint8Array>,
+          dispose: () => res.destroy(),
+        });
+      },
+    );
+    req.on('error', reject);
+    if (transportRequest.body !== undefined) req.write(transportRequest.body);
+    req.end();
+  });
+
+interface InFlight {
+  readonly controller: AbortController;
+  disposed: boolean;
+  timedOut: boolean;
+}
+
+interface TokenBucket {
+  tokens: number;
+  updatedAt: number;
+}
+
+const MAX_RESPONSE_HEADERS = 64;
+const MAX_RESPONSE_HEADER_VALUE_LENGTH = 8192;
+
+function sanitizeResponseHeaders(
+  headers: Readonly<Record<string, string | string[] | undefined>>,
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    const key = name.toLowerCase();
+    // Cookies are never stored or exposed to pack code.
+    if (key === 'set-cookie') continue;
+    if (Object.keys(result).length >= MAX_RESPONSE_HEADERS) break;
+    const text = Array.isArray(value) ? value.join(', ') : value;
+    result[key] = text.slice(0, MAX_RESPONSE_HEADER_VALUE_LENGTH);
+  }
+  return result;
+}
+
+export function createModulePackNetwork(
+  options: ModulePackNetworkOptions,
+): ModulePackNetworkController {
+  const resolve = options.resolve ?? productionResolve;
+  const transport = options.transport ?? productionTransport;
+  const now = options.now ?? Date.now;
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer =
+    options.clearTimer ??
+    ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  const log =
+    options.log ??
+    ((entry: ModulePackNetworkLogEntry) => {
+      // Only these fields are ever logged: no path/query/headers/body.
+      console.warn(
+        `modulepack network pack=${entry.packId} method=${entry.method} host=${entry.host} status=${entry.status} bytes=${entry.bytes}`,
+      );
+    });
+
+  const inFlight = new Map<string, Set<InFlight>>();
+  const concurrentByPack = new Map<string, number>();
+  let concurrentGlobal = 0;
+  const buckets = new Map<string, TokenBucket>();
+
+  function takeToken(packId: string): boolean {
+    const at = now();
+    let bucket = buckets.get(packId);
+    if (bucket === undefined) {
+      bucket = { tokens: NETWORK_RATE_PER_MINUTE, updatedAt: at };
+      buckets.set(packId, bucket);
+    }
+    const refill = ((at - bucket.updatedAt) / 60_000) * NETWORK_RATE_PER_MINUTE;
+    bucket.tokens = Math.min(NETWORK_RATE_PER_MINUTE, bucket.tokens + Math.max(0, refill));
+    bucket.updatedAt = at;
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  }
+
+  function requirePermission(packId: string): void {
+    if (!options.isServed(packId) || !options.grantedPermissions(packId).includes('network')) {
+      fail('permission-denied', 'network permission is not granted to this pack');
+    }
+  }
+
+  /** Races a promise against unload/timeout so a hung DNS lookup or a
+   * transport that ignores the signal cannot outlive either. */
+  function withAbort<T>(entry: InFlight, promise: Promise<T>): Promise<T> {
+    promise.catch(() => undefined);
+    if (entry.controller.signal.aborted) {
+      return Promise.reject(
+        new NetworkFailure(
+          entry.disposed ? 'disposed' : 'timeout',
+          entry.disposed ? 'pack was unloaded' : 'request timed out',
+        ),
+      );
+    }
+    return Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        entry.controller.signal.addEventListener(
+          'abort',
+          () => {
+            reject(
+              new NetworkFailure(
+                entry.disposed ? 'disposed' : 'timeout',
+                entry.disposed ? 'pack was unloaded' : 'request timed out',
+              ),
+            );
+          },
+          { once: true },
+        );
+      }),
+    ]);
+  }
+
+  async function fetchOnce(
+    packId: string,
+    request: ModulePackNetworkFetchRequest,
+    entry: InFlight,
+  ): Promise<ModulePackNetworkFetchResponse> {
+    let method = request.method ?? 'GET';
+    let body = request.body;
+    let headers: Array<[string, string]> = Object.entries(request.headers ?? {});
+    let target = normalizeNetworkUrl(request.url);
+    if (!target.ok) {
+      fail('invalid-params', `url rejected: ${target.reason}`);
+    }
+
+    for (let hop = 0; ; hop += 1) {
+      if (entry.disposed) fail('disposed', 'pack was unloaded');
+      if (entry.timedOut) fail('timeout', 'request timed out');
+      requirePermission(packId);
+      if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
+        fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
+      }
+      let addresses: readonly NetworkResolvedAddress[];
+      try {
+        addresses = await withAbort(entry, resolve(target.host));
+      } catch (error) {
+        if (entry.disposed) fail('disposed', 'pack was unloaded');
+        if (entry.timedOut) fail('timeout', 'request timed out');
+        fail(
+          'network-error',
+          `dns lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (addresses.length === 0) {
+        fail('network-error', 'dns lookup returned no addresses');
+      }
+      // Every address must be public: a mixed answer is a rebinding smell,
+      // not something to pick the good half from.
+      for (const address of addresses) {
+        if (classifyAddress(address.address) !== 'public') {
+          fail('host-not-allowed', `resolved address is not public: ${target.host}`);
+        }
+      }
+      const pinned = addresses[0] as NetworkResolvedAddress;
+      const url = new URL(target.href);
+      const sendHeaders: Record<string, string> = {};
+      for (const [name, value] of headers) sendHeaders[name] = value;
+      sendHeaders['Accept-Encoding'] = 'identity';
+      sendHeaders['User-Agent'] = `LayoutApp-ModulePack/${options.appVersion} (${packId})`;
+      sendHeaders['Connection'] = 'close';
+      if (body !== undefined) {
+        sendHeaders['Content-Length'] = String(new TextEncoder().encode(body).length);
+      }
+
+      let response: NetworkTransportResponse;
+      try {
+        response = await withAbort(
+          entry,
+          transport({
+            host: target.host,
+            ip: pinned.address,
+            family: pinned.family,
+            path: `${url.pathname}${url.search}`,
+            method,
+            headers: sendHeaders,
+            ...(body === undefined ? {} : { body }),
+            signal: entry.controller.signal,
+          }),
+        );
+      } catch (error) {
+        if (entry.disposed) fail('disposed', 'pack was unloaded');
+        if (entry.timedOut) fail('timeout', 'request timed out');
+        fail(
+          'network-error',
+          `request failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+
+      const location = response.headers['location'] ?? response.headers['Location'];
+      const redirectTo = typeof location === 'string' ? location : undefined;
+      const isRedirect =
+        redirectTo !== undefined && [301, 302, 303, 307, 308].includes(response.status);
+      if (isRedirect) {
+        response.dispose?.();
+        if (hop >= NETWORK_MAX_REDIRECTS) {
+          fail('network-error', 'too many redirects');
+        }
+        let next: URL;
+        try {
+          next = new URL(redirectTo, target.href);
+        } catch {
+          fail('network-error', 'redirect location is not a valid URL');
+        }
+        const normalized = normalizeNetworkUrl(next.href);
+        if (!normalized.ok) {
+          fail('host-not-allowed', `redirect target rejected: ${normalized.reason}`);
+        }
+        if (!isHostAllowed(normalized.host, options.grantedHosts(packId))) {
+          fail('host-not-allowed', `redirect host is not granted: ${normalized.host}`);
+        }
+        if (normalized.host !== target.host) {
+          headers = headers.filter(([name]) => name.toLowerCase() !== 'authorization');
+        }
+        if (
+          response.status === 303 ||
+          ((response.status === 301 || response.status === 302) && method === 'POST')
+        ) {
+          if (method !== 'HEAD') method = 'GET';
+          body = undefined;
+          headers = headers.filter(
+            ([name]) => !['content-type', 'content-length'].includes(name.toLowerCase()),
+          );
+        }
+        target = normalized;
+        continue;
+      }
+
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        for await (const chunk of response.body) {
+          total += chunk.byteLength;
+          if (total > NETWORK_MAX_RESPONSE_BYTES) {
+            response.dispose?.();
+            fail('network-error', 'response exceeds 2 MiB');
+          }
+          chunks.push(chunk);
+        }
+      } catch (error) {
+        if (error instanceof NetworkFailure) throw error;
+        if (entry.disposed) fail('disposed', 'pack was unloaded');
+        if (entry.timedOut) fail('timeout', 'request timed out');
+        fail(
+          'network-error',
+          `response read failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      log({ packId, method, host: target.host, status: response.status, bytes: total });
+      return {
+        status: response.status,
+        statusText: response.statusText.slice(0, 256),
+        headers: sanitizeResponseHeaders(response.headers),
+        body: new TextDecoder('utf-8').decode(bytes),
+        url: target.href,
+      };
+    }
+  }
+
+  return {
+    async fetch(packId, rawRequest) {
+      try {
+        requirePermission(packId);
+        const request = validateNetworkFetchRequest(rawRequest);
+        if (request === null) {
+          fail('invalid-params', 'network.fetch params are invalid');
+        }
+        // Reject malformed/ungranted destinations before spending rate or
+        // concurrency budget; fetchOnce re-checks every hop anyway.
+        const target = normalizeNetworkUrl(request.url);
+        if (!target.ok) fail('invalid-params', `url rejected: ${target.reason}`);
+        if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
+          fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
+        }
+        if ((concurrentByPack.get(packId) ?? 0) >= NETWORK_MAX_CONCURRENT_PER_PACK) {
+          fail('rate-limited', 'too many concurrent requests for this pack');
+        }
+        if (concurrentGlobal >= NETWORK_MAX_CONCURRENT_GLOBAL) {
+          fail('rate-limited', 'too many concurrent requests');
+        }
+        if (!takeToken(packId)) {
+          fail('rate-limited', 'request rate limit exceeded for this pack');
+        }
+        const entry: InFlight = {
+          controller: new AbortController(),
+          disposed: false,
+          timedOut: false,
+        };
+        let packEntries = inFlight.get(packId);
+        if (packEntries === undefined) {
+          packEntries = new Set();
+          inFlight.set(packId, packEntries);
+        }
+        packEntries.add(entry);
+        concurrentByPack.set(packId, (concurrentByPack.get(packId) ?? 0) + 1);
+        concurrentGlobal += 1;
+        const timeoutMs = request.timeoutMs ?? NETWORK_DEFAULT_TIMEOUT_MS;
+        const timer = setTimer(() => {
+          entry.timedOut = true;
+          entry.controller.abort();
+        }, timeoutMs);
+        try {
+          const value = await fetchOnce(packId, request, entry);
+          return { ok: true, value };
+        } finally {
+          clearTimer(timer);
+          packEntries.delete(entry);
+          if (packEntries.size === 0) inFlight.delete(packId);
+          const remaining = (concurrentByPack.get(packId) ?? 1) - 1;
+          if (remaining <= 0) concurrentByPack.delete(packId);
+          else concurrentByPack.set(packId, remaining);
+          concurrentGlobal -= 1;
+        }
+      } catch (error) {
+        if (error instanceof NetworkFailure) {
+          return { ok: false, reason: error.reason, message: error.message };
+        }
+        return {
+          ok: false,
+          reason: 'network-error',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+    abortPack(packId) {
+      const entries = inFlight.get(packId);
+      if (entries === undefined) return;
+      for (const entry of entries) {
+        entry.disposed = true;
+        entry.controller.abort();
+      }
+    },
+  };
+}
+
+export { NETWORK_MAX_BODY_BYTES, NETWORK_MAX_RESPONSE_BYTES };

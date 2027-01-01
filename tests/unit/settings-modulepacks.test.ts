@@ -654,7 +654,11 @@ describe('module packs settings section', () => {
     dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-submit]')?.click();
     await flush();
     await flush();
-    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true);
+    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true, {
+      version: '1.2.3',
+      permissions: ['commands'],
+      networkHosts: [],
+    });
     expect(row('acme.tools').dataset.modulepackConsent).toBe('granted');
     expect(row('acme.tools').textContent).toContain('許可済み');
     section.dispose();

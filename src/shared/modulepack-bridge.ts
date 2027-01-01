@@ -22,6 +22,14 @@ export const STORAGE_MAX_KEY_LENGTH = 128;
 export const STORAGE_MAX_VALUE_BYTES = 256 * 1024;
 export const STORAGE_MAX_KEYS_PER_MODULE = 512;
 export const STORAGE_MAX_PACK_BYTES = 5 * 1024 * 1024;
+/** Network fetch limits (M3c-4); enforced again in main. */
+export const NETWORK_MAX_BODY_BYTES = 1024 * 1024;
+export const NETWORK_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+export const NETWORK_MAX_HEADERS = 32;
+export const NETWORK_MAX_HEADER_NAME_LENGTH = 64;
+export const NETWORK_MAX_HEADER_VALUE_LENGTH = 1024;
+export const NETWORK_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export type NetworkMethod = (typeof NETWORK_METHODS)[number];
 /** Messages per second allowed from one module instance before rate limiting. */
 export const BRIDGE_RATE_LIMIT_PER_SECOND = 200;
 /** Forwarded keys (`input.keydown`) accepted per second from one instance. */
@@ -38,6 +46,8 @@ export type BridgeErrorCode =
   | 'permission-denied'
   | 'rate-limited'
   | 'quota-exceeded'
+  | 'host-not-allowed'
+  | 'network-error'
   | 'timeout'
   | 'disposed'
   | 'internal';
@@ -68,6 +78,7 @@ export const BRIDGE_HOST_METHODS = [
   'storage.set',
   'storage.remove',
   'storage.keys',
+  'network.fetch',
   'log.write',
 ] as const;
 export type BridgeHostMethod = (typeof BRIDGE_HOST_METHODS)[number];
@@ -158,6 +169,113 @@ export function isJsonStorageValue(value: unknown, depth = 0): boolean {
   return false;
 }
 
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const NETWORK_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const NETWORK_HEADER_DENYLIST = new Set([
+  'host',
+  'cookie',
+  'origin',
+  'referer',
+  'content-length',
+  'transfer-encoding',
+  'upgrade',
+  'connection',
+  'accept-encoding',
+  // Set by main, never by pack code.
+  'user-agent',
+]);
+
+export interface ValidatedNetworkFetchRequest {
+  url: string;
+  method?: NetworkMethod;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * Strict `network.fetch` params validation, shared by the bridge, the IPC
+ * boundary and main. The body may be up to 1 MiB of UTF-8, far beyond the
+ * generic bridge string bound, so this method has its own size rules.
+ * Returns a clean copy, or null when anything is off.
+ */
+export function validateNetworkFetchRequest(
+  value: unknown,
+): ValidatedNetworkFetchRequest | null {
+  if (!isRecord(value)) return null;
+  const allowed = new Set(['url', 'method', 'headers', 'body', 'timeoutMs']);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) return null;
+  }
+  const url = value['url'];
+  if (typeof url !== 'string' || url.length === 0 || url.length > 4096) return null;
+  const result: ValidatedNetworkFetchRequest = { url };
+  const method = value['method'];
+  if (method !== undefined) {
+    if (typeof method !== 'string' || !(NETWORK_METHODS as readonly string[]).includes(method)) {
+      return null;
+    }
+    result.method = method as NetworkMethod;
+  }
+  const headers = value['headers'];
+  if (headers !== undefined) {
+    if (!isRecord(headers)) return null;
+    const entries = Object.entries(headers);
+    if (entries.length > NETWORK_MAX_HEADERS) return null;
+    const clean: Record<string, string> = {};
+    const seen = new Set<string>();
+    for (const [name, headerValue] of entries) {
+      const lower = name.toLowerCase();
+      if (
+        name.length === 0 ||
+        name.length > NETWORK_MAX_HEADER_NAME_LENGTH ||
+        !NETWORK_HEADER_NAME_RE.test(name) ||
+        NETWORK_HEADER_DENYLIST.has(lower) ||
+        lower.startsWith('proxy-') ||
+        lower.startsWith('sec-') ||
+        seen.has(lower) ||
+        typeof headerValue !== 'string' ||
+        headerValue.length > NETWORK_MAX_HEADER_VALUE_LENGTH ||
+        hasControlCharacter(headerValue)
+      ) {
+        return null;
+      }
+      seen.add(lower);
+      clean[name] = headerValue;
+    }
+    result.headers = clean;
+  }
+  const body = value['body'];
+  if (body !== undefined) {
+    if (typeof body !== 'string') return null;
+    if (result.method === 'GET' || result.method === 'HEAD' || result.method === undefined) {
+      return null;
+    }
+    if (new TextEncoder().encode(body).length > NETWORK_MAX_BODY_BYTES) return null;
+    result.body = body;
+  }
+  const timeoutMs = value['timeoutMs'];
+  if (timeoutMs !== undefined) {
+    if (
+      typeof timeoutMs !== 'number' ||
+      !Number.isInteger(timeoutMs) ||
+      timeoutMs < 1000 ||
+      timeoutMs > 60_000
+    ) {
+      return null;
+    }
+    result.timeoutMs = timeoutMs;
+  }
+  return result;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -241,7 +359,9 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
     // the generic bridge bounds; validate it with the storage rules instead.
     // The host core and main re-check key, shape and quota before persisting.
     const paramsOk =
-      method === 'storage.set' && kind === 'request'
+      method === 'network.fetch' && kind === 'request'
+        ? validateNetworkFetchRequest(raw['params']) !== null
+        : method === 'storage.set' && kind === 'request'
         ? isRecord(raw['params']) &&
           Object.keys(raw['params']).every((key) => key === 'key' || key === 'value') &&
           isValidStorageKey(raw['params']['key']) &&
@@ -257,12 +377,29 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
         (storageValueBytes(raw['params']['value']) ?? 0) > STORAGE_MAX_VALUE_BYTES;
       return oversized
         ? bad(id, 'storage value exceeds 256 KiB', 'quota-exceeded')
-        : bad(id, 'invalid params', method.startsWith('storage.') ? 'invalid-params' : 'bad-request');
+        : bad(
+            id,
+            'invalid params',
+            method.startsWith('storage.') || method === 'network.fetch'
+              ? 'invalid-params'
+              : 'bad-request',
+          );
     }
     message.params = raw['params'] as Record<string, unknown>;
   }
   if (raw['result'] !== undefined) {
-    if (!isBoundedBridgeValue(raw['result'])) return bad(id, 'invalid result');
+    // A network.fetch response body may be up to 2 MiB; it gets its own bound
+    // instead of the generic bridge value limits.
+    const resultOk =
+      method === 'network.fetch'
+        ? isRecord(raw['result']) &&
+          typeof raw['result']['status'] === 'number' &&
+          typeof raw['result']['body'] === 'string' &&
+          new TextEncoder().encode(raw['result']['body']).length <=
+            NETWORK_MAX_RESPONSE_BYTES &&
+          isBoundedBridgeValue({ ...raw['result'], body: '' })
+        : isBoundedBridgeValue(raw['result']);
+    if (!resultOk) return bad(id, 'invalid result');
     message.result = raw['result'];
   }
   if (raw['error'] !== undefined) {

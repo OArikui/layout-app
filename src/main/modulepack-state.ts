@@ -19,6 +19,7 @@ import {
   MODULEPACK_STATE_VERSION,
 } from '../shared/modulepack-loader';
 import type {
+  ModulePackConsentExpected,
   ModulePackGrant,
   ModulePackScanResult,
   ModulePackSetConsentResult,
@@ -266,7 +267,11 @@ export interface ModulePackController {
    * Persists execution consent for an existing valid pack. Revoking stops
    * running instances immediately (M3c-1); granting applies after restart.
    */
-  setConsent(packId: string, granted: boolean): Promise<ModulePackSetConsentResult>;
+  setConsent(
+    packId: string,
+    granted: boolean,
+    expected?: ModulePackConsentExpected,
+  ): Promise<ModulePackSetConsentResult>;
   /**
    * Permissions currently granted to a pack, from the latest grants state
    * this controller has read or written. Synchronous and queue-free so
@@ -613,7 +618,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
         if (!enabled) options.onUnload?.({ packId, reason: 'disabled' });
         return { ok: true };
       }),
-    setConsent: (packId, granted) =>
+    setConsent: (packId, granted, expected) =>
       serialized(async (): Promise<ModulePackSetConsentResult> => {
         if (packId === 'builtin') return { ok: false, reason: 'builtin' };
         if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
@@ -636,12 +641,19 @@ export function createModulePackController(options: ModulePackControllerOptions)
           if (result.ok) options.onUnload?.({ packId, reason: 'revoked' });
           return result;
         }
-        return recordGrantUnlocked(
-          packId,
-          pack.permissions,
-          pack.manifest.version,
-          pack.manifest.network?.hosts ?? [],
-        );
+        // The dialog showed one manifest; record only if the fresh scan
+        // still matches it exactly, so a hand-edit between display and
+        // confirmation cannot widen what was consented to (M3c-4 A0). The
+        // recorded values always come from this scan, never the renderer.
+        const scannedHosts = [...(pack.manifest.network?.hosts ?? [])].sort();
+        const matches =
+          expected !== undefined &&
+          expected.version === pack.manifest.version &&
+          [...expected.permissions].sort().join(',') ===
+            [...pack.permissions].sort().join(',') &&
+          [...expected.networkHosts].sort().join(',') === scannedHosts.join(',');
+        if (!matches) return { ok: false, reason: 'changed' };
+        return recordGrantUnlocked(packId, pack.permissions, pack.manifest.version, scannedHosts);
       }),
     currentGrantedPermissions: (packId) => {
       if (!isValidPackId(packId)) return [];

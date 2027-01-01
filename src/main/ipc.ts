@@ -14,12 +14,23 @@ import type {
   ModulePackScanResult,
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
+  ModulePackConsentExpected,
   ModulePackDeleteDataResult,
+  ModulePackNetworkFetchRequest,
+  ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
   ModulePackUninstallResult,
 } from '../shared/modulepack-loader';
-import { isValidStorageKey, storageValueBytes, STORAGE_MAX_VALUE_BYTES } from '../shared/modulepack-bridge';
+import {
+  isValidStorageKey,
+  storageValueBytes,
+  validateNetworkFetchRequest,
+  STORAGE_MAX_VALUE_BYTES,
+} from '../shared/modulepack-bridge';
+import { isValidNetworkHost } from '../shared/network-host';
+import { PACK_PERMISSIONS } from '../shared/modulepack';
+import type { PackPermission } from '../shared/modulepack';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
@@ -104,6 +115,7 @@ export interface IpcDependencies {
   readonly setModulePackConsent: (
     packId: string,
     granted: boolean,
+    expected?: ModulePackConsentExpected,
   ) => Promise<ModulePackSetConsentResult>;
   readonly prepareModulePackImport?: (sourcePath: string) => Promise<ModulePackImportPrepareResult>;
   readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
@@ -115,6 +127,10 @@ export interface IpcDependencies {
     request: ModulePackStorageRequest,
   ) => Promise<ModulePackStorageResult>;
   readonly deleteModulePackData?: (packId: string) => Promise<ModulePackDeleteDataResult>;
+  readonly modulePackNetworkFetch?: (
+    packId: string,
+    request: ModulePackNetworkFetchRequest,
+  ) => Promise<ModulePackNetworkFetchResult>;
   /** Only true when the app was launched by the E2E harness. */
   readonly e2e?: boolean;
   readonly getAppMetrics: () => AppMetrics;
@@ -220,13 +236,58 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     return deps.setModulePackEnabled(id, on);
   });
 
-  handle(IPC_CHANNELS.setModulePackConsent, (_event, packId, granted, ...extra) => {
-    // Permission lists are never accepted from the renderer: main derives them
-    // from its own scan of the manifest.
-    if (extra.length > 0) throw new TypeError('setModulePackConsent takes two arguments');
+  function requireConsentExpected(value: unknown): ModulePackConsentExpected {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('consent expected must be an object');
+    }
+    const raw = value as Record<string, unknown>;
+    if (Object.keys(raw).sort().join(',') !== 'networkHosts,permissions,version') {
+      throw new TypeError('consent expected has unknown or missing fields');
+    }
+    const version = requireString(raw['version'], 'expected.version');
+    if (version.length === 0 || version.length > 64) {
+      throw new TypeError('expected.version is invalid');
+    }
+    if (
+      !Array.isArray(raw['permissions']) ||
+      raw['permissions'].length > PACK_PERMISSIONS.length ||
+      !raw['permissions'].every(
+        (entry) =>
+          typeof entry === 'string' &&
+          (PACK_PERMISSIONS as readonly string[]).includes(entry),
+      ) ||
+      new Set(raw['permissions']).size !== raw['permissions'].length
+    ) {
+      throw new TypeError('expected.permissions is invalid');
+    }
+    if (
+      !Array.isArray(raw['networkHosts']) ||
+      raw['networkHosts'].length > 8 ||
+      !raw['networkHosts'].every((entry) => isValidNetworkHost(entry)) ||
+      new Set(raw['networkHosts']).size !== raw['networkHosts'].length
+    ) {
+      throw new TypeError('expected.networkHosts is invalid');
+    }
+    return {
+      version,
+      permissions: raw['permissions'] as PackPermission[],
+      networkHosts: raw['networkHosts'] as string[],
+    };
+  }
+
+  handle(IPC_CHANNELS.setModulePackConsent, (_event, packId, granted, expected, ...extra) => {
+    // `expected` is only what the dialog showed; main compares it with its
+    // own scan and records scan values, never renderer-supplied ones.
+    if (extra.length > 0) throw new TypeError('setModulePackConsent takes three arguments');
     const id = requireString(packId, 'packId');
     const on = requireBoolean(granted, 'granted');
-    return deps.setModulePackConsent(id, on);
+    if (!on) {
+      if (expected !== undefined) {
+        throw new TypeError('setModulePackConsent revoke takes no expected');
+      }
+      return deps.setModulePackConsent(id, false);
+    }
+    return deps.setModulePackConsent(id, true, requireConsentExpected(expected));
   });
 
   function requireImportKind(value: unknown): 'archive' | 'folder' {
@@ -334,6 +395,18 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const deleteData = deps.deleteModulePackData;
     if (!deleteData) return { ok: false, reason: 'unsupported' };
     return deleteData(id);
+  });
+
+  handle(IPC_CHANNELS.modulePackNetworkFetch, (_event, packId, request, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackNetworkFetch takes two arguments');
+    const id = requireString(packId, 'packId');
+    const parsed = validateNetworkFetchRequest(request);
+    if (parsed === null) throw new TypeError('network fetch request is invalid');
+    const fetchPack = deps.modulePackNetworkFetch;
+    if (!fetchPack) {
+      return { ok: false, reason: 'unsupported', message: 'network fetch is unavailable' };
+    }
+    return fetchPack(id, parsed);
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

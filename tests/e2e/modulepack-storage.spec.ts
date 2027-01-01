@@ -76,6 +76,9 @@ test('storage persists across restart, is denied without permission, and uninsta
       `#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`,
     );
     await expect(frame.locator('#fixture-storage-result')).toHaveText('count=1 keys=big,count big=ok');
+    await expect(frame.locator('#fixture-network-result')).toHaveText(
+      'network=permission-denied',
+    );
 
     // A pack without the storage permission is denied by the bridge.
     await selectModule(page, areaId, '制限パネル');

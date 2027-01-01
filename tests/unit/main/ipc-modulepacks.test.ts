@@ -70,9 +70,23 @@ describe('IPC listModulePacks handler', () => {
       packId === 'acme.tools' && enabled ? { ok: true } : { ok: false, reason: 'unknown-pack' },
   );
   const setModulePackConsent = vi.fn(
-    async (packId: string, granted: boolean): Promise<ModulePackSetConsentResult> =>
+    async (
+      packId: string,
+      granted: boolean,
+      _expected?: unknown,
+    ): Promise<ModulePackSetConsentResult> =>
       packId === 'acme.tools' && granted ? { ok: true } : { ok: false, reason: 'unknown-pack' },
   );
+  const modulePackNetworkFetch = vi.fn(async (packId: string, request: unknown) => ({
+    ok: true as const,
+    value: {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      body: `${packId}:${JSON.stringify(request)}`,
+      url: 'https://api.example.com/',
+    },
+  }));
   registerIpcHandlers({
     store: {} as never,
     storage: {} as never,
@@ -91,6 +105,7 @@ describe('IPC listModulePacks handler', () => {
       value: { packId, moduleId, request },
     }),
     deleteModulePackData: async () => ({ ok: true as const }),
+    modulePackNetworkFetch,
     getAppMetrics: () => ({
       available: false,
       at: 0,
@@ -109,6 +124,7 @@ describe('IPC listModulePacks handler', () => {
   const setConsentHandler = harness.handlers.get(IPC_CHANNELS.setModulePackConsent);
   const storageHandler = harness.handlers.get(IPC_CHANNELS.modulePackStorage);
   const deleteDataHandler = harness.handlers.get(IPC_CHANNELS.deleteModulePackData);
+  const networkHandler = harness.handlers.get(IPC_CHANNELS.modulePackNetworkFetch);
   const trusted = { senderFrame: { url: FILE_URL }, sender: {} };
   const untrusted = { senderFrame: { url: 'http://evil.example/' }, sender: {} };
 
@@ -148,21 +164,45 @@ describe('IPC listModulePacks handler', () => {
     expect(setModulePackEnabled).toHaveBeenCalledTimes(2);
   });
 
-  it('validates setModulePackConsent and never accepts permissions or extra arguments', async () => {
+  it('validates setModulePackConsent expected and extra arguments (M3c-4 A0)', async () => {
     expect(setConsentHandler).toBeTypeOf('function');
-    await expect(setConsentHandler?.(trusted, 'acme.tools', true)).resolves.toEqual({ ok: true });
-    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true);
+    const expected = {
+      version: '1.0.0',
+      permissions: ['commands'],
+      networkHosts: [],
+    };
+    await expect(
+      setConsentHandler?.(trusted, 'acme.tools', true, expected),
+    ).resolves.toEqual({ ok: true });
+    expect(setModulePackConsent).toHaveBeenCalledWith('acme.tools', true, expected);
+    // Granting without the dialog snapshot is rejected at the boundary.
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', true)).toThrow(TypeError);
+    expect(() =>
+      setConsentHandler?.(trusted, 'acme.tools', true, { ...expected, extra: 1 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      setConsentHandler?.(trusted, 'acme.tools', true, {
+        ...expected,
+        permissions: ['root-shell'],
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      setConsentHandler?.(trusted, 'acme.tools', true, {
+        ...expected,
+        networkHosts: ['*.example.com'],
+      }),
+    ).toThrow(TypeError);
+    // Revoke takes no expected.
+    expect(() => setConsentHandler?.(trusted, 'acme.tools', false, expected)).toThrow(
+      TypeError,
+    );
     await expect(setConsentHandler?.(trusted, 'missing.pack', false)).resolves.toEqual({
       ok: false,
       reason: 'unknown-pack',
     });
     expect(() => setConsentHandler?.(trusted, 'acme.tools', 'yes')).toThrow(TypeError);
     expect(() => setConsentHandler?.(trusted, 42, true)).toThrow(TypeError);
-    expect(() => setConsentHandler?.(trusted, 'acme.tools', true, ['commands'])).toThrow(TypeError);
-    expect(() => setConsentHandler?.(trusted, 'acme.tools', true, { permissions: [] })).toThrow(
-      TypeError,
-    );
-    expect(() => setConsentHandler?.(untrusted, 'acme.tools', true)).toThrow(
+    expect(() => setConsentHandler?.(untrusted, 'acme.tools', true, expected)).toThrow(
       'IPC sender is not the app page',
     );
     expect(setModulePackConsent).toHaveBeenCalledTimes(2);
@@ -200,4 +240,27 @@ describe('IPC listModulePacks handler', () => {
     await expect(deleteDataHandler?.(trusted, 'acme.tools')).resolves.toEqual({ ok: true });
     expect(() => deleteDataHandler?.(trusted, 'acme.tools', 'extra')).toThrow(TypeError);
   });
+  it('validates network fetch requests strictly (M3c-4)', async () => {
+    expect(networkHandler).toBeTypeOf('function');
+    await expect(
+      networkHandler?.(trusted, 'acme.network', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(modulePackNetworkFetch).toHaveBeenCalledWith('acme.network', {
+      url: 'https://api.example.com/',
+    });
+    expect(() =>
+      networkHandler?.(trusted, 'acme.network', {
+        url: 'https://api.example.com/',
+        headers: { Cookie: 'a=b' },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      networkHandler?.(trusted, 'acme.network', { url: 'https://api.example.com/' }, 'extra'),
+    ).toThrow(TypeError);
+    expect(() =>
+      networkHandler?.(untrusted, 'acme.network', { url: 'https://api.example.com/' }),
+    ).toThrow('IPC sender is not the app page');
+    expect(modulePackNetworkFetch).toHaveBeenCalledTimes(1);
+  });
+
 });

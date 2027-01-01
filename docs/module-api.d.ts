@@ -1,5 +1,5 @@
 /**
- * Module pack API v1 (M3b-2; storage added in M3c-2). Copy this file into a pack for editor types;
+ * Module pack API v1 (M3b-2; storage M3c-2, network M3c-4). Copy this file into a pack for editor types;
  * the runtime object is the `api` argument passed to `activate(api)`.
  * See docs/module-api.md for the full description.
  */
@@ -61,6 +61,41 @@ export interface ModuleStorageApi {
   keys(): Promise<string[]>;
 }
 
+export interface ModuleNetworkFetchInit {
+  method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Max 32; Host/Cookie/Origin/Referer/Proxy-/Sec- prefixed etc. are rejected. */
+  headers?: Record<string, string>;
+  /** String body, max 1 MiB; not allowed for GET/HEAD. */
+  body?: string;
+  /** Whole-request timeout, 1000-60000 (default 30000). */
+  timeoutMs?: number;
+}
+
+export interface ModuleNetworkFetchResponse {
+  status: number;
+  ok: boolean;
+  statusText: string;
+  /** Lowercase names; never contains set-cookie. */
+  headers: Record<string, string>;
+  /** UTF-8 text, max 2 MiB. */
+  body: string;
+  /** Final URL after redirects. */
+  url: string;
+  json(): unknown;
+}
+
+export interface ModuleNetworkApi {
+  /**
+   * HTTPS to a host granted at consent time, proxied by main (DNS checked,
+   * connection pinned to a validated public IP, certificate verified by
+   * host name; no cookies, no cache, no system proxy). Rejects with an
+   * Error carrying `code`: host-not-allowed / network-error / timeout /
+   * permission-denied / rate-limited / invalid-params / disposed.
+   * Requires the `network` permission.
+   */
+  fetch(url: string, init?: ModuleNetworkFetchInit): Promise<ModuleNetworkFetchResponse>;
+}
+
 export interface ModuleLogApi {
   write(level: ModuleLogLevel, message: string): Promise<void>;
   debug(message: string): Promise<void>;
@@ -81,6 +116,7 @@ export interface ModuleApi {
   readonly commands: ModuleCommandsApi;
   readonly settings: ModuleSettingsApi;
   readonly storage: ModuleStorageApi;
+  readonly network: ModuleNetworkApi;
   readonly log: ModuleLogApi;
   onThemeChange(listener: (tokens: ModuleThemeTokens) => void): () => void;
   onLangChange(listener: (lang: ModuleLang) => void): () => void;

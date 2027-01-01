@@ -21,6 +21,7 @@ import {
   isValidStorageKey,
   parseBridgeMessage,
   storageValueBytes,
+  validateNetworkFetchRequest,
   STORAGE_MAX_VALUE_BYTES,
 } from '../shared/modulepack-bridge';
 import type {
@@ -31,6 +32,8 @@ import type {
 } from '../shared/modulepack-bridge';
 import type { PackPermission } from '../shared/modulepack';
 import type {
+  ModulePackNetworkFetchRequest,
+  ModulePackNetworkFetchResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
 } from '../shared/modulepack-loader';
@@ -42,6 +45,10 @@ export interface ModulePackBridgeOptions {
   settingsValues: () => Record<string, unknown>;
   /** Forwards one private-storage operation to main (permission re-checked there). */
   storage: (request: ModulePackStorageRequest) => Promise<ModulePackStorageResult>;
+  /** Forwards one network.fetch to main (grant/hosts re-checked there). */
+  networkFetch: (
+    request: ModulePackNetworkFetchRequest,
+  ) => Promise<ModulePackNetworkFetchResult>;
   /** Sink for `log.write`; already length/rate limited by the core. */
   onLog: (level: BridgeLogLevel, message: string) => void;
   /** Module -> host events (`lifecycle.ready`, `input.keydown`, ...). */
@@ -239,6 +246,14 @@ export class ModulePackBridgeCore {
         }
         return this.storageResult({ op: 'keys' });
       }
+      case 'network.fetch': {
+        this.requirePermission('network');
+        const request = validateNetworkFetchRequest(params);
+        if (request === null) {
+          throw bridgeError('invalid-params', 'network.fetch params are invalid');
+        }
+        return this.networkResult(request);
+      }
       case 'log.write': {
         const level = params['level'];
         const text = params['message'];
@@ -270,6 +285,19 @@ export class ModulePackBridgeCore {
             ? 'invalid-params'
             : 'internal';
       throw bridgeError(code, `storage operation failed: ${result.reason}`);
+    }
+    return result.value;
+  }
+
+  private async networkResult(
+    request: ModulePackNetworkFetchRequest,
+  ): Promise<unknown> {
+    const result = await this.options.networkFetch(request);
+    if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
+    if (!result.ok) {
+      const code: BridgeErrorCode =
+        result.reason === 'unsupported' ? 'internal' : result.reason;
+      throw bridgeError(code, result.message);
     }
     return result.value;
   }
