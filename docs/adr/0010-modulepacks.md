@@ -1224,6 +1224,24 @@ module × permission table pick it up from the shared vocabulary.
   generic bridge bounds; SDK `api.folders.*` with a 10-minute bridge
   timeout for `open`. Dialog and fs are injected into
   `createModulePackFolders`; e2e stubs `dialog.showOpenDialog`.
+- **M4d review follow-ups:** choosing a credential directory itself
+  (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`) or a folder inside one
+  is `path-denied` too — otherwise no denylisted segment would appear
+  in the relative path (only those directory names apply to root
+  ancestors, not extensions or `.env*`, to avoid false positives).
+  Folder handles must match the issued `fd_` + 22-char form in the
+  shared validator (malformed handles are `invalid-params` before any
+  lookup). A `readText` that loses the permission mid-read fails with
+  `disposed` and returns no text (bytes stay charged to the budget).
+  Unload also drops the per-pack read-volume window and the
+  `secrets.has` rate-limit window. Two premises are explicit:
+  realpath-to-open is check-then-act (the same premise as `files`),
+  and the home directory itself cannot be chosen because it contains
+  `userData` — ancestor refusal wins over any "home is allowed"
+  reading; choose a subfolder. Real-filesystem integration tests
+  (tmpdir tree, symlink/junction routes, swapped root, denylist) now
+  cover agreement with the real `realpath.native` next to the FakeFs
+  unit tests.
 - **Still deferred:** writing into a chosen folder, recursive
   listing, mtime/other metadata, binary reads, handle persistence
   and per-pack denylist exceptions are open questions, not silently

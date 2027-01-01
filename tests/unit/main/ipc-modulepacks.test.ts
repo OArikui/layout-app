@@ -369,19 +369,19 @@ describe('IPC listModulePacks handler', () => {
     await expect(
       foldersHandler?.(trusted, 'acme.folders', 'panel', {
         op: 'readText',
-        handle: 'fd_x',
+        handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA',
         path: 'sub/notes.txt',
       }),
     ).resolves.toMatchObject({ ok: true });
     for (const request of [
       { op: 'open', path: '/home/user' },
       { op: 'open', permissions: ['folders'] },
-      { op: 'list', handle: 'fd_x', path: '../secret' },
-      { op: 'list', handle: 'fd_x', path: '/etc' },
-      { op: 'readText', handle: 'fd_x', path: '' },
-      { op: 'readText', handle: 'fd_x' },
-      { op: 'release', handle: 'fd_x', extra: 1 },
-      { op: 'writeText', handle: 'fd_x', path: 'x.txt', text: 'y' },
+      { op: 'list', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: '../secret' },
+      { op: 'list', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: '/etc' },
+      { op: 'readText', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: '' },
+      { op: 'readText', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA' },
+      { op: 'release', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', extra: 1 },
+      { op: 'writeText', handle: 'fd_AAAAAAAAAAAAAAAAAAAAAA', path: 'x.txt', text: 'y' },
     ]) {
       expect(() => foldersHandler?.(trusted, 'acme.folders', 'panel', request)).toThrow(TypeError);
     }

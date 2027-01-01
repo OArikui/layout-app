@@ -614,3 +614,33 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   `id_ed25519` outside `.ssh`, `.netrc`, cloud credential files with
   other names), and the real-machine dialog/junction check
   (manual-checklist M4c; e2e stubs the native dialog).
+
+- 2027-01-02 (M4d, v0.4.0 release prep): M4c review follow-ups landed
+  (credential-directory root refusal, issued-form folder-handle
+  validation, mid-read revocation `disposed`, unload cleanup of the
+  folders read window and the `secrets.has` rate window, real-filesystem
+  integration tests; ADR-0010 M4c notes). Version is 0.4.0 in
+  package.json/lockfile; CHANGELOG `## [0.4.0] - 2027-01-02` (confirm
+  the date against the actual tag date before tagging; v0.3.0 is still
+  untagged and stays Unreleased as recorded there).
+  Candidates consolidated for 0.5.0 or later, none silently included in
+  0.4.0: writing into a chosen folder; recursive folder listing;
+  mtime/other folder metadata; binary reads; folder/file handle
+  persistence across launches; per-pack denylist exceptions; denylist
+  coverage beyond the listed shapes (`id_ed25519` outside `.ssh`,
+  `.netrc`, other cloud credential files); true per-module consent and
+  a grants v2 format; per-module network/secrets host scopes; Basic
+  authentication and query/body secret injection; system proxy /
+  internal CA support for `network.fetch`; gating the declarative
+  keymap/settings manifest sections by a module's `commands`/`settings`
+  declaration; import-confirmation module × permission table; bridge
+  message receive-size bound; grant/enable/fresh-import immediate
+  effect; orphaned storage data and storage-declaration-removal
+  cleanup; the replace-window gap; custom auth headers kept across
+  granted-host redirects; IPv6-only reachability handling; whether
+  secret status/`has` should decrypt to surface corrupt entries, and
+  keeping undecryptable entries when the data directory is synced.
+  - Isolation probe record (v0.4.0, ASTRO-PC / Windows): 2027-01-02,
+    Electron ^45.5.0, Node v24.18.1,
+    `PROBE-RESULT hostResponsive=true evaluateMs=4`. If the host stops
+    responding, stronger isolation is required before widening the API.

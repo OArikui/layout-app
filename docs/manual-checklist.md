@@ -197,7 +197,14 @@ module layout and an invalid pack folder if checking diagnostics.
   confirm further reads/writes fail and the module stops; re-granting in the
   same launch shows the restart placeholder and old handles stay invalid
   after restart. Check ja and en dialog titles and permission wording.
-- [ ] **Secrets storage with real DPAPI (M4a-1).** On the real Windows machine,
+### v0.4.0必須: secrets / module permissions / folders / isolation probe
+
+The four items from **Secrets storage with real DPAPI** through
+**User-chosen folders** below, plus the **Isolation probe** item, are
+required for v0.4.0. Items not marked v0.3.0必須 or v0.4.0必須 may be
+done after the release （リリース後でよい）.
+
+- [ ] **Secrets storage with real DPAPI (M4a-1, v0.4.0必須).** On the real Windows machine,
   hand-place or import a consented `network` + `secrets` pack. Settings >
   Module packs shows the シークレット section (label, destination hosts,
   未設定, protection note). Enter a dummy API key and save: status becomes
@@ -207,7 +214,7 @@ module layout and an invalid pack folder if checking diagnostics.
   status returns to 未設定 and the file/entry is gone. Save again, then
   revoke consent (and separately uninstall): the secrets file is deleted.
   Check ja and en wording.
-- [ ] **Secret injection against a real API (M4a-2).** On the real Windows
+- [ ] **Secret injection against a real API (M4a-2, v0.4.0必須).** On the real Windows
   machine, use a consented `network` + `secrets` pack declaring a real
   public API host. With no secret set, `api.secrets.has(id)` is `false`
   and an `auth` fetch fails with `secret-unavailable`. Enter a real API
@@ -220,7 +227,7 @@ module layout and an invalid pack folder if checking diagnostics.
   if observable. Confirm the key appears in no pack-visible response,
   error, or log. Record the Electron and Node versions used for this
   check (header sending and `safeStorage` behavior depend on them).
-- [ ] **Per-module permission narrowing (M4b).** On the real Windows
+- [ ] **Per-module permission narrowing (M4b, v0.4.0必須).** On the real Windows
   machine, hand-place or import a pack with two modules where one declares
   a narrower `permissions` subset (e.g. only `storage` in a
   `network` + `secrets` + `storage` pack). Settings pack detail and the
@@ -229,8 +236,12 @@ module layout and an invalid pack folder if checking diagnostics.
   narrowed module's `network.fetch` and `api.secrets.has` fail with
   `permission-denied` while its storage works, and the sibling module
   keeps every pack permission. Entering a non-ASCII secret value in
-  Settings is refused with the printable-ASCII message.
-- [ ] **User-chosen folders (M4c).** With a consented `folders` pack on
+  Settings is refused with the printable-ASCII message. Switch between
+  the narrowed and the inheriting module in the same pack and confirm
+  `secrets.has` and `fetch` results change accordingly, and that the
+  module × permission table scrolls horizontally at a narrow window
+  width instead of breaking the layout.
+- [ ] **User-chosen folders (M4c, v0.4.0必須).** With a consented `folders` pack on
   the real machine, open a folder through the native directory dialog
   (title names the pack; check ja and en titles and the consent wording
   「選んだフォルダ内の一覧表示とテキスト読み取り」 / "List and read
@@ -249,7 +260,11 @@ module layout and an invalid pack folder if checking diagnostics.
   with a handle held and confirm further list/read calls fail and the
   module stops; old handles stay invalid after restart. The e2e spec
   stubs the dialog, so this real-dialog pass is the only native-dialog
-  verification.
+  verification. Also confirm: choosing the home directory itself is
+  `path-denied` (choose a subfolder instead); choosing `~/.ssh`
+  directly is `path-denied`; an 8.3 short-name path and a UNC share
+  root are refused; and a folder under OneDrive (redirected Documents)
+  lists and reads normally.
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
       writes beyond each limit fail with `quota-exceeded` and existing data stays
@@ -263,10 +278,12 @@ module layout and an invalid pack folder if checking diagnostics.
       try saving as `note.txt:stream`, `CON.txt`, and a name ending in a dot or
       space: each is refused (`path-denied` / `invalid-params`) and no file is
       created.
-- [ ] **Isolation probe after Electron updates.** Sandboxed-iframe process isolation depends on
+- [ ] **Isolation probe after Electron updates (v0.4.0必須).** Sandboxed-iframe process isolation depends on
       Chromium; after every Electron upgrade, re-run the infinite-loop probe
       (`LAYOUTAPP_PROBE=1 npx playwright test tests/e2e/modulepack-probe.spec.ts --grep @probe`)
-      on Windows and Linux and record `PROBE-RESULT` in `docs/open-questions.md`. If the host
+      on Windows and Linux and record `PROBE-RESULT` plus the Electron and
+  Node versions in `docs/open-questions.md` (v0.4.0 record next to the
+  v0.3.0 one). If the host
       stops responding, stronger isolation is required before widening the API.
 - [ ] **Asset extension allow-list.** Declare an asset with an uppercase or disallowed extension
       (`.PNG`, `.html`, `.wasm`, no extension): import/reload rejects it as `unsupported-asset-type`

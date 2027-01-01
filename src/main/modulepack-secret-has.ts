@@ -49,11 +49,15 @@ export interface ModulePackSecretHasDeps {
   readonly now?: () => number;
 }
 
-export type ModulePackSecretHas = (
-  packId: string,
-  moduleId: string,
-  secretId: string,
-) => Promise<ModulePackSecretHasResult>;
+export interface ModulePackSecretHas {
+  (
+    packId: string,
+    moduleId: string,
+    secretId: string,
+  ): Promise<ModulePackSecretHasResult>;
+  /** Drops the pack's rate-limit window (revoke/disable/uninstall). */
+  abortPack(packId: string): void;
+}
 
 export function createModulePackSecretHas(deps: ModulePackSecretHasDeps): ModulePackSecretHas {
   const now = deps.now ?? Date.now;
@@ -73,7 +77,7 @@ export function createModulePackSecretHas(deps: ModulePackSecretHasDeps): Module
     return true;
   }
 
-  return async (packId, moduleId, secretId) => {
+  const secretHas = (async (packId, moduleId, secretId) => {
     const denied: ModulePackSecretHasResult = {
       ok: false,
       reason: 'permission-denied',
@@ -102,5 +106,9 @@ export function createModulePackSecretHas(deps: ModulePackSecretHasDeps): Module
       };
     }
     return { ok: true, value: await deps.has(packId, secretId) };
+  }) as ModulePackSecretHas;
+  secretHas.abortPack = (packId: string): void => {
+    callTimes.delete(packId);
   };
+  return secretHas;
 }

@@ -176,7 +176,7 @@ export interface ModuleFilesApi {
    * Requires the `files` permission.
    */
   writeText(handle: string, text: string): Promise<void>;
-  /** Revokes a handle; succeeds even when it does not exist. */
+  /** Revokes a handle; succeeds even when a well-formed handle does not exist. */
   release(handle: string): Promise<void>;
 }
 
@@ -198,8 +198,10 @@ export interface ModuleFoldersApi {
   /**
    * Opens the native directory picker in main (read-only). Resolves to
    * `null` when the user cancels. A drive root, a protected directory
-   * (data dir, install dir, resources) and any ancestor of one are
-   * refused with `path-denied`. The dialog title is host-built from the
+   * (data dir, install dir, resources), any ancestor of one (including
+   * the home directory itself), and a credential directory (`.ssh`
+   * and similar) or a folder inside one are refused with
+   * `path-denied`. The dialog title is host-built from the
    * pack name; a hidden module or unfocused window is refused with
    * `permission-denied`. Dialog budget is shared with `files`.
    * Requires the `folders` permission.
@@ -225,12 +227,13 @@ export interface ModuleFoldersApi {
    * Credential locations (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`,
    * `.env*`, `id_rsa*`, `*.pem`, `*.key`, `*.pfx`, `*.kdbx` in any
    * path segment, case-insensitive) reject with `path-denied`, as does
-   * any symlink/junction in the route. Read volume is limited to
+   * any symlink/junction in the route. Losing the permission mid-read
+   * rejects with `disposed` and returns no text. Read volume is limited to
    * 32 MiB/minute per pack (`rate-limited`).
    * Requires the `folders` permission.
    */
   readText(handle: string, path: string): Promise<{ text: string; size: number }>;
-  /** Revokes a handle; succeeds even when it does not exist. */
+  /** Revokes a handle; succeeds even when a well-formed handle does not exist. */
   release(handle: string): Promise<void>;
 }
 

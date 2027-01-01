@@ -139,4 +139,20 @@ describe('modulePackSecretHas (M4a-2, module check + rate limit M4b)', () => {
       ok: true,
     });
   });
+  it('abortPack drops the rate-limit window (M4d)', async () => {
+    const { secretHas } = makeHas();
+    for (let i = 0; i < SECRET_HAS_RATE_PER_MINUTE; i += 1) {
+      await secretHas('acme.secrets', 'panel', 'api_key');
+    }
+    await expect(secretHas('acme.secrets', 'panel', 'api_key')).resolves.toMatchObject({
+      ok: false,
+      reason: 'rate-limited',
+    });
+    secretHas.abortPack('acme.secrets');
+    await expect(secretHas('acme.secrets', 'panel', 'api_key')).resolves.toEqual({
+      ok: true,
+      value: true,
+    });
+  });
+
 });

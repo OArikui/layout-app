@@ -5,7 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.0] - Unreleased
+## [Unreleased]
+
+## [0.4.0] - 2027-01-02
 
 ### Added
 
@@ -39,7 +41,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   junction routes and credential locations (`.ssh`, `.env*`, `id_rsa*`,
   `*.pem` and similar) are refused. Listings cap at 1000 entries, text
   at 1 MiB, read volume at 32 MiB/minute per pack, and the dialog
-  budget is shared with `files`.
+  budget is shared with `files`. Choosing a credential directory itself
+  (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`) or a folder inside one is
+  also refused, and a read that races revocation fails with `disposed`
+  instead of returning text.
+
+### Security
+
+- Secret values are injection-only: pack code never receives a plaintext
+  value, main sets the header only for the secret's granted and declared
+  hosts, and values never appear in logs, errors or responses. The trust
+  boundary is the host shown in the consent dialog.
+- Module permission narrowing is enforced in both the bridge and main
+  (main re-derives declarations from its own served snapshot), so a
+  narrowed module cannot reach capabilities it did not declare.
+- Folder access re-verifies the real path on every operation: symlink/
+  junction routes, a swapped root, protected directories and credential
+  locations are refused, and absolute paths never reach pack code.
 
 ### Changed
 
