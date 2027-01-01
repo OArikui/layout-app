@@ -30,6 +30,7 @@ function makeCore(
       },
     }),
     files: async () => ({ ok: true, value: null }),
+    folders: async () => ({ ok: true, value: null }),
     secretsHas: async () => ({ ok: true, value: true }),
     onLog: (level, message) => logs.push([level, message]),
     onEvent: (method, params) => events.push([method, params]),
@@ -581,6 +582,131 @@ describe('bridge files methods (M3c-5)', () => {
   });
 });
 
+describe('bridge folders methods (M4c)', () => {
+  it('needs the folders permission and forwards with a host-built title', async () => {
+    const denied = makeCore(['files']).core;
+    expect(denied.handleMessage(request(1, 'folders.open'))).toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+
+    const seen: unknown[] = [];
+    const { core } = makeCore(['folders'], {
+      folders: async (request) => {
+        seen.push(request);
+        if (request.op === 'open') return { ok: true, value: { handle: 'fd_x', name: 'work' } };
+        if (request.op === 'list') {
+          return { ok: true, value: [{ name: 'notes.txt', kind: 'file', size: 6 }] };
+        }
+        if (request.op === 'readText') return { ok: true, value: { text: 'hi', size: 2 } };
+        return { ok: true, value: null };
+      },
+      folderDialogTitle: () => 'Acme — Open a folder',
+    });
+    await expect(core.handleMessage(request(2, 'folders.open'))).resolves.toMatchObject({
+      result: { name: 'work' },
+    });
+    await expect(
+      core.handleMessage(request(3, 'folders.list', { handle: 'fd_x' })),
+    ).resolves.toMatchObject({ result: [{ name: 'notes.txt', kind: 'file', size: 6 }] });
+    await expect(
+      core.handleMessage(request(4, 'folders.list', { handle: 'fd_x', path: 'sub' })),
+    ).resolves.toMatchObject({ result: [{ name: 'notes.txt', kind: 'file', size: 6 }] });
+    await expect(
+      core.handleMessage(request(5, 'folders.readText', { handle: 'fd_x', path: 'notes.txt' })),
+    ).resolves.toMatchObject({ result: { text: 'hi', size: 2 } });
+    await expect(
+      core.handleMessage(request(6, 'folders.release', { handle: 'fd_x' })),
+    ).resolves.toMatchObject({ result: null });
+    expect(seen).toEqual([
+      { op: 'open', dialogTitle: 'Acme — Open a folder' },
+      { op: 'list', handle: 'fd_x' },
+      { op: 'list', handle: 'fd_x', path: 'sub' },
+      { op: 'readText', handle: 'fd_x', path: 'notes.txt' },
+      { op: 'release', handle: 'fd_x' },
+    ]);
+  });
+
+  it('refuses the folder dialog while hidden or unfocused, but not handle operations', async () => {
+    for (const overrides of [{ isVisible: () => false }, { isWindowFocused: () => false }]) {
+      const { core } = makeCore(['folders'], overrides);
+      expect(core.handleMessage(request(1, 'folders.open'))).toMatchObject({
+        error: { code: 'permission-denied', message: 'module is not visible or focused' },
+      });
+      await expect(
+        core.handleMessage(request(2, 'folders.list', { handle: 'fd_x' })),
+      ).resolves.toMatchObject({ result: null });
+    }
+  });
+
+  it('rejects pack-supplied dialogTitle, absolute paths and traversal', async () => {
+    const { core } = makeCore(['folders']);
+    for (const [method, params] of [
+      ['folders.open', { dialogTitle: 'spoofed' }],
+      ['folders.open', { path: '/home/user' }],
+      ['folders.list', { handle: 'fd_x', path: '../secret' }],
+      ['folders.list', { handle: 'fd_x', path: '/etc' }],
+      ['folders.readText', { handle: 'fd_x', path: 'sub\\..\\secret' }],
+      ['folders.readText', { handle: 'fd_x', path: '' }],
+      ['folders.readText', { handle: 'fd_x' }],
+      ['folders.release', { handle: 'fd_x', extra: 1 }],
+    ] as const) {
+      expect(core.handleMessage(request(1, method, { ...params }))).toMatchObject({
+        error: { code: 'invalid-params' },
+      });
+    }
+  });
+
+  it('maps folders error reasons and bounds list/readText results', async () => {
+    const { core } = makeCore(['folders'], {
+      folders: async () => ({ ok: false, reason: 'path-denied', message: 'protected' }),
+    });
+    await expect(core.handleMessage(request(1, 'folders.open'))).resolves.toMatchObject({
+      error: { code: 'path-denied', message: 'protected' },
+    });
+    const entries = Array.from({ length: 1000 }, (_, i) => ({
+      name: `f${i}.txt`,
+      kind: 'file',
+      size: 1,
+    }));
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 2,
+        kind: 'response',
+        method: 'folders.list',
+        result: entries,
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 3,
+        kind: 'response',
+        method: 'folders.list',
+        result: [...entries, { name: 'x.txt', kind: 'file', size: 1 }],
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 4,
+        kind: 'response',
+        method: 'folders.list',
+        result: [{ name: 'sub', kind: 'dir', size: 3 }],
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseBridgeMessage({
+        v: 1,
+        id: 5,
+        kind: 'response',
+        method: 'folders.readText',
+        result: { text: 'x'.repeat(1024 * 1024 + 1), size: 1024 * 1024 + 1 },
+      }).ok,
+    ).toBe(false);
+  });
+});
+
 describe('per-module effective permissions (M4b)', () => {
   it('denies every capability the narrowed module did not declare, sibling unaffected', async () => {
     // Pack granted everything; this module declared only `storage`, so the
@@ -599,6 +725,7 @@ describe('per-module effective permissions (M4b)', () => {
       ],
       ['secrets.has', { id: 'api_key' }],
       ['files.open', {}],
+      ['folders.open', {}],
     ];
     let id = 1;
     for (const [method, params] of denied) {

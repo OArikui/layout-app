@@ -22,8 +22,10 @@ import {
   parseBridgeMessage,
   storageValueBytes,
   validateFilesRequest,
+  validateFoldersRequest,
   validateNetworkFetchRequest,
   FILES_BRIDGE_OPS,
+  FOLDERS_BRIDGE_OPS,
   FILES_MAX_TEXT_BYTES,
   STORAGE_MAX_VALUE_BYTES,
 } from '../shared/modulepack-bridge';
@@ -38,6 +40,8 @@ import type { PackPermission } from '../shared/modulepack';
 import type {
   ModulePackFilesRequest,
   ModulePackFilesResult,
+  ModulePackFoldersRequest,
+  ModulePackFoldersResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
   ModulePackSecretHasResult,
@@ -62,6 +66,8 @@ export interface ModulePackBridgeOptions {
   ) => Promise<ModulePackNetworkFetchResult>;
   /** Forwards one files operation to main (grant/handles re-checked there). */
   files: (request: ModulePackFilesRequest) => Promise<ModulePackFilesResult>;
+  /** Forwards one folders operation to main (grant/handles re-checked there). */
+  folders?: (request: ModulePackFoldersRequest) => Promise<ModulePackFoldersResult>;
   /** Secret presence check forwarded to main (grant/declared re-checked there). */
   secretsHas: (secretId: string) => Promise<ModulePackSecretHasResult>;
   /**
@@ -76,6 +82,8 @@ export interface ModulePackBridgeOptions {
    * has no way to set it.
    */
   fileDialogTitle?: (op: 'open' | 'save') => string;
+  /** Host-built folder dialog title; same rule as `fileDialogTitle`. */
+  folderDialogTitle?: () => string;
   /** Sink for `log.write`; already length/rate limited by the core. */
   onLog: (level: BridgeLogLevel, message: string) => void;
   /** Module -> host events (`lifecycle.ready`, `input.keydown`, ...). */
@@ -327,6 +335,34 @@ export class ModulePackBridgeCore {
         }
         return this.filesResult(request);
       }
+      case 'folders.open':
+      case 'folders.list':
+      case 'folders.readText':
+      case 'folders.release': {
+        this.requirePermission('folders');
+        const op = FOLDERS_BRIDGE_OPS[method];
+        if ('op' in params || 'dialogTitle' in params) {
+          throw bridgeError('invalid-params', `${method} params are invalid`);
+        }
+        const request = validateFoldersRequest({ ...params, op }, false);
+        if (request === null) {
+          throw bridgeError('invalid-params', `${method} params are invalid`);
+        }
+        if (request.op === 'open') {
+          // Same dialog rule as files: a hidden module or an unfocused
+          // window must not pop a native folder dialog.
+          const visible = this.options.isVisible?.() ?? true;
+          const focused = this.options.isWindowFocused?.() ?? true;
+          if (!visible || !focused) {
+            throw bridgeError('permission-denied', 'module is not visible or focused');
+          }
+          const dialogTitle = this.options.folderDialogTitle?.();
+          return this.foldersResult(
+            dialogTitle === undefined ? request : { ...request, dialogTitle },
+          );
+        }
+        return this.foldersResult(request);
+      }
       case 'log.write': {
         const level = params['level'];
         const text = params['message'];
@@ -381,6 +417,24 @@ export class ModulePackBridgeCore {
     if (!result.ok) {
       const code: BridgeErrorCode =
         result.reason === 'unsupported' ? 'internal' : result.reason;
+      throw bridgeError(code, result.message);
+    }
+    return result.value;
+  }
+
+  private async foldersResult(request: ModulePackFoldersRequest): Promise<unknown> {
+    const forward =
+      this.options.folders ??
+      (async () =>
+        ({
+          ok: false,
+          reason: 'unsupported',
+          message: 'folders are unavailable',
+        }) as ModulePackFoldersResult);
+    const result = await forward(request);
+    if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
+    if (!result.ok) {
+      const code: BridgeErrorCode = result.reason === 'unsupported' ? 'internal' : result.reason;
       throw bridgeError(code, result.message);
     }
     return result.value;

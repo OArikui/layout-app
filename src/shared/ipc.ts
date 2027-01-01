@@ -26,6 +26,7 @@ export const IPC_CHANNELS = {
   deleteModulePackData: 'host:modulepacks-delete-data',
   modulePackNetworkFetch: 'host:modulepacks-network-fetch',
   modulePackFiles: 'host:modulepacks-files',
+  modulePackFolders: 'host:modulepacks-folders',
   modulePackSecretStatus: 'host:modulepacks-secret-status',
   modulePackSecretSet: 'host:modulepacks-secret-set',
   modulePackSecretClear: 'host:modulepacks-secret-clear',

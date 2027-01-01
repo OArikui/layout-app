@@ -21,6 +21,8 @@ import type {
 import type {
   ModulePackFilesRequest,
   ModulePackFilesResult,
+  ModulePackFoldersRequest,
+  ModulePackFoldersResult,
   ModulePackNetworkFetchRequest,
   ModulePackNetworkFetchResult,
   ModulePackSecretHasResult,
@@ -42,6 +44,8 @@ export interface ExecutablePackOptions {
   ) => Promise<ModulePackNetworkFetchResult>;
   /** Files forwarding to main for this pack/module instance (M3c-5). */
   files?: (request: ModulePackFilesRequest) => Promise<ModulePackFilesResult>;
+  /** Folders forwarding to main for this pack/module instance (M4c). */
+  folders?: (request: ModulePackFoldersRequest) => Promise<ModulePackFoldersResult>;
   /** Secret presence forwarding to main for this pack instance (M4a-2). */
   secretsHas?: (secretId: string) => Promise<ModulePackSecretHasResult>;
 }
@@ -384,6 +388,14 @@ export function createExecutableModuleEditor(
               reason: 'unsupported',
               message: 'files are unavailable',
             }) as ModulePackFilesResult),
+        folders:
+          options.folders ??
+          (async () =>
+            ({
+              ok: false,
+              reason: 'unsupported',
+              message: 'folders are unavailable',
+            }) as ModulePackFoldersResult),
         secretsHas:
           options.secretsHas ??
           (async () =>
@@ -401,6 +413,8 @@ export function createExecutableModuleEditor(
           t(
             op === 'open' ? 'modulepack.files.openTitle' : 'modulepack.files.saveTitle',
           ).replace('{name}', manifest.name[getLang()]),
+        folderDialogTitle: () =>
+          t('modulepack.folders.openTitle').replace('{name}', manifest.name[getLang()]),
         onLog: (level, message) => {
           const line = `[${storedId}] ${message}`;
           if (level === 'error') console.error(line);

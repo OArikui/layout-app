@@ -13,6 +13,7 @@ import { isValidSecretId } from './modulepack';
 import type {
   ModulePackFileFilter,
   ModulePackFilesRequest,
+  ModulePackFoldersRequest,
 } from './modulepack-loader';
 
 export const MODULEPACK_BRIDGE_PROTOCOL = 1;
@@ -43,6 +44,15 @@ export const FILES_MAX_FILTER_EXTENSIONS = 16;
 export const FILES_MAX_FILTER_DESCRIPTION_LENGTH = 64;
 export const FILES_MAX_SUGGESTED_NAME_LENGTH = 128;
 export const FILES_MAX_HANDLES_PER_PACK = 32;
+/** User-chosen folder limits (M4c, read-only); enforced again in main. */
+export const FOLDERS_MAX_TEXT_BYTES = 1024 * 1024;
+export const FOLDERS_MAX_HANDLES_PER_PACK = 8;
+export const FOLDERS_MAX_LIST_ENTRIES = 1000;
+export const FOLDERS_MAX_PATH_LENGTH = 512;
+export const FOLDERS_MAX_PATH_DEPTH = 16;
+export const FOLDERS_MAX_SEGMENT_LENGTH = 255;
+/** Text bytes one pack may read through folders per trailing minute. */
+export const FOLDERS_READ_BYTES_PER_MINUTE = 32 * 1024 * 1024;
 /** Messages per second allowed from one module instance before rate limiting. */
 export const BRIDGE_RATE_LIMIT_PER_SECOND = 200;
 /** Forwarded keys (`input.keydown`) accepted per second from one instance. */
@@ -103,6 +113,10 @@ export const BRIDGE_HOST_METHODS = [
   'files.readText',
   'files.writeText',
   'files.release',
+  'folders.open',
+  'folders.list',
+  'folders.readText',
+  'folders.release',
   'log.write',
 ] as const;
 export type BridgeHostMethod = (typeof BRIDGE_HOST_METHODS)[number];
@@ -509,6 +523,107 @@ export const FILES_BRIDGE_OPS = {
   'files.release': 'release',
 } as const;
 
+const FOLDER_HANDLE_RE = /^fd_[A-Za-z0-9_-]{22}$/;
+
+/** Opaque folder handle issued by main (`fd_` + base64url of 16 random bytes). */
+export function isValidFolderHandle(value: unknown): value is string {
+  return typeof value === 'string' && FOLDER_HANDLE_RE.test(value);
+}
+
+/**
+ * A relative path inside a chosen folder (M4c): `/`-separated segments,
+ * never absolute and never escaping. Each segment rejects `.`/`..`/empty,
+ * `:` (drive/ADS), `\`, control characters, Windows reserved device names
+ * and a trailing dot/space (which Windows would silently trim, addressing
+ * a different entry than the pack named). Rejected outright, never
+ * rewritten. `allowEmpty` is for `list`, where empty means the root.
+ */
+export function isValidFolderRelativePath(value: unknown, allowEmpty: boolean): value is string {
+  if (typeof value !== 'string') return false;
+  if (value.length === 0) return allowEmpty;
+  if (value.length > FOLDERS_MAX_PATH_LENGTH) return false;
+  const segments = value.split('/');
+  if (segments.length > FOLDERS_MAX_PATH_DEPTH) return false;
+  for (const segment of segments) {
+    if (
+      segment.length === 0 ||
+      segment.length > FOLDERS_MAX_SEGMENT_LENGTH ||
+      segment === '.' ||
+      segment === '..' ||
+      /[\\:]/.test(segment) ||
+      hasControlCharacter(segment) ||
+      segment.endsWith('.') ||
+      segment.endsWith(' ')
+    ) {
+      return false;
+    }
+    const base = segment.split('.')[0] ?? '';
+    if (WINDOWS_RESERVED_FILE_NAMES.has(base.toUpperCase())) return false;
+  }
+  return true;
+}
+
+/**
+ * Exact-field validation of one folders request, shared by the bridge
+ * (pack params, `allowDialogTitle: false`), the IPC boundary and main
+ * (`allowDialogTitle: true`, title built by the host renderer). A pack
+ * can never supply an absolute path: `open` has no path field at all and
+ * `list`/`readText` paths must pass isValidFolderRelativePath.
+ */
+export function validateFoldersRequest(
+  value: unknown,
+  allowDialogTitle: boolean,
+): ModulePackFoldersRequest | null {
+  if (!isRecord(value)) return null;
+  const keys = new Set(Object.keys(value));
+  const exact = (allowed: string[], required: string[]): boolean =>
+    required.every((key) => keys.has(key)) && [...keys].every((key) => allowed.includes(key));
+  const dialogTitle = value['dialogTitle'];
+  if (
+    dialogTitle !== undefined &&
+    (!allowDialogTitle || typeof dialogTitle !== 'string' || dialogTitle.length > 512)
+  ) {
+    return null;
+  }
+  const title = dialogTitle === undefined ? {} : { dialogTitle: dialogTitle as string };
+  switch (value['op']) {
+    case 'open': {
+      if (!exact(['op', 'dialogTitle'], ['op'])) return null;
+      return { op: 'open', ...title };
+    }
+    case 'list': {
+      if (!exact(['op', 'handle', 'path'], ['op', 'handle'])) return null;
+      if (!isHandleField(value['handle'])) return null;
+      const path = value['path'];
+      if (path === undefined) return { op: 'list', handle: value['handle'] };
+      if (!isValidFolderRelativePath(path, true)) return null;
+      return { op: 'list', handle: value['handle'], path };
+    }
+    case 'readText': {
+      if (!exact(['op', 'handle', 'path'], ['op', 'handle', 'path'])) return null;
+      if (!isHandleField(value['handle'])) return null;
+      if (!isValidFolderRelativePath(value['path'], false)) return null;
+      return { op: 'readText', handle: value['handle'], path: value['path'] };
+    }
+    case 'release': {
+      if (!exact(['op', 'handle'], ['op', 'handle']) || !isHandleField(value['handle'])) {
+        return null;
+      }
+      return { op: 'release', handle: value['handle'] };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Bridge method -> folders op, for pack-supplied params (no `op` field). */
+export const FOLDERS_BRIDGE_OPS = {
+  'folders.open': 'open',
+  'folders.list': 'list',
+  'folders.readText': 'readText',
+  'folders.release': 'release',
+} as const;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -595,11 +710,19 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
       kind === 'request'
         ? FILES_BRIDGE_OPS[method as keyof typeof FILES_BRIDGE_OPS]
         : undefined;
+    const foldersOp =
+      kind === 'request'
+        ? FOLDERS_BRIDGE_OPS[method as keyof typeof FOLDERS_BRIDGE_OPS]
+        : undefined;
     const paramsOk =
       filesOp !== undefined
         ? isRecord(raw['params']) &&
           !('op' in raw['params']) &&
           validateFilesRequest({ ...raw['params'], op: filesOp }, false) !== null
+        : foldersOp !== undefined
+        ? isRecord(raw['params']) &&
+          !('op' in raw['params']) &&
+          validateFoldersRequest({ ...raw['params'], op: foldersOp }, false) !== null
         : method === 'network.fetch' && kind === 'request'
         ? validateNetworkFetchRequest(raw['params']) !== null
         : method === 'storage.set' && kind === 'request'
@@ -622,6 +745,7 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
         'invalid params',
         method.startsWith('storage.') ||
           method.startsWith('files.') ||
+          method.startsWith('folders.') ||
           method.startsWith('secrets.') ||
           method === 'network.fetch'
           ? 'invalid-params'
@@ -643,24 +767,44 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeMessageResult {
     // A network.fetch response body may be up to 2 MiB; it gets its own bound
     // instead of the generic bridge value limits.
     const resultOk =
-      method === 'files.readText'
-        ? // A readText result carries up to 1 MiB of text, far beyond the
-          // generic bridge string bound; it gets its own exact shape.
-          isRecord(raw['result']) &&
-          Object.keys(raw['result']).sort().join(',') === 'size,text' &&
-          typeof raw['result']['text'] === 'string' &&
-          new TextEncoder().encode(raw['result']['text']).length <= FILES_MAX_TEXT_BYTES &&
-          typeof raw['result']['size'] === 'number' &&
-          Number.isSafeInteger(raw['result']['size']) &&
-          (raw['result']['size'] as number) >= 0
-        : method === 'network.fetch'
-        ? isRecord(raw['result']) &&
-          typeof raw['result']['status'] === 'number' &&
-          typeof raw['result']['body'] === 'string' &&
-          new TextEncoder().encode(raw['result']['body']).length <=
-            NETWORK_MAX_RESPONSE_BYTES &&
-          isBoundedBridgeValue({ ...raw['result'], body: '' })
-        : isBoundedBridgeValue(raw['result']);
+      method === 'folders.list'
+        ? // A listing carries up to 1000 entries, beyond the generic array
+          // bound; each entry gets its exact shape instead.
+          Array.isArray(raw['result']) &&
+          raw['result'].length <= FOLDERS_MAX_LIST_ENTRIES &&
+          raw['result'].every(
+            (entry) =>
+              isRecord(entry) &&
+              (Object.keys(entry).sort().join(',') === 'kind,name' ||
+                Object.keys(entry).sort().join(',') === 'kind,name,size') &&
+              typeof entry['name'] === 'string' &&
+              entry['name'].length > 0 &&
+              entry['name'].length <= FOLDERS_MAX_SEGMENT_LENGTH &&
+              (entry['kind'] === 'file' || entry['kind'] === 'dir') &&
+              (entry['size'] === undefined ||
+                (entry['kind'] === 'file' &&
+                  typeof entry['size'] === 'number' &&
+                  Number.isSafeInteger(entry['size']) &&
+                  (entry['size'] as number) >= 0)),
+          )
+        : method === 'files.readText' || method === 'folders.readText'
+          ? // A readText result carries up to 1 MiB of text, far beyond the
+            // generic bridge string bound; it gets its own exact shape.
+            isRecord(raw['result']) &&
+            Object.keys(raw['result']).sort().join(',') === 'size,text' &&
+            typeof raw['result']['text'] === 'string' &&
+            new TextEncoder().encode(raw['result']['text']).length <= FILES_MAX_TEXT_BYTES &&
+            typeof raw['result']['size'] === 'number' &&
+            Number.isSafeInteger(raw['result']['size']) &&
+            (raw['result']['size'] as number) >= 0
+          : method === 'network.fetch'
+            ? isRecord(raw['result']) &&
+              typeof raw['result']['status'] === 'number' &&
+              typeof raw['result']['body'] === 'string' &&
+              new TextEncoder().encode(raw['result']['body']).length <=
+                NETWORK_MAX_RESPONSE_BYTES &&
+              isBoundedBridgeValue({ ...raw['result'], body: '' })
+            : isBoundedBridgeValue(raw['result']);
     if (!resultOk) return bad(id, 'invalid result');
     message.result = raw['result'];
   }

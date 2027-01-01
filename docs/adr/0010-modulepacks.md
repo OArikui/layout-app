@@ -4,8 +4,9 @@
   (loader, import/uninstall, consent, sandboxed iframe runtime, live
   revocation, storage, network, files; see implementation notes below);
   M4a-1 (secrets storage foundation), M4a-2 (secret injection into
-  `network.fetch` plus `api.secrets.has`) and M4b (per-module permission
-  narrowing) are implemented for v0.4.0 (unreleased; see notes below)
+  `network.fetch` plus `api.secrets.has`), M4b (per-module permission
+  narrowing) and M4c (read-only user-chosen folders) are implemented
+  for v0.4.0 (unreleased; see notes below)
 - Context: the UI called a window feature an “editor / エディタ”. Extending the
   app means adding new window features, and they need a distributable unit that
   can group several features and carry metadata, settings and later services.
@@ -1134,6 +1135,99 @@ without module declarations behave exactly as before.
 - **Still deferred:** true per-module consent and a grants v2 format are
   0.5.0-or-later work (see open-questions); per-module host scopes, Basic
   authentication and query/body injection remain unsupported.
+
+### M4c 実装メモ (2027-01-02)
+
+M4c adds the `folders` permission: read-only listing and text reading
+inside one user-chosen folder. It is a separate permission from
+`files` — consent wording ja「選んだフォルダ内の一覧表示とテキスト
+読み取り」/ en "List and read text inside a user-chosen folder" — so a
+pack that newly declares it against an older grant needs re-consent by
+the existing declared-subset-of-granted rule. No manifest field is
+added; `apiVersion` stays `1`. The permission vocabulary grows to 7
+(`MAX_PACK_PERMISSIONS`, JSON Schema enum and `maxItems` follow), and
+Settings, the consent dialog, the import confirmation and the
+module × permission table pick it up from the shared vocabulary.
+
+- **Handle, not path.** `folders.open` runs the native directory
+  dialog (`openDirectory`) in main and returns `fd_` + base64url(16
+  random bytes) plus the folder base name. Handles are bound to
+  pack + module, live only for this launch, at most 8 per pack with
+  LRU eviction; another owner's handle is `invalid-handle`,
+  indistinguishable from nonexistent. `list(handle, { path? })`
+  returns one level (`{ name, kind: 'file' | 'dir', size? }`, name
+  sorted, `size` for files only); `readText(handle, path)` returns
+  `{ text, size }`. Relative paths are `/`-separated and strictly
+  validated (no `.`/`..`/empty segments, `:`, backslash, control
+  characters, Windows reserved names, trailing dot/space; depth ≤ 16,
+  ≤ 512 chars total, ≤ 255 per segment; rejected, never rewritten).
+  `list` path omitted/empty is the root; `readText` path is required.
+- **Root choice policy.** The selected folder is realpath-resolved
+  (choosing a symlink/junction to a folder is fine; the handle names
+  the real target). A drive/filesystem root (`C:\`, POSIX `/`, a UNC
+  share root) is `path-denied`, as is a protected root itself,
+  anything inside one, and any ancestor of one — choosing the parent
+  of the data directory must not expose it through relative paths.
+  Protected roots are the same list as `files` (data base + category
+  dirs, `app.getAppPath()`, `process.resourcesPath`,
+  `dirname(process.execPath)`, `userData`).
+- **Re-verification on every operation.** `list`/`readText` require
+  `realpath(join(root, rel))` to equal the lexical join (case-
+  insensitive on Windows/macOS, separator-boundary containment), so a
+  symlink/junction in any segment — including the root itself swapped
+  after selection — is `path-denied`, never followed. The target must
+  also stay outside protected roots (checked fresh, so a root that
+  becomes protected after selection is still refused). Path comparison
+  is shared with `files` (`modulepack-paths.ts`), and both controllers
+  now resolve through `fs.realpath.native` (promisified from
+  `node:fs`, since `fs/promises` has no `.native`; the injected-fs
+  contract requires native equivalence), closing the M3c-5 8.3
+  short-name follow-up.
+- **Credential denylist.** `readText` refuses any relative path with a
+  segment matching (case-insensitive) `.ssh`, `.gnupg`, `.aws`,
+  `.azure`, `.kube`, `.env*` (the whole prefix, so `.envrc` too),
+  `id_rsa*`, `*.pem`, `*.key`, `*.pfx` or `*.kdbx` — at any depth
+  (`.ssh/config`, `sub/.env`). The check runs before touching the
+  filesystem, so the answer does not depend on existence. A parent
+  listing still shows the entry name and kind (existence is not
+  hidden), but descending into a denylisted directory with `list` is
+  refused the same way. This is a denylist by design, like the
+  `files` save-extension list: it stops the well-known credential
+  shapes inside a folder the user chose, it is not a general
+  secret-scanner (for example `id_ed25519` outside `.ssh` is not
+  covered; see open-questions).
+- **Listing shape.** At most 1000 raw entries; more is
+  `quota-exceeded`, never a truncated listing. Symlinks/junctions and
+  special files (sockets, devices, FIFOs) are excluded rather than
+  reported as `file`: the kind union has no link kind, and calling one
+  a file would promise a read that `readText` then refuses. Their
+  existence is therefore not shown, unlike denylisted entries.
+  Entries that vanish between `readdir` and `lstat` are skipped.
+- **Text and volume limits.** UTF-8 only, 1 MiB per file (stat check
+  plus limit + 1 read, `fatal` decode, BOM stripped — same as
+  `files`). Read volume is capped at 32 MiB per pack per trailing
+  minute (`rate-limited`), judged on the stat size before reading
+  when possible (a refused read consumes nothing) and charged with
+  the actual bytes read.
+- **Dialog guard shared with `files`.** The M3c-5 dialog limits (one
+  dialog globally, 10/minute per pack, 3 consecutive cancels → 30 s
+  cooldown, unload/permission-loss during the dialog → `disposed`)
+  were extracted to `modulepack-dialog-guard.ts`; production passes
+  one instance to both controllers, so `files` and `folders` spend
+  one budget. The renderer visibility/focus gate and host-built
+  dialog title apply to `folders.open` the same way. `abortPack` on
+  the unload hook revokes folder handles next to file handles.
+  Logging is packId/op/handle prefix (6 chars)/bytes only.
+- **Bridge/SDK:** `folders.open/list/readText/release` (permission
+  `folders`) with dedicated validation (relative-path params, 1000-
+  entry list results, 1 MiB readText results) separate from the
+  generic bridge bounds; SDK `api.folders.*` with a 10-minute bridge
+  timeout for `open`. Dialog and fs are injected into
+  `createModulePackFolders`; e2e stubs `dialog.showOpenDialog`.
+- **Still deferred:** writing into a chosen folder, recursive
+  listing, mtime/other metadata, binary reads, handle persistence
+  and per-pack denylist exceptions are open questions, not silently
+  included.
 
 ## Example manifest (two modules)
 

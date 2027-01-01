@@ -359,6 +359,37 @@ export type ModulePackFilesResult =
   | { ok: true; value: unknown }
   | { ok: false; reason: ModulePackFilesErrorReason; message: string };
 
+/** One entry of a folder listing (M4c); `size` is present for files only. */
+export interface ModulePackFolderEntry {
+  name: string;
+  kind: 'file' | 'dir';
+  size?: number;
+}
+
+/**
+ * One user-chosen-folder operation (M4c, read-only). A pack never supplies
+ * an absolute path: `open` runs the native directory dialog in main and
+ * returns an opaque handle; `list`/`readText` then address entries by a
+ * validated `/`-separated relative path inside that folder. `dialogTitle`
+ * is built by the host renderer from the manifest name, never by pack code.
+ */
+export type ModulePackFoldersRequest =
+  | { op: 'open'; dialogTitle?: string }
+  | { op: 'list'; handle: string; path?: string }
+  | { op: 'readText'; handle: string; path: string }
+  | { op: 'release'; handle: string };
+
+export type ModulePackFoldersErrorReason = ModulePackFilesErrorReason;
+
+/**
+ * `value` is `{ handle, name } | null` for open, `ModulePackFolderEntry[]`
+ * for list, `{ text, size }` for readText, and `null` for release. A
+ * filesystem path is never included.
+ */
+export type ModulePackFoldersResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: ModulePackFoldersErrorReason; message: string };
+
 /**
  * Host-renderer-only secret management (M4a-1). Values are write-only over
  * IPC: status reports presence only and no result ever carries a value.

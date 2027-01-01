@@ -11,8 +11,9 @@
  * `node:fs/promises` (see index.ts).
  */
 import { randomBytes as cryptoRandomBytes } from 'node:crypto';
+import { realpath as fsRealpath } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import {
   FILES_MAX_HANDLES_PER_PACK,
   FILES_MAX_TEXT_BYTES,
@@ -25,11 +26,26 @@ import type {
   ModulePackFilesResult,
 } from '../shared/modulepack-loader';
 import type { PackPermission } from '../shared/modulepack';
+import {
+  createModulePackDialogGuard,
+  sanitizeDialogTitle,
+  DIALOG_CANCEL_COOLDOWN_MS,
+  DIALOG_CANCEL_LIMIT,
+  DIALOG_MAX_TITLE_LENGTH,
+  DIALOG_RATE_PER_MINUTE,
+  ModulePackDialogFailure,
+} from './modulepack-dialog-guard';
+import type {
+  ModulePackDialogGuard,
+  ModulePackDialogOptions,
+  ModulePackOpenDialogResult,
+} from './modulepack-dialog-guard';
+import { createModulePackPathComparator, resolveProtectedRoots } from './modulepack-paths';
 
-export const FILES_DIALOG_RATE_PER_MINUTE = 10;
-export const FILES_DIALOG_CANCEL_LIMIT = 3;
-export const FILES_DIALOG_CANCEL_COOLDOWN_MS = 30_000;
-export const FILES_MAX_DIALOG_TITLE_LENGTH = 120;
+export const FILES_DIALOG_RATE_PER_MINUTE = DIALOG_RATE_PER_MINUTE;
+export const FILES_DIALOG_CANCEL_LIMIT = DIALOG_CANCEL_LIMIT;
+export const FILES_DIALOG_CANCEL_COOLDOWN_MS = DIALOG_CANCEL_COOLDOWN_MS;
+export const FILES_MAX_DIALOG_TITLE_LENGTH = DIALOG_MAX_TITLE_LENGTH;
 
 /** Save destinations with these final extensions are always refused. */
 export const FILES_SAVE_EXTENSION_DENYLIST: ReadonlySet<string> = new Set([
@@ -40,17 +56,8 @@ export const FILES_SAVE_EXTENSION_DENYLIST: ReadonlySet<string> = new Set([
   'xll', 'sys', 'drv', 'ocx',
 ]);
 
-export interface ModulePackFileDialogOptions {
-  title?: string;
-  defaultPath?: string;
-  properties?: string[];
-  filters?: Array<{ name: string; extensions: string[] }>;
-}
-
-export interface ModulePackOpenDialogResult {
-  canceled: boolean;
-  filePaths: string[];
-}
+export type ModulePackFileDialogOptions = ModulePackDialogOptions;
+export type { ModulePackOpenDialogResult };
 
 export interface ModulePackSaveDialogResult {
   canceled: boolean;
@@ -73,7 +80,14 @@ export interface ModulePackFileHandle {
   close(): Promise<void>;
 }
 
-/** The slice of `node:fs/promises` this controller uses (injectable). */
+/**
+ * The slice of `node:fs/promises` this controller uses (injectable).
+ * Contract: `realpath` is `fs.realpath.native`-equivalent (production
+ * promisifies `node:fs` `realpath.native`, since `fs/promises` has no
+ * `.native`), so Windows 8.3 short names and junctions resolve to the
+ * same canonical form the protected-root comparison expects. An
+ * injected implementation must uphold that equivalence.
+ */
 export interface ModulePackFilesFs {
   realpath(path: string): Promise<string>;
   lstat(path: string): Promise<ModulePackFileStat>;
@@ -122,6 +136,12 @@ export interface ModulePackFilesOptions {
   ) => Promise<ModulePackSaveDialogResult>;
   readonly fs?: ModulePackFilesFs;
   /**
+   * Shared dialog guard (M4c): production passes one instance to both
+   * the files and folders controllers so their dialog budgets are spent
+   * together. Defaults to a private guard with this controller's clock.
+   */
+  readonly dialogGuard?: ModulePackDialogGuard;
+  /**
    * Roots a pack may never read or write inside: the data directory, the
    * app install/executable directories, `process.resourcesPath` and
    * Electron `userData` (wired in index.ts).
@@ -164,8 +184,10 @@ function fileError(error: unknown): never {
   return fail('file-error', `file operation failed: ${safe}`);
 }
 
+const realpathNative = promisify(fsRealpath.native);
+
 const productionFs: ModulePackFilesFs = {
-  realpath: (path) => fsPromises.realpath(path),
+  realpath: (path) => realpathNative(path),
   lstat: (path) => fsPromises.lstat(path),
   open: async (path, flags) => {
     const handle = await fsPromises.open(path, flags);
@@ -194,28 +216,6 @@ interface HandleRecord {
   lastUsedAt: number;
 }
 
-interface DialogBudget {
-  /** Dialog open times inside the trailing minute. */
-  times: number[];
-  cancelStreak: number;
-  cooldownUntil: number;
-}
-
-function sanitizeDialogTitle(title: string | undefined): string | undefined {
-  if (title === undefined) return undefined;
-  // The title is host-built from the manifest name; strip control
-  // characters anyway and cap it so a long pack name cannot take over.
-  const clean = [...title]
-    .filter((char) => {
-      const code = char.codePointAt(0) ?? 0;
-      return code > 0x1f && code !== 0x7f;
-    })
-    .join('')
-    .slice(0, FILES_MAX_DIALOG_TITLE_LENGTH)
-    .trim();
-  return clean.length > 0 ? clean : undefined;
-}
-
 function dialogFilters(
   accept: ModulePackFileFilter[],
 ): Array<{ name: string; extensions: string[] }> {
@@ -232,7 +232,9 @@ export function createModulePackFiles(
   const now = options.now ?? Date.now;
   const randomBytes = options.randomBytes ?? ((size: number) => cryptoRandomBytes(size));
   const platform = options.platform ?? process.platform;
-  const caseInsensitive = platform === 'win32' || platform === 'darwin';
+  const comparator = createModulePackPathComparator(platform);
+  const pathImpl = comparator.path;
+  const dialogGuard = options.dialogGuard ?? createModulePackDialogGuard({ now });
   const log =
     options.log ??
     ((entry: ModulePackFilesLogEntry) => {
@@ -244,48 +246,11 @@ export function createModulePackFiles(
     });
 
   const handles = new Map<string, HandleRecord>();
-  const budgets = new Map<string, DialogBudget>();
-  const generations = new Map<string, number>();
-  let dialogOpen = false;
-
-  function normalize(path: string): string {
-    const resolved = resolve(path);
-    return caseInsensitive ? resolved.toLowerCase() : resolved;
-  }
-
-  function samePath(a: string, b: string): boolean {
-    return normalize(a) === normalize(b);
-  }
-
-  function isInside(path: string, root: string): boolean {
-    const target = normalize(path);
-    const base = normalize(root);
-    if (target === base) return true;
-    const prefix = base.endsWith(sep) ? base : base + sep;
-    return target.startsWith(prefix);
-  }
-
-  function resolveProtectedRoots(): Promise<string[]> {
-    // Resolved per operation, not cached: a root created (or repointed)
-    // after the first check must still be judged by its current real path.
-    return Promise.all(
-      options.protectedRoots
-        .filter((root) => typeof root === 'string' && root.length > 0)
-        .map(async (root) => {
-          try {
-            return await fs.realpath(root);
-          } catch {
-            // A root that does not exist yet still protects its lexical
-            // location (for example a not-yet-created data directory).
-            return resolve(root);
-          }
-        }),
-    );
-  }
 
   async function requireNotProtected(realPath: string): Promise<void> {
-    for (const root of await resolveProtectedRoots()) {
-      if (isInside(realPath, root)) {
+    const roots = await resolveProtectedRoots(options.protectedRoots, fs.realpath, comparator);
+    for (const root of roots) {
+      if (comparator.isInside(realPath, root)) {
         fail('path-denied', 'path is inside a protected directory');
       }
     }
@@ -298,43 +263,6 @@ export function createModulePackFiles(
       !(options.modulePermissions(packId, moduleId)?.includes('files') ?? false)
     ) {
       fail('permission-denied', 'files permission is not granted to this module');
-    }
-  }
-
-  function budgetFor(packId: string): DialogBudget {
-    let budget = budgets.get(packId);
-    if (budget === undefined) {
-      budget = { times: [], cancelStreak: 0, cooldownUntil: 0 };
-      budgets.set(packId, budget);
-    }
-    return budget;
-  }
-
-  /** Spends one dialog slot or fails `rate-limited` before any dialog. */
-  function takeDialogSlot(packId: string): DialogBudget {
-    if (dialogOpen) fail('rate-limited', 'another file dialog is already open');
-    const budget = budgetFor(packId);
-    const at = now();
-    if (at < budget.cooldownUntil) {
-      fail('rate-limited', 'file dialog cancelled too many times; wait before retrying');
-    }
-    budget.times = budget.times.filter((time) => time > at - 60_000);
-    if (budget.times.length >= FILES_DIALOG_RATE_PER_MINUTE) {
-      fail('rate-limited', 'file dialog rate limit exceeded for this pack');
-    }
-    budget.times.push(at);
-    return budget;
-  }
-
-  function noteDialogOutcome(budget: DialogBudget, cancelled: boolean): void {
-    if (!cancelled) {
-      budget.cancelStreak = 0;
-      return;
-    }
-    budget.cancelStreak += 1;
-    if (budget.cancelStreak >= FILES_DIALOG_CANCEL_LIMIT) {
-      budget.cancelStreak = 0;
-      budget.cooldownUntil = now() + FILES_DIALOG_CANCEL_COOLDOWN_MS;
     }
   }
 
@@ -416,9 +344,9 @@ export function createModulePackFiles(
   }
 
   /**
-   * Runs one native dialog under the global single-dialog rule and the
-   * per-pack budget. If the pack is unloaded or loses the permission
-   * while the dialog is up, the selection is discarded (`disposed`).
+   * Runs one native dialog under the shared guard. If the pack is
+   * unloaded or loses the permission while the dialog is up, the
+   * selection is discarded (`disposed`).
    */
   async function runDialog<T>(
     packId: string,
@@ -426,27 +354,22 @@ export function createModulePackFiles(
     show: () => Promise<T>,
     isCancelled: (result: T) => boolean,
   ): Promise<T> {
-    const budget = takeDialogSlot(packId);
-    const generation = generations.get(packId) ?? 0;
-    dialogOpen = true;
-    let result: T;
     try {
-      result = await show();
+      return await dialogGuard.run(
+        packId,
+        show,
+        isCancelled,
+        () =>
+          options.isServed(packId) &&
+          options.grantedPermissions(packId).includes('files') &&
+          (options.modulePermissions(packId, moduleId)?.includes('files') ?? false),
+      );
     } catch (error) {
+      if (error instanceof ModulePackDialogFailure) {
+        return fail(error.reason, error.message);
+      }
       return fileError(error);
-    } finally {
-      dialogOpen = false;
     }
-    noteDialogOutcome(budget, isCancelled(result));
-    if (
-      (generations.get(packId) ?? 0) !== generation ||
-      !options.isServed(packId) ||
-      !options.grantedPermissions(packId).includes('files') ||
-      !(options.modulePermissions(packId, moduleId)?.includes('files') ?? false)
-    ) {
-      fail('disposed', 'pack was unloaded while the file dialog was open');
-    }
-    return result;
   }
 
   async function openFile(
@@ -479,8 +402,15 @@ export function createModulePackFiles(
     const stat = await lstatOrFileError(realPath);
     requireRegularFile(stat);
     await requireNotProtected(realPath);
-    const name = basename(realPath);
-    const handle = createHandle(packId, moduleId, 'read', realPath, dirname(realPath), name);
+    const name = pathImpl.basename(realPath);
+    const handle = createHandle(
+      packId,
+      moduleId,
+      'read',
+      realPath,
+      pathImpl.dirname(realPath),
+      name,
+    );
     report(handle, stat.size);
     return { handle, name, size: stat.size };
   }
@@ -527,10 +457,10 @@ export function createModulePackFiles(
     );
     const selected = result.canceled ? undefined : result.filePath;
     if (selected === undefined || selected.length === 0) return null;
-    const name = basename(selected);
+    const name = pathImpl.basename(selected);
     requireSaveNameAllowed(name);
-    const parentRealPath = await realpathOrFileError(dirname(selected));
-    let realPath = join(parentRealPath, name);
+    const parentRealPath = await realpathOrFileError(pathImpl.dirname(selected));
+    let realPath = pathImpl.join(parentRealPath, name);
     let existing: ModulePackFileStat | null = null;
     try {
       existing = await fs.lstat(realPath);
@@ -540,7 +470,7 @@ export function createModulePackFiles(
     if (existing !== null) {
       requireRegularFile(existing);
       const resolved = await realpathOrFileError(realPath);
-      if (!samePath(resolved, realPath)) {
+      if (!comparator.samePath(resolved, realPath)) {
         fail('path-denied', 'path resolves outside the chosen folder');
       }
       realPath = resolved;
@@ -552,10 +482,10 @@ export function createModulePackFiles(
       'write',
       realPath,
       parentRealPath,
-      basename(realPath),
+      pathImpl.basename(realPath),
     );
     report(handle, 0);
-    return { handle, name: basename(realPath) };
+    return { handle, name: pathImpl.basename(realPath) };
   }
 
   async function readText(
@@ -568,7 +498,7 @@ export function createModulePackFiles(
     // Re-verify the exact file the user chose: a symlink swap changes the
     // real path, and lstat catches a link that resolves back to itself.
     const resolved = await realpathOrFileError(record.realPath);
-    if (!samePath(resolved, record.realPath)) {
+    if (!comparator.samePath(resolved, record.realPath)) {
       fail('path-denied', 'file changed since it was chosen');
     }
     const stat = await lstatOrFileError(record.realPath);
@@ -635,8 +565,8 @@ export function createModulePackFiles(
       fail('quota-exceeded', 'file text exceeds 1 MiB');
     }
     const record = requireHandle(packId, moduleId, handle, 'write');
-    const parentRealPath = await realpathOrFileError(dirname(record.realPath));
-    if (!samePath(parentRealPath, record.parentRealPath)) {
+    const parentRealPath = await realpathOrFileError(pathImpl.dirname(record.realPath));
+    if (!comparator.samePath(parentRealPath, record.parentRealPath)) {
       fail('path-denied', 'folder changed since the file was chosen');
     }
     requireSaveNameAllowed(record.name);
@@ -650,7 +580,7 @@ export function createModulePackFiles(
     if (existing !== null) {
       requireRegularFile(existing);
       const resolved = await realpathOrFileError(record.realPath);
-      if (!samePath(resolved, record.realPath)) {
+      if (!comparator.samePath(resolved, record.realPath)) {
         fail('path-denied', 'file changed since it was chosen');
       }
     }
@@ -658,7 +588,7 @@ export function createModulePackFiles(
     // or interrupted write never truncates the user's file. (The rename
     // itself is still a check-then-act step; see ADR-0010 M3c-5 notes.)
     const tempName = `.layoutapp-${Buffer.from(randomBytes(8)).toString('hex')}.tmp`;
-    const tempPath = join(record.parentRealPath, tempName);
+    const tempPath = pathImpl.join(record.parentRealPath, tempName);
     try {
       await fs.writeFile(tempPath, text, { encoding: 'utf8', flag: 'wx' });
       await fs.rename(tempPath, record.realPath);
@@ -746,7 +676,7 @@ export function createModulePackFiles(
       }
     },
     abortPack(packId) {
-      generations.set(packId, (generations.get(packId) ?? 0) + 1);
+      dialogGuard.abortPack(packId);
       for (const [id, record] of handles) {
         if (record.packId === packId) handles.delete(id);
       }

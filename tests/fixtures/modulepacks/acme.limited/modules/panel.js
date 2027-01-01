@@ -31,4 +31,13 @@ export async function activate(api) {
   } catch (error) {
     filesOut.textContent = `files=denied code=${error.code || 'unknown'}`;
   }
+  const foldersOut = document.createElement('div');
+  foldersOut.id = 'fixture-folders-result';
+  root.append(foldersOut);
+  try {
+    await api.folders.open();
+    foldersOut.textContent = 'folders=ok';
+  } catch (error) {
+    foldersOut.textContent = `folders=denied code=${error.code || 'unknown'}`;
+  }
 }
