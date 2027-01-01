@@ -28,8 +28,8 @@ release\win-unpacked\layout-app.exe
 `npm run dist:win` produces:
 
 ```
-release\layout-app-0.3.0-portable.exe
-release\layout-app-0.3.0-setup.exe
+release\layout-app-0.4.0-portable.exe
+release\layout-app-0.4.0-setup.exe
 ```
 
 The installer is an assisted NSIS installer (`oneClick: false`), so the user can choose the install

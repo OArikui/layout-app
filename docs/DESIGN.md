@@ -194,7 +194,7 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - preload は最小の API(HostAPI)のみ公開する。IPC の引数は main 側で必ず検証する。
 - プラグインは当面「自分用」の信頼を前提にする。信頼しないプラグインを扱う場合は、別途サンドボックス(iframe/Worker + 権限)を設計する。
 
-## 8. モジュール / モジュールパック設計（M1〜M3c-5、M4a-1・M4c 実装済み）
+## 8. モジュール / モジュールパック設計（M1〜M3c-5、M4a-1、M4a-2、M4b、M4c 実装済み）
 
 用語: **モジュール**はエリアに置く 1 つの窓機能、**モジュールパック**は複数モジュールをまとめる配布単位。
 ユーザー向け文言は module / モジュールを使い、内部識別子（`EditorDef` など）は互換のため残す（後日の改名一覧は
@@ -520,8 +520,37 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
 - ライフサイクル: 同意取り消し・アンインストール・データ削除で全削除。
   置換/再同意では宣言から消えた id とホスト縮小で grant と合わなくなった
   id を削除（拡大は同意のもとで保持）。新規インポートは既存エントリを全削除。
-- 未実装（M4a-2）: `network.fetch` への注入、`secrets.has` 等のパック向け
-  API。Basic 認証・クエリ/ボディ注入は非対応（open-questions）。
+- 値は印字可能 ASCII のみ保存できる（M4b で制限。ヘッダとして送れない
+  値は保管時に拒否し、既存の非 ASCII 値は初回 `resolve` で削除）。
+
+**M4a-2 実装済み: シークレット注入と `api.secrets.has`**:
+
+- `network.fetch(url, { auth: { secret, header, prefix } })` で、main が
+  送信直前に復号してヘッダへ付与する。パックは平文を受け取らない。
+  付与は hop ごとに再評価し、シークレットの付与済み ∩ 宣言済みホスト
+  に含まれる場合のみ（範囲外の初回 hop は `host-not-allowed`、
+  リダイレクト hop はヘッダなしで継続し、範囲内に戻れば再注入）。
+  未設定・復号不可・暗号化利用不可は `secret-unavailable`。復号後の
+  再確認で、待機中の取り消しを取りこぼさない。値はログ・エラー・
+  応答に出ない。
+- `api.secrets.has(id)` は宣言済み id の有無のみ返す（値は返す API は
+  無い）。未設定と OS 暗号化利用不可は区別しない（どちらも `false`）。
+  パック毎 120 回/分のレート制限（M4b）。
+- 脅威モデル: 宣言ホストがヘッダを反映する場合や運営者がパック作者と
+  同一の場合は値を取得され得る。信頼境界は同意ダイアログのホスト。
+  Basic 認証・クエリ/ボディ注入は非対応（open-questions）。
+
+**M4b 実装済み: モジュール単位の権限縮小**:
+
+- `modules[].permissions?` はパック権限の部分集合（違反はマニフェスト
+  不正）。省略は全継承、`[]` は無権限。同意・grant はパック単位のままで、
+  縮小のみのため再同意は不要。ホスト範囲もパック単位のまま。
+- 実効権限は（モジュール宣言 ?? パック宣言）∩ 付与済み。bridge と
+  main の両方で判定し、main は配信中スナップショットから宣言を導く
+  （`network.fetch`/`auth`、`secrets.has`、`files`、`storage` に
+  moduleId を通す）。設定画面と同意ダイアログにモジュール×権限表。
+  全モジュール縮小宣言で未使用のパック権限があれば診断警告。
+- 真のモジュール単位同意・grants v2 は 0.5.0 以降（open-questions）。
 
 **M4c 実装済み: `folders`（ユーザーが選んだフォルダ内の一覧表示と
 テキスト読み取り、読み取り専用）**:
@@ -558,7 +587,11 @@ Shift+F10 / ContextMenu(タブメニュー)が `tabs` スコープで有効。�
   `.env*` `id_rsa*` `*.pem` `*.key` `*.pfx` `*.kdbx`、大小文字無視）は
   相対パスのどの要素に当たっても `readText` を `path-denied` にする。
   親の一覧には名前と kind が出るが、そのディレクトリへ降りることも
-  できない。
+  できない。認証情報ディレクトリ自体（`.ssh` 等）やその配下を
+  ルートとして選ぶことも拒否する（M4d）。ホームディレクトリ自体は
+  userData を含むため選べない（祖先拒否が優先。サブフォルダを選ぶ）。
+  realpath から open までは check-then-act（`files` と同じ前提）。
+  読み取り中に権限を失った場合は `disposed` でテキストを返さない。
 - ダイアログガード（全体同時 1、パック毎 10/分、3 回連続キャンセルで
   30 秒、表示中の停止は `disposed`）は `files` と共通化して予算を
   共有する。非表示モジュール・非フォーカスウィンドウからは開けず、
@@ -676,6 +709,7 @@ layout-app/
 | **v0.1.0（出荷済み; tag `v0.1.0`）** | M2 相当を Electron へ移行 + 品質基準 + CI + E2E + packaging + configurable storage（T01–T13; `docs/requirements-v0.1.0.md`; unsigned Windows portable + NSIS; **Linux 未配布**） |
 | **v0.2.0（出荷済み; tag `v0.2.0`）** | UI-1 header hide + workspace tabs（rename/duplicate/move/delete/reorder + undo）; UI-2 header side; T12 schema-driven settings + module settings + appearance/fonts + module grouping + keymap view + storage shell; S1 CI/validation/WOFF2/release hygiene; T09 E2E coverage; docs + release prep + third-party notices. |
 | **v0.3.0（リリース準備中; version 0.3.0; 未 tag）** | モジュールパック実行基盤（M1〜M3c-5: ローダー、取り込み/アンインストール、実行同意、サンドボックス iframe + ブリッジ API v1、ライブ失効、storage / network / files 権限）; T15 tray / close-to-tray / single instance / hard-exit fallback; T16 リソース節約（プリセット、画面外補正つき位置保存、非表示時の解放・優先度・キャッシュ破棄・タイマー制御、低メモリ実験設定、使用量監視）。キーマップ編集 UI、Markdown/LaTeX モジュール、テーマ拡充は未実装。 |
+| **v0.4.0（リリース準備中; version 0.4.0; 未 tag）** | シークレット保管・注入（M4a-1/M4a-2: 注入専用、パックは平文を読めない）、モジュール単位の権限縮小（M4b）、ユーザーが選んだフォルダの読み取り専用アクセス（M4c）。v0.3.0 も未 tag のため、タグ付け順は owner 判断。 |
 | 以降 | タスク管理モジュール、AI 委任、**Linux 版の配布（T14）** |
 
 ## 12. 未決事項
