@@ -14,9 +14,14 @@ import {
   declaredSecretGrants,
   isValidModuleId,
   isValidPackId,
+  moduleDeclaredPermissions,
   modulePackAssetMimeType,
 } from '../shared/modulepack';
-import type { ModulePackManifest, ModulePackSecretGrant } from '../shared/modulepack';
+import type {
+  ModulePackManifest,
+  ModulePackSecretGrant,
+  PackPermission,
+} from '../shared/modulepack';
 import { MAX_MODULE_PACK_FILE_BYTES } from '../shared/modulepack-loader';
 import type { ModulePackLoadResult } from '../shared/modulepack-loader';
 import { isModulePackExecutable } from '../shared/modulepack-consent';
@@ -52,6 +57,14 @@ export interface ModulePackRegistryPack {
    * re-consent, and a hand-edited manifest cannot widen it mid-launch.
    */
   readonly secrets: readonly ModulePackSecretGrant[];
+  /**
+   * Declared permissions per module id (M4b), resolved at snapshot time:
+   * the module's own `permissions`, or the pack declaration when omitted.
+   * Main checks every capability call against this snapshot, never against
+   * renderer-supplied permission data, so a hand-edited manifest cannot
+   * widen a module mid-launch.
+   */
+  readonly modulePermissions: ReadonlyMap<string, readonly PackPermission[]>;
 }
 
 export interface ModulePackRegistry {
@@ -60,6 +73,12 @@ export interface ModulePackRegistry {
   has(packId: string): boolean;
   /** Declared secrets of the served snapshot; empty when not served. */
   declaredSecrets(packId: string): readonly ModulePackSecretGrant[];
+  /**
+   * Declared permissions of one module in the served snapshot (M4b), or
+   * null when the pack is not served or the module id is unknown. Callers
+   * treat null as permission-denied.
+   */
+  modulePermissions(packId: string, moduleId: string): readonly PackPermission[] | null;
   /**
    * Stops serving a pack immediately (consent revoked, disabled,
    * uninstalled, or replaced). Returns true when it was present. There is
@@ -108,7 +127,9 @@ export function createModulePackRegistry(
       addFile(files, asset);
     }
     const modules = new Map<string, ModulePackRegistryFile>();
+    const modulePermissions = new Map<string, readonly PackPermission[]>();
     for (const module of manifest.modules) {
+      modulePermissions.set(module.id, moduleDeclaredPermissions(manifest, module));
       const entry = addFile(files, module.entry);
       if (entry === null) continue;
       modules.set(module.id, entry);
@@ -121,12 +142,15 @@ export function createModulePackRegistry(
       modules,
       files,
       secrets: declaredSecretGrants(manifest.secrets),
+      modulePermissions,
     });
   }
   return {
     packs: registry,
     has: (packId) => registry.has(packId),
     declaredSecrets: (packId) => registry.get(packId)?.secrets ?? [],
+    modulePermissions: (packId, moduleId) =>
+      registry.get(packId)?.modulePermissions.get(moduleId) ?? null,
     revoke: (packId) => registry.delete(packId),
   };
 }

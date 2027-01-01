@@ -46,7 +46,11 @@ import type {
 } from '../shared/modulepack-loader';
 
 export interface ModulePackBridgeOptions {
-  /** Permissions granted to this pack (declared ∩ consented, checked by caller). */
+  /**
+   * Effective permissions of this module instance (M4b): module declaration
+   * (or pack declaration when omitted) ∩ granted, computed by the caller.
+   * Main re-checks the live grant and the module declaration regardless.
+   */
   permissions: readonly PackPermission[];
   /** Current values of this module's own settings (read-only snapshot). */
   settingsValues: () => Record<string, unknown>;

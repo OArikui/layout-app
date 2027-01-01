@@ -9,7 +9,7 @@ import {
   GLOBAL_DEFAULTS,
   TAB_DEFAULTS,
 } from '../shared/keymap-defaults';
-import { normalizeCombo } from '../shared/modulepack';
+import { effectiveModulePermissions, normalizeCombo } from '../shared/modulepack';
 import { moduleHostCommandId } from '../shared/modulepack-bridge';
 import type { ModulePackManifest } from '../shared/modulepack';
 import {
@@ -119,11 +119,16 @@ export function registerExecutablePack(
         : {}),
       ...(mod.settings ? { settings: convertSettingSections(mod.settings) } : {}),
       create: createExecutableModuleEditor(manifest, mod, bindings, {
-        permissions: result.permissions,
+        // Effective permissions (M4b): the module declaration (or the pack
+        // declaration when omitted) intersected with the granted set. An
+        // executable pack's declaration is fully granted, so the declared
+        // pack permissions stand in for the grant here; main re-checks the
+        // live grant and the module declaration on every capability call.
+        permissions: effectiveModulePermissions(manifest, mod, result.permissions),
         storage: (request) => host.modulePackStorage(manifest.id, mod.id, request),
-        networkFetch: (request) => host.modulePackNetworkFetch(manifest.id, request),
+        networkFetch: (request) => host.modulePackNetworkFetch(manifest.id, mod.id, request),
         files: (request) => host.modulePackFiles(manifest.id, mod.id, request),
-        secretsHas: (secretId) => host.modulePackSecretHas(manifest.id, secretId),
+        secretsHas: (secretId) => host.modulePackSecretHas(manifest.id, mod.id, secretId),
         onDisable: async (packId) => {
           const outcome = await host.setModulePackEnabled(packId, false);
           return outcome.ok;

@@ -99,6 +99,37 @@ describe('lmpack protocol', () => {
     expect(registry.declaredSecrets('acme.secrets')).toEqual([]);
   });
 
+  it('snapshots per-module declared permissions, resolving inheritance (M4b)', async () => {
+    await writePack('acme.tools');
+    const manifest = manifestFor('acme.tools');
+    manifest.permissions = ['commands', 'storage', 'network'];
+    manifest.network = { hosts: ['api.example.com'] };
+    manifest.modules.push({
+      id: 'quiet',
+      title: { ja: 'x', en: 'x' },
+      entry: 'modules/quiet.js',
+      permissions: ['storage'],
+    });
+    const registry = makeRegistry(
+      loadResult('acme.tools', {
+        manifest,
+        permissions: ['commands', 'storage', 'network'],
+      }),
+    );
+    // Omitted module permissions inherit the pack declaration.
+    expect(registry.modulePermissions('acme.tools', 'scratchpad')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+    expect(registry.modulePermissions('acme.tools', 'quiet')).toEqual(['storage']);
+    // Unknown module / unserved pack: null (callers deny).
+    expect(registry.modulePermissions('acme.tools', 'nope')).toBeNull();
+    expect(registry.modulePermissions('acme.missing', 'quiet')).toBeNull();
+    registry.revoke('acme.tools');
+    expect(registry.modulePermissions('acme.tools', 'quiet')).toBeNull();
+  });
+
   it('serves the SDK shell with a per-response nonce CSP and pack token', async () => {
     await writePack('acme.tools');
     const registry = makeRegistry(loadResult('acme.tools'));

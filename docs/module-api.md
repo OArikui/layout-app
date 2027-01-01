@@ -1,4 +1,4 @@
-# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4、ファイル M3c-5）
+# モジュール API v1（M3b-2、ストレージ M3c-2、ネットワーク M3c-3/M3c-4、ファイル M3c-5、シークレット M4a、モジュール別権限 M4b）
 
 モジュールパックのコードが使える API。型定義は
 [`module-api.d.ts`](module-api.d.ts)。マニフェスト形式は
@@ -27,6 +27,37 @@
   直ちに停止され（iframe 破棄、`lmpack://` 配信も 404）、エリアには再起動を
   促すプレースホルダが表示される。許可・有効化・新規インポートは従来どおり
   次回起動で反映される。`deactivate()` はこの場合も最善努力であり保証されない。
+
+## モジュール単位の権限（M4b、縮小のみ）
+
+同意と付与はパック単位のまま、各モジュールは自分の権限を狭められる。
+`modules[].permissions` にパックの `permissions` の部分集合を書くと、
+そのモジュールは書いた権限だけを使える。省略したモジュールはパックの
+全権限を継承し、`[]` は何も使えない。部分集合でない宣言はマニフェスト
+不正になる。ネットワーク／シークレットのホスト範囲はパック単位のまま
+で、モジュール単位のホスト指定は無い。
+
+```json
+{
+  "permissions": ["network", "secrets", "storage"],
+  "modules": [
+    { "id": "panel", "title": { "ja": "全面", "en": "Full" }, "entry": "modules/panel.js" },
+    { "id": "quiet", "title": { "ja": "制限", "en": "Quiet" }, "entry": "modules/quiet.js",
+      "permissions": ["storage"] }
+  ]
+}
+```
+
+- 実効権限は「（モジュール宣言 ?? パック宣言）∩ 付与済み」。宣言して
+  いない権限の API は `permission-denied` になる（ブリッジと main の
+  両方で判定する。`auth` 付き fetch と `secrets.has` はモジュールが
+  `secrets` を宣言していることも必要）。
+- 縮小のみなので、モジュール宣言の変更に再同意は不要。設定画面の
+  パック詳細と同意ダイアログに「モジュール × 権限」表が表示される。
+- 全モジュールが縮小宣言をしていて、どのモジュールも使わないパック
+  権限があると、過剰宣言として診断警告が出る（同意範囲には含まれる）。
+- 真のモジュール単位同意（モジュールごとに許可/拒否する）は未対応で、
+  0.5.0 以降の検討事項。
 
 ## エントリ契約
 
@@ -189,7 +220,9 @@ main が保管し、`network.fetch` の送信時に main がヘッダへ注入�
   され、同意した内容が grant に記録される。シークレットの追加・送信先
   ホストの拡大は再同意が必要。
 - ユーザーは設定画面のパック詳細「シークレット」欄で値を入力・削除する。
-  状態（未設定/設定済み）だけが表示され、値は再表示されない。
+  状態（未設定/設定済み）だけが表示され、値は再表示されない。値は
+  1〜4096 文字の印字可能な ASCII 文字のみ（前後の空白不可）。ヘッダー
+  として送れない値は保存時点で拒否される。
 - 同意の取り消し・アンインストール・データ削除で保存済みシークレットは
   削除される。置換で宣言から消えた、または送信先が縮小したシークレット
   も削除される。
@@ -209,9 +242,11 @@ if (await api.secrets.has('api_key')) {
 }
 ```
 
-- `api.secrets.has(id)` → `boolean`。`secrets` 権限が必須で、宣言済み
-  id のみ（未宣言は `invalid-params`）。値が保存され OS 暗号化が使える
-  ときだけ `true`（暗号化利用不可も `false`）。値を返すメソッドは無い。
+- `api.secrets.has(id)` → `boolean`。`secrets` 権限が必須で（モジュール
+  宣言でも必要、M4b）、宣言済み id のみ（未宣言は `invalid-params`）。
+  値が保存され OS 暗号化が使えるときだけ `true`。未設定と暗号化利用
+  不可は区別されず、どちらも `false`。値を返すメソッドは無い。
+  パック毎 120 回/分のレート制限があり、超過は `rate-limited`。
 - `auth`: `{ secret, header, prefix? }` の厳密な形のみ。`secret` は
   宣言済み id、`header` は通常ヘッダと同じ名前規則（`Host`/`Cookie`/
   `Content-Length`/`Proxy-*`/`Sec-*`/`User-Agent` 等は不可）、
@@ -224,8 +259,12 @@ if (await api.secrets.has('api_key')) {
   リダイレクト先が範囲外のホップにはヘッダを付けずに送り（リダイレクト
   自体は通常ルールで判定）、範囲内に戻れば再び付ける。
 - 未設定・復号不可・OS 暗号化利用不可は `secret-unavailable`。
-  印字可能 ASCII 以外の値（保存自体は可能）はヘッダとして送れないため
-  `secret-unavailable` になる。値はログ・エラー・応答に出ない。
+  値はログ・エラー・応答に出ない。
+- 脅威モデル: 注入専用でも値は絶対に取得不能ではない。宣言ホストが
+  リクエストヘッダを反映する応答を返せば、パックは応答経由で値を
+  受け取れるし、ホスト運営者がパック作者と同一人物なら自分の
+  サーバへの注入で値を回収できる。信頼境界は同意ダイアログに表示
+  されるホストであり、その運営者を信頼して同意することになる。
 - `timeoutMs` は DNS・復号待ち（共有キュー）・送信・リダイレクト全体に
   かかる。
 
@@ -318,7 +357,8 @@ if (saved !== null) {
 - iframe → host requests: `commands.register`, `commands.unregister`
   （権限 `commands`）、`settings.get`（権限 `settings`）、
   `storage.get` / `storage.set` / `storage.remove` / `storage.keys`
-  （権限 `storage`）、`network.fetch`（権限 `network`）、
+  （権限 `storage`）、`network.fetch`（権限 `network`、`auth` は
+  `secrets` も）、`secrets.has`（権限 `secrets`）、
   `files.open` / `files.save` / `files.readText` / `files.writeText` /
   `files.release`（権限 `files`）、`log.write`
 - host → iframe events: `command.invoke`, `settings.changed`,

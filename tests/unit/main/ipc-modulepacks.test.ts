@@ -77,7 +77,7 @@ describe('IPC listModulePacks handler', () => {
     ): Promise<ModulePackSetConsentResult> =>
       packId === 'acme.tools' && granted ? { ok: true } : { ok: false, reason: 'unknown-pack' },
   );
-  const modulePackNetworkFetch = vi.fn(async (packId: string, request: unknown) => ({
+  const modulePackNetworkFetch = vi.fn(async (packId: string, _moduleId: string, request: unknown) => ({
     ok: true as const,
     value: {
       status: 200,
@@ -112,7 +112,7 @@ describe('IPC listModulePacks handler', () => {
     }),
     modulePackSecretSet: async () => ({ ok: true as const }),
     modulePackSecretClear: async () => ({ ok: true as const }),
-    modulePackSecretHas: async (packId: string, secretId: string) =>
+    modulePackSecretHas: async (packId: string, _moduleId: string, secretId: string) =>
       secretId === 'api_key'
         ? { ok: true as const, value: packId === 'acme.tools' }
         : {
@@ -288,22 +288,22 @@ describe('IPC listModulePacks handler', () => {
   it('validates network fetch requests strictly (M3c-4)', async () => {
     expect(networkHandler).toBeTypeOf('function');
     await expect(
-      networkHandler?.(trusted, 'acme.network', { url: 'https://api.example.com/' }),
+      networkHandler?.(trusted, 'acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: true });
-    expect(modulePackNetworkFetch).toHaveBeenCalledWith('acme.network', {
+    expect(modulePackNetworkFetch).toHaveBeenCalledWith('acme.network', 'panel', {
       url: 'https://api.example.com/',
     });
     expect(() =>
-      networkHandler?.(trusted, 'acme.network', {
+      networkHandler?.(trusted, 'acme.network', 'panel', {
         url: 'https://api.example.com/',
         headers: { Cookie: 'a=b' },
       }),
     ).toThrow(TypeError);
     expect(() =>
-      networkHandler?.(trusted, 'acme.network', { url: 'https://api.example.com/' }, 'extra'),
+      networkHandler?.(trusted, 'acme.network', 'panel', { url: 'https://api.example.com/' }, 'extra'),
     ).toThrow(TypeError);
     expect(() =>
-      networkHandler?.(untrusted, 'acme.network', { url: 'https://api.example.com/' }),
+      networkHandler?.(untrusted, 'acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).toThrow('IPC sender is not the app page');
     expect(modulePackNetworkFetch).toHaveBeenCalledTimes(1);
   });
@@ -379,26 +379,26 @@ describe('IPC listModulePacks handler', () => {
 
   it('validates secret presence IPC and auth fetch IPC (M4a-2)', async () => {
     expect(secretHasHandler).toBeTypeOf('function');
-    await expect(secretHasHandler?.(trusted, 'acme.tools', 'api_key')).resolves.toEqual({
+    await expect(secretHasHandler?.(trusted, 'acme.tools', 'panel', 'api_key')).resolves.toEqual({
       ok: true,
       value: true,
     });
-    await expect(secretHasHandler?.(trusted, 'acme.tools', 'nope')).resolves.toMatchObject({
+    await expect(secretHasHandler?.(trusted, 'acme.tools', 'panel', 'nope')).resolves.toMatchObject({
       ok: false,
       reason: 'invalid-params',
     });
-    expect(() => secretHasHandler?.(trusted, 'acme.tools', 'Bad Id')).toThrow(TypeError);
-    expect(() => secretHasHandler?.(trusted, 'acme.tools', 'api_key', 'extra')).toThrow(TypeError);
-    expect(() => secretHasHandler?.(untrusted, 'acme.tools', 'api_key')).toThrow(
+    expect(() => secretHasHandler?.(trusted, 'acme.tools', 'panel', 'Bad Id')).toThrow(TypeError);
+    expect(() => secretHasHandler?.(trusted, 'acme.tools', 'panel', 'api_key', 'extra')).toThrow(TypeError);
+    expect(() => secretHasHandler?.(untrusted, 'acme.tools', 'panel', 'api_key')).toThrow(
       'IPC sender is not the app page',
     );
     // Auth is validated again at the IPC boundary (exact fields, denylist,
     // collision); only id/header/prefix reach main's network controller.
     const auth = { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' };
     await expect(
-      networkHandler?.(trusted, 'acme.tools', { url: 'https://api.example.com/', auth }),
+      networkHandler?.(trusted, 'acme.tools', 'panel', { url: 'https://api.example.com/', auth }),
     ).resolves.toMatchObject({ ok: true });
-    expect(modulePackNetworkFetch).toHaveBeenLastCalledWith('acme.tools', {
+    expect(modulePackNetworkFetch).toHaveBeenLastCalledWith('acme.tools', 'panel', {
       url: 'https://api.example.com/',
       auth,
     });
@@ -411,7 +411,7 @@ describe('IPC listModulePacks handler', () => {
         auth,
       },
     ]) {
-      expect(() => networkHandler?.(trusted, 'acme.tools', request)).toThrow(TypeError);
+      expect(() => networkHandler?.(trusted, 'acme.tools', 'panel', request)).toThrow(TypeError);
     }
   });
 });

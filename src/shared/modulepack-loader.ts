@@ -392,12 +392,14 @@ export type ModulePackSecretWriteResult =
  * Pack-facing presence check (M4a-2, bridge `secrets.has`). `value` is true
  * only when a value is stored and OS encryption is usable, so an injection
  * would not fail as `secret-unavailable` for storage reasons. An id the
- * pack does not declare is `invalid-params`; no value is ever returned.
+ * pack does not declare is `invalid-params`; a module that does not declare
+ * `secrets` (M4b) is `permission-denied`; authorized calls are rate limited
+ * per pack (120/minute, `rate-limited`). No value is ever returned.
  */
 export type ModulePackSecretHasResult =
   | { ok: true; value: boolean }
   | {
       ok: false;
-      reason: 'permission-denied' | 'invalid-params' | 'unsupported';
+      reason: 'permission-denied' | 'invalid-params' | 'rate-limited' | 'unsupported';
       message: string;
     };

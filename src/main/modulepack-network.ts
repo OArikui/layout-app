@@ -98,6 +98,16 @@ export interface ModulePackNetworkOptions {
   /** True while `lmpack://` serves the pack in this launch (registry). */
   readonly isServed: (packId: string) => boolean;
   readonly grantedPermissions: (packId: string) => readonly PackPermission[];
+  /**
+   * Declared permissions of the calling module from the served snapshot
+   * (M4b); null when the pack is not served or the module is unknown.
+   * `network.fetch` needs `network` here, `auth` additionally `secrets`,
+   * on top of the pack grant — never renderer-supplied permission data.
+   */
+  readonly modulePermissions: (
+    packId: string,
+    moduleId: string,
+  ) => readonly PackPermission[] | null;
   /** Granted hosts from the consent record, never the manifest. */
   readonly grantedHosts: (packId: string) => readonly string[];
   /** Granted secret declarations from the consent record (M4a-2). */
@@ -124,7 +134,11 @@ export interface ModulePackNetworkOptions {
 }
 
 export interface ModulePackNetworkController {
-  fetch(packId: string, request: unknown): Promise<ModulePackNetworkFetchResult>;
+  fetch(
+    packId: string,
+    moduleId: string,
+    request: unknown,
+  ): Promise<ModulePackNetworkFetchResult>;
   /** Aborts every in-flight request of a pack (revoke/disable/uninstall/replace). */
   abortPack(packId: string): void;
 }
@@ -294,9 +308,13 @@ export function createModulePackNetwork(
     return true;
   }
 
-  function requirePermission(packId: string): void {
-    if (!options.isServed(packId) || !options.grantedPermissions(packId).includes('network')) {
-      fail('permission-denied', 'network permission is not granted to this pack');
+  function requirePermission(packId: string, moduleId: string): void {
+    if (
+      !options.isServed(packId) ||
+      !options.grantedPermissions(packId).includes('network') ||
+      !(options.modulePermissions(packId, moduleId)?.includes('network') ?? false)
+    ) {
+      fail('permission-denied', 'network permission is not granted to this module');
     }
   }
 
@@ -313,14 +331,18 @@ export function createModulePackNetwork(
    */
   function checkAuth(
     packId: string,
+    moduleId: string,
     auth: NonNullable<ModulePackNetworkFetchRequest['auth']>,
     host: string,
   ): AuthEligibility {
-    if (!options.grantedPermissions(packId).includes('secrets')) {
+    if (
+      !options.grantedPermissions(packId).includes('secrets') ||
+      !(options.modulePermissions(packId, moduleId)?.includes('secrets') ?? false)
+    ) {
       return {
         eligible: false,
         reason: 'permission-denied',
-        message: 'secrets permission is not granted to this pack',
+        message: 'secrets permission is not granted to this module',
       };
     }
     const declared = (options.declaredSecrets?.(packId) ?? []).find(
@@ -397,6 +419,7 @@ export function createModulePackNetwork(
 
   async function fetchOnce(
     packId: string,
+    moduleId: string,
     request: ModulePackNetworkFetchRequest,
     entry: InFlight,
   ): Promise<ModulePackNetworkFetchResponse> {
@@ -411,7 +434,7 @@ export function createModulePackNetwork(
     for (let hop = 0; ; hop += 1) {
       if (entry.disposed) fail('disposed', 'pack was unloaded');
       if (entry.timedOut) fail('timeout', 'request timed out');
-      requirePermission(packId);
+      requirePermission(packId, moduleId);
       if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
         fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
       }
@@ -422,7 +445,7 @@ export function createModulePackNetwork(
       // the declaration mid-flight always fails.
       let injectAuth = false;
       if (request.auth !== undefined) {
-        const check = checkAuth(packId, request.auth, target.host);
+        const check = checkAuth(packId, moduleId, request.auth, target.host);
         if (check.eligible) {
           injectAuth = true;
         } else if (hop === 0 || check.reason !== 'host-not-allowed') {
@@ -487,17 +510,18 @@ export function createModulePackNetwork(
         // queue (revoke also aborts, but check rather than assume).
         if (entry.disposed) fail('disposed', 'pack was unloaded');
         if (entry.timedOut) fail('timeout', 'request timed out');
-        requirePermission(packId);
+        requirePermission(packId, moduleId);
         if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
           fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
         }
-        const recheck = checkAuth(packId, auth, target.host);
+        const recheck = checkAuth(packId, moduleId, auth, target.host);
         if (!recheck.eligible) fail(recheck.reason, recheck.message);
         const headerValue = `${auth.prefix ?? ''}${value}`;
-        // Only printable ASCII may be sent. A stored value with non-ASCII
-        // characters (allowed at rest) cannot become a header byte string
-        // unambiguously, so it reads as unavailable rather than being
-        // mangled or letting Node throw with the value in its message.
+        // Only printable ASCII may be sent. Stored values are already
+        // restricted to printable ASCII (M4b) and `resolve` deletes older
+        // entries that are not, so this is defense in depth: anything else
+        // reads as unavailable rather than being mangled into header bytes
+        // or letting Node throw with the value in its message.
         if (!/^[\x20-\x7e]+$/.test(headerValue)) {
           fail('secret-unavailable', 'secret is unavailable');
         }
@@ -628,10 +652,10 @@ export function createModulePackNetwork(
   }
 
   return {
-    async fetch(packId, rawRequest) {
+    async fetch(packId, moduleId, rawRequest) {
       let authSpecified = false;
       try {
-        requirePermission(packId);
+        requirePermission(packId, moduleId);
         const request = validateNetworkFetchRequest(rawRequest);
         if (request === null) {
           fail('invalid-params', 'network.fetch params are invalid');
@@ -645,7 +669,7 @@ export function createModulePackNetwork(
           fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
         }
         if (request.auth !== undefined) {
-          const check = checkAuth(packId, request.auth, target.host);
+          const check = checkAuth(packId, moduleId, request.auth, target.host);
           if (!check.eligible) fail(check.reason, check.message);
         }
         if ((concurrentByPack.get(packId) ?? 0) >= NETWORK_MAX_CONCURRENT_PER_PACK) {
@@ -679,7 +703,7 @@ export function createModulePackNetwork(
           entry.controller.abort();
         }, timeoutMs);
         try {
-          const value = await fetchOnce(packId, request, entry);
+          const value = await fetchOnce(packId, moduleId, request, entry);
           return { ok: true, value };
         } finally {
           clearTimer(timer);

@@ -173,6 +173,7 @@ export class BrowserHost implements HostAPI {
 
   async modulePackNetworkFetch(
     _packId: string,
+    _moduleId: string,
     _request: ModulePackNetworkFetchRequest,
   ): Promise<ModulePackNetworkFetchResult> {
     return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
@@ -207,6 +208,7 @@ export class BrowserHost implements HostAPI {
 
   async modulePackSecretHas(
     _packId: string,
+    _moduleId: string,
     _secretId: string,
   ): Promise<ModulePackSecretHasResult> {
     return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };

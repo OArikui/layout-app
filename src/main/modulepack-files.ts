@@ -100,6 +100,15 @@ export interface ModulePackFilesOptions {
   readonly isServed: (packId: string) => boolean;
   readonly grantedPermissions: (packId: string) => readonly PackPermission[];
   /**
+   * Declared permissions of the calling module from the served snapshot
+   * (M4b); null when the pack is not served or the module is unknown.
+   * `files` must be declared here on top of the pack grant.
+   */
+  readonly modulePermissions: (
+    packId: string,
+    moduleId: string,
+  ) => readonly PackPermission[] | null;
+  /**
    * Native dialogs. `parent` is the IPC sender's window (opaque here so
    * this module stays Electron-free); production resolves it in ipc.ts.
    */
@@ -282,9 +291,13 @@ export function createModulePackFiles(
     }
   }
 
-  function requirePermission(packId: string): void {
-    if (!options.isServed(packId) || !options.grantedPermissions(packId).includes('files')) {
-      fail('permission-denied', 'files permission is not granted to this pack');
+  function requirePermission(packId: string, moduleId: string): void {
+    if (
+      !options.isServed(packId) ||
+      !options.grantedPermissions(packId).includes('files') ||
+      !(options.modulePermissions(packId, moduleId)?.includes('files') ?? false)
+    ) {
+      fail('permission-denied', 'files permission is not granted to this module');
     }
   }
 
@@ -409,6 +422,7 @@ export function createModulePackFiles(
    */
   async function runDialog<T>(
     packId: string,
+    moduleId: string,
     show: () => Promise<T>,
     isCancelled: (result: T) => boolean,
   ): Promise<T> {
@@ -427,7 +441,8 @@ export function createModulePackFiles(
     if (
       (generations.get(packId) ?? 0) !== generation ||
       !options.isServed(packId) ||
-      !options.grantedPermissions(packId).includes('files')
+      !options.grantedPermissions(packId).includes('files') ||
+      !(options.modulePermissions(packId, moduleId)?.includes('files') ?? false)
     ) {
       fail('disposed', 'pack was unloaded while the file dialog was open');
     }
@@ -444,6 +459,7 @@ export function createModulePackFiles(
     const title = sanitizeDialogTitle(request.dialogTitle);
     const result = await runDialog(
       packId,
+      moduleId,
       () =>
         options.showOpenDialog(
           {
@@ -491,6 +507,7 @@ export function createModulePackFiles(
     const title = sanitizeDialogTitle(request.dialogTitle);
     const result = await runDialog(
       packId,
+      moduleId,
       () =>
         options.showSaveDialog(
           {
@@ -663,7 +680,7 @@ export function createModulePackFiles(
         bytes = count;
       };
       try {
-        requirePermission(packId);
+        requirePermission(packId, moduleId);
         if (
           typeof rawRequest === 'object' &&
           rawRequest !== null &&

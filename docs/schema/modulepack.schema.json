@@ -143,6 +143,13 @@
           "type": "array",
           "maxItems": 32,
           "items": { "$ref": "#/$defs/settingSection" }
+        },
+        "permissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/permission" },
+          "description": "Per-module narrowing of the pack permissions (M4b); must be a subset of the pack permissions (validator-only rule). Omitted means the module inherits every pack permission."
         }
       }
     },

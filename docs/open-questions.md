@@ -574,3 +574,24 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   M4a-1/M4a-2), and whether `has`/status should attempt a decrypt to
   surface corrupt entries (they never decrypt, so a corrupt-but-parseable
   entry shows as set until injection deletes it).
+
+- 2027-01-02 (M4b): per-module permission narrowing implemented, closing
+  the M4a-2 per-module granularity item in its narrowing-only form
+  (ADR-0010 M4b notes), plus the M4a-2 review follow-ups (printable-ASCII
+  secret values, `secrets.has` 120/minute rate limit, injection threat
+  model in ADR-0010/module-api). Assumptions made where the design was
+  open: main derives each module's declared permissions from the served
+  registry snapshot (same snapshot rule as declared secrets), not a fresh
+  scan per call; the module id arrives over IPC as identity only (as it
+  already did for storage/files) and no renderer-supplied permission data
+  is trusted; the rate limit counts authorized calls in a trailing
+  minute and refused calls do not consume it; the module × permission
+  table is in Settings and the consent dialog but not yet in the import
+  confirmation; declarative manifest sections (keymap/settings) are not
+  additionally gated by a module's `commands`/`settings` declaration.
+  Still open: true per-module consent and a grants v2 format (0.5.0 or
+  later), per-module network/secrets host scopes, Basic authentication
+  and query/body injection, the real-machine DPAPI + real-API injection
+  check (manual-checklist M4a-1/M4a-2) and the M4b manual check, and
+  whether `has`/status should attempt a decrypt to surface corrupt
+  entries.

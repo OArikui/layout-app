@@ -177,6 +177,8 @@ function makeHarness(
   const controller = createModulePackFiles({
     isServed: (packId) => served.has(packId),
     grantedPermissions: (packId) => grants.get(packId) ?? [],
+    // Every module declares `files` except 'quiet' (M4b narrowing tests).
+    modulePermissions: (_packId, moduleId) => (moduleId === 'quiet' ? [] : ['files']),
     showOpenDialog: async (options) => {
       openOptions.push(options);
       const next = openQueue.shift() ?? { canceled: true, filePaths: [] };
@@ -310,6 +312,21 @@ describe('modulepack files (M3c-5)', () => {
     // No dialog was shown for the denied open/save attempts.
     expect(h.openOptions).toHaveLength(1);
     expect(h.saveOptions).toHaveLength(0);
+  });
+
+  it('denies a module that does not declare files even when the pack is granted (M4b)', async () => {
+    const h = makeHarness();
+    h.fs.addFile('/work/notes.txt', 'x');
+    h.openQueue.push({ canceled: false, filePaths: ['/work/notes.txt'] });
+    // 'quiet' declares no permissions; no dialog is shown for it.
+    expect(reasonOf(await h.operate('acme.files', 'quiet', { op: 'open' }))).toBe(
+      'permission-denied',
+    );
+    expect(h.openOptions).toHaveLength(0);
+    // The sibling module declaring `files` is unaffected.
+    const opened = await h.open();
+    expect(opened.ok).toBe(true);
+    expect(h.openOptions).toHaveLength(1);
   });
 
   it('rejects handles of another pack or module and wrong-mode use', async () => {

@@ -125,6 +125,14 @@ export interface ModulePackModule {
   shortcut?: string;
   keymap?: ModulePackKeyBinding[];
   settings?: ModuleSettingSection[];
+  /**
+   * Per-module narrowing of the pack permissions (M4b): when present it must
+   * be a subset of the pack `permissions`, and the module may use only these.
+   * Omitted means the module inherits every pack permission. Consent stays
+   * pack-wide, so narrowing never needs re-consent. Host scopes (network /
+   * secrets) stay pack-wide; there is no per-module host list.
+   */
+  permissions?: PackPermission[];
 }
 
 export interface ModulePackNetwork {
@@ -672,7 +680,12 @@ function validateModule(ctx: ValidateContext, value: unknown, path: string): Mod
     fail(ctx, path, 'shape', 'Expected a module object');
     return { hasShortcut: false };
   }
-  checkKnownFields(value, ['id', 'title', 'entry', 'shortcut', 'keymap', 'settings'], path, ctx.errors);
+  checkKnownFields(
+    value,
+    ['id', 'title', 'entry', 'shortcut', 'keymap', 'settings', 'permissions'],
+    path,
+    ctx.errors,
+  );
   if (!('id' in value)) {
     fail(ctx, `${path}.id`, 'missing', 'Missing module id');
   } else if (!isValidModuleId(value.id)) {
@@ -699,6 +712,11 @@ function validateModule(ctx: ValidateContext, value: unknown, path: string): Mod
   }
   if (value.keymap !== undefined) validateKeymap(ctx, value.keymap, `${path}.keymap`);
   if (value.settings !== undefined) validateSettings(ctx, value.settings, `${path}.settings`);
+  // Shape only here; the subset-of-pack rule needs the pack declaration and
+  // is checked by validateModulePack once both sides are read.
+  if (value.permissions !== undefined) {
+    validatePermissions(ctx, value.permissions, `${path}.permissions`);
+  }
   return { hasShortcut };
 }
 
@@ -1177,6 +1195,39 @@ export function validateModulePack(raw: unknown): ModulePackValidationResult {
     validateAssets(ctx, raw.assets, 'assets', conflicts);
   }
   if (raw.permissions !== undefined) validatePermissions(ctx, raw.permissions, 'permissions');
+  // Per-module permissions may only narrow the pack declaration (M4b).
+  // Compared against the valid entries of the pack list, so a malformed pack
+  // declaration reports its own errors without masking the subset rule.
+  const packDeclared = new Set<string>(
+    Array.isArray(raw.permissions)
+      ? raw.permissions.filter(
+          (entry): entry is string =>
+            typeof entry === 'string' &&
+            (PACK_PERMISSIONS as readonly string[]).includes(entry),
+        )
+      : [],
+  );
+  if (Array.isArray(raw.modules)) {
+    for (let i = 0; i < raw.modules.length; i += 1) {
+      const mod = raw.modules[i];
+      if (!isRecord(mod) || !Array.isArray(mod.permissions)) continue;
+      for (let j = 0; j < mod.permissions.length; j += 1) {
+        const entry = mod.permissions[j];
+        if (
+          typeof entry === 'string' &&
+          (PACK_PERMISSIONS as readonly string[]).includes(entry) &&
+          !packDeclared.has(entry)
+        ) {
+          fail(
+            ctx,
+            `modules[${i}].permissions[${j}]`,
+            'invalid-permission',
+            `Module permission "${entry}" is not declared by the pack`,
+          );
+        }
+      }
+    }
+  }
   validateNetwork(ctx, raw, Array.isArray(raw.permissions) && raw.permissions.includes('network'));
   validateSecrets(
     ctx,
@@ -1288,4 +1339,48 @@ export function secretIdsToKeep(
     }
   }
   return keep;
+}
+
+/**
+ * Permissions one module declares (M4b): its own `permissions` when present,
+ * otherwise the pack declaration (inheritance). Assumes a validated
+ * manifest, where the module list is a subset of the pack list.
+ */
+export function moduleDeclaredPermissions(
+  manifest: ModulePackManifest,
+  mod: ModulePackModule,
+): PackPermission[] {
+  return [...(mod.permissions ?? manifest.permissions ?? [])];
+}
+
+/**
+ * Effective permissions of one module: declared (module ?? pack) intersected
+ * with the granted pack permissions. Consent is pack-wide, so the grant side
+ * never widens a module past its declaration.
+ */
+export function effectiveModulePermissions(
+  manifest: ModulePackManifest,
+  mod: ModulePackModule,
+  granted: readonly PackPermission[],
+): PackPermission[] {
+  return moduleDeclaredPermissions(manifest, mod).filter((permission) =>
+    granted.includes(permission),
+  );
+}
+
+/**
+ * Pack permissions no module uses (M4b over-declaration diagnostic). A
+ * module that omits `permissions` inherits the whole pack set, so its
+ * presence suppresses the diagnostic entirely; only when every module
+ * declares a narrower set can a pack permission be unused.
+ */
+export function unusedPackPermissions(manifest: ModulePackManifest): PackPermission[] {
+  const packPermissions = manifest.permissions ?? [];
+  if (packPermissions.length === 0) return [];
+  if (manifest.modules.some((mod) => mod.permissions === undefined)) return [];
+  const used = new Set<PackPermission>();
+  for (const mod of manifest.modules) {
+    for (const permission of mod.permissions ?? []) used.add(permission);
+  }
+  return packPermissions.filter((permission) => !used.has(permission));
 }

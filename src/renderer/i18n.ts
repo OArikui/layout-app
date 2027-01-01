@@ -376,6 +376,17 @@ const ja = {
   'settings.modulepacks.permission.files': 'ユーザーが選んだファイルの読み書き（選択ダイアログ経由のみ）',
   'settings.modulepacks.permission.secrets':
     'シークレットを保管し、宣言ホストへの通信にのみ使用（pack自身は値を読めません）',
+  'settings.modulepacks.modulePermissions': 'モジュール別権限',
+  'settings.modulepacks.modulePermissionsInherit':
+    '権限を省略したモジュールはパックの全権限を継承します。',
+  'settings.modulepacks.permissionShort.commands': 'コマンド',
+  'settings.modulepacks.permissionShort.settings': '設定',
+  'settings.modulepacks.permissionShort.storage': 'ストレージ',
+  'settings.modulepacks.permissionShort.network': 'ネットワーク',
+  'settings.modulepacks.permissionShort.files': 'ファイル',
+  'settings.modulepacks.permissionShort.secrets': 'シークレット',
+  'settings.modulepacks.permissionGranted': '許可',
+  'settings.modulepacks.permissionNotGranted': '許可なし',
   'settings.modulepacks.secrets': 'シークレット',
   'settings.modulepacks.secretsHosts': '送信先ホスト',
   'settings.modulepacks.secretsSet': '設定済み',
@@ -393,7 +404,7 @@ const ja = {
   'settings.modulepacks.secretsCleared': 'シークレットを削除しました。',
   'settings.modulepacks.secretsSaveFailed': 'シークレットを保存できませんでした。',
   'settings.modulepacks.secretsClearFailed': 'シークレットを削除できませんでした。',
-  'settings.modulepacks.secretsInvalid': '値が不正です（1〜4096文字、制御文字なし）。',
+  'settings.modulepacks.secretsInvalid': '値が不正です（1〜4096文字、印字可能なASCII文字のみ）。',
   'settings.modulepacks.consent.secretsNote':
     'シークレットの追加、または送信先ホストの拡大には、再度同意が必要です。値は設定画面でのみ入力でき、pack自身は読み取れません。',
   'settings.modulepacks.import.secrets': 'シークレット',
@@ -828,6 +839,17 @@ const en: Record<Key, string> = {
     'Read/write user-chosen files (via the file picker only)',
   'settings.modulepacks.permission.secrets':
     'Store secrets and use them only for traffic to declared hosts (the pack itself cannot read the values)',
+  'settings.modulepacks.modulePermissions': 'Per-module permissions',
+  'settings.modulepacks.modulePermissionsInherit':
+    'Modules that omit permissions inherit every pack permission.',
+  'settings.modulepacks.permissionShort.commands': 'Commands',
+  'settings.modulepacks.permissionShort.settings': 'Settings',
+  'settings.modulepacks.permissionShort.storage': 'Storage',
+  'settings.modulepacks.permissionShort.network': 'Network',
+  'settings.modulepacks.permissionShort.files': 'Files',
+  'settings.modulepacks.permissionShort.secrets': 'Secrets',
+  'settings.modulepacks.permissionGranted': 'granted',
+  'settings.modulepacks.permissionNotGranted': 'not granted',
   'settings.modulepacks.secrets': 'Secrets',
   'settings.modulepacks.secretsHosts': 'Destination hosts',
   'settings.modulepacks.secretsSet': 'Set',
@@ -846,7 +868,7 @@ const en: Record<Key, string> = {
   'settings.modulepacks.secretsSaveFailed': 'Could not save the secret.',
   'settings.modulepacks.secretsClearFailed': 'Could not delete the secret.',
   'settings.modulepacks.secretsInvalid':
-    'Invalid value (1-4096 characters, no control characters).',
+    'Invalid value (1-4096 characters, printable ASCII only).',
   'settings.modulepacks.consent.secretsNote':
     'Adding a secret or widening its destination hosts requires consent again. Values are entered only in Settings and the pack itself cannot read them.',
   'settings.modulepacks.import.secrets': 'Secrets',

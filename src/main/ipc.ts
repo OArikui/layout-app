@@ -136,6 +136,7 @@ export interface IpcDependencies {
   readonly deleteModulePackData?: (packId: string) => Promise<ModulePackDeleteDataResult>;
   readonly modulePackNetworkFetch?: (
     packId: string,
+    moduleId: string,
     request: ModulePackNetworkFetchRequest,
   ) => Promise<ModulePackNetworkFetchResult>;
   readonly modulePackFiles?: (
@@ -156,6 +157,7 @@ export interface IpcDependencies {
   ) => Promise<ModulePackSecretWriteResult>;
   readonly modulePackSecretHas?: (
     packId: string,
+    moduleId: string,
     secretId: string,
   ) => Promise<ModulePackSecretHasResult>;
   /** Only true when the app was launched by the E2E harness. */
@@ -431,16 +433,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     return deleteData(id);
   });
 
-  handle(IPC_CHANNELS.modulePackNetworkFetch, (_event, packId, request, ...extra) => {
-    if (extra.length > 0) throw new TypeError('modulePackNetworkFetch takes two arguments');
+  handle(IPC_CHANNELS.modulePackNetworkFetch, (_event, packId, moduleId, request, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackNetworkFetch takes three arguments');
     const id = requireString(packId, 'packId');
+    const mod = requireString(moduleId, 'moduleId');
     const parsed = validateNetworkFetchRequest(request);
     if (parsed === null) throw new TypeError('network fetch request is invalid');
     const fetchPack = deps.modulePackNetworkFetch;
     if (!fetchPack) {
       return { ok: false, reason: 'unsupported', message: 'network fetch is unavailable' };
     }
-    return fetchPack(id, parsed);
+    return fetchPack(id, mod, parsed);
   });
 
   handle(IPC_CHANNELS.modulePackFiles, (event, packId, moduleId, request, ...extra) => {
@@ -500,17 +503,19 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
 
   // Pack-facing presence check (M4a-2): forwarded by the bridge for the
-  // caller's own pack instance. Main re-checks the live grant and the
-  // served declaration; only a boolean ever comes back.
-  handle(IPC_CHANNELS.modulePackSecretHas, (_event, packId, secretId, ...extra) => {
-    if (extra.length > 0) throw new TypeError('modulePackSecretHas takes two arguments');
+  // caller's own pack/module instance. Main re-checks the live grant, the
+  // module's declared permissions (M4b) and the served declaration; only a
+  // boolean ever comes back.
+  handle(IPC_CHANNELS.modulePackSecretHas, (_event, packId, moduleId, secretId, ...extra) => {
+    if (extra.length > 0) throw new TypeError('modulePackSecretHas takes three arguments');
     const id = requireString(packId, 'packId');
+    const mod = requireString(moduleId, 'moduleId');
     if (!isValidSecretId(secretId)) throw new TypeError('secretId is invalid');
     const has = deps.modulePackSecretHas;
     if (!has) {
       return { ok: false, reason: 'unsupported', message: 'secrets are unavailable' };
     }
-    return has(id, secretId);
+    return has(id, mod, secretId);
   });
 
   handle(IPC_CHANNELS.appMetrics, () => deps.getAppMetrics());

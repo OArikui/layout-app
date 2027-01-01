@@ -29,6 +29,8 @@ function validPack(
     name?: { ja: string; en: string };
     shortcutWarnings?: string[];
     permissions?: ('commands' | 'settings' | 'storage' | 'network' | 'files' | 'secrets')[];
+    /** Per-module narrowing for the calendar module (M4b); scratchpad inherits. */
+    calendarPermissions?: ('commands' | 'settings' | 'storage' | 'network' | 'files' | 'secrets')[];
     networkHosts?: string[];
     secrets?: Array<{ id: string; label: { ja: string; en: string }; hosts: string[] }>;
     storageBytes?: number;
@@ -60,6 +62,9 @@ function validPack(
           id: 'calendar',
           title: { ja: 'カレンダー', en: 'Calendar' },
           entry: 'modules/calendar.js',
+          ...(options.calendarPermissions !== undefined
+            ? { permissions: options.calendarPermissions }
+            : {}),
         },
       ],
       ...(permissions.length > 0 ? { permissions } : {}),
@@ -352,6 +357,73 @@ describe('module packs settings section', () => {
     expect(enRow.textContent).toContain('Commands, Settings');
     expect(enRow.textContent).toContain('Assets');
     expect(enRow.textContent).toContain('3');
+  });
+
+  it('shows the per-module permission table in pack detail and consent dialog (M4b)', async () => {
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: ['commands', 'storage', 'network'],
+            networkHosts: ['api.example.com'],
+            calendarPermissions: ['storage'],
+          }),
+        ],
+        warnings: [],
+      }),
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+
+    const cell = (root: ParentNode, moduleId: string, permission: string) =>
+      root.querySelector<HTMLElement>(
+        `[data-module-id="${moduleId}"][data-permission="${permission}"]`,
+      );
+    const table = row('acme.tools').querySelector('[data-modulepack-permission-table]');
+    expect(table).not.toBeNull();
+    expect(table?.textContent).toContain('モジュール別権限');
+    expect(table?.textContent).toContain('権限を省略したモジュールはパックの全権限を継承します');
+    // scratchpad inherits: every column granted. calendar narrowed to storage.
+    expect(cell(row('acme.tools'), 'scratchpad', 'network')?.dataset.granted).toBe('true');
+    expect(cell(row('acme.tools'), 'calendar', 'storage')?.dataset.granted).toBe('true');
+    expect(cell(row('acme.tools'), 'calendar', 'network')?.dataset.granted).toBe('false');
+    expect(cell(row('acme.tools'), 'calendar', 'commands')?.textContent).toBe('—');
+
+    // The consent dialog shows the same table.
+    row('acme.tools')
+      .querySelector<HTMLButtonElement>('[data-modulepack-consent-grant="acme.tools"]')
+      ?.click();
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[data-modulepack-consent-confirm]');
+    expect(dialog?.querySelector('[data-modulepack-permission-table]')).not.toBeNull();
+    expect(dialog !== null && cell(dialog, 'calendar', 'network')?.dataset.granted).toBe('false');
+    expect(dialog !== null && cell(dialog, 'scratchpad', 'commands')?.dataset.granted).toBe(
+      'true',
+    );
+    dialog?.querySelector<HTMLButtonElement>('[data-consent-confirm-cancel]')?.click();
+    await flush();
+    section.dispose();
+
+    // English labels.
+    setLang('en');
+    const enSection = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(enSection.el);
+    await flush();
+    await flush();
+    const enTable = row('acme.tools').querySelector('[data-modulepack-permission-table]');
+    expect(enTable?.textContent).toContain('Per-module permissions');
+    expect(enTable?.textContent).toContain(
+      'Modules that omit permissions inherit every pack permission.',
+    );
+    expect(enTable?.textContent).toContain('Network');
+    enSection.dispose();
   });
 
   it('shows import details and warnings, sends the token only after confirmation and requires restart', async () => {

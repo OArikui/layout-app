@@ -21,6 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Unset/unavailable secrets fail with `secret-unavailable`.
   `api.secrets.has(id)` reports presence for declared ids; no API returns
   a value.
+- Per-module permission narrowing (M4b): a module may declare
+  `modules[].permissions` as a subset of the pack permissions (omission
+  inherits all of them; anything outside the pack declaration makes the
+  manifest invalid). Consent stays pack-wide and narrowing needs no
+  re-consent. The bridge and main both enforce the module's effective
+  permissions, Settings and the consent dialog show a module × permission
+  table, and a scan warning flags pack permissions no module uses.
+  `api.secrets.has` is now rate limited to 120 calls/minute per pack
+  (`rate-limited`).
+
+### Changed
+
+- Secret values must be printable ASCII (1-4096 characters, no surrounding
+  whitespace), since a value is only ever sent as a header. Values stored
+  before this rule that are not printable ASCII are treated as unset and
+  deleted on first use.
 
 ## [0.3.0] - Unreleased
 

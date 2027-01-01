@@ -170,9 +170,20 @@ describe('module pack secrets store (M4a-1)', () => {
     });
   });
 
-  it('validates values: length, control characters, surrounding whitespace', async () => {
+  it('validates values: length, printable ASCII only, surrounding whitespace', async () => {
     const { secrets, text } = makeStore();
-    for (const value of ['', 'x'.repeat(4097), 'a\nb', 'a\tb', ' leading', 'trailing ']) {
+    for (const value of [
+      '',
+      'x'.repeat(4097),
+      'a\nb',
+      'a\tb',
+      ' leading',
+      'trailing ',
+      // Non-ASCII can never become a header byte string (M4b).
+      'caf\u00e9',
+      '\u30ad\u30fc',
+      'a\u007fb',
+    ]) {
       await expect(secrets.set('acme.tools', 'api_key', value)).resolves.toEqual({
         ok: false,
         reason: 'invalid-params',
@@ -183,7 +194,22 @@ describe('module pack secrets store (M4a-1)', () => {
       ok: true,
     });
     expect(isValidSecretValue('a b')).toBe(true);
+    expect(isValidSecretValue('~!@#$%^&*()_+-=[]{}|;:,.<>?/`')).toBe(true);
+    expect(isValidSecretValue('caf\u00e9')).toBe(false);
     expect(isValidSecretValue(42)).toBe(false);
+  });
+
+  it('deletes a pre-M4b non-ASCII entry on resolve, like an undecryptable one', async () => {
+    const { secrets, files, text } = makeStore();
+    // Seed ciphertext for a value stored before the printable-ASCII rule.
+    const cipher = fakeSafeStorage().encryptString('caf\u00e9-key');
+    files.set(
+      modulePackSecretsName('acme.tools'),
+      serializeModulePackSecrets({ api_key: Buffer.from(cipher).toString('base64') }),
+    );
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    expect(text()).toBeNull();
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);
   });
 
   it('treats a corrupt store file as unset and removes it', async () => {

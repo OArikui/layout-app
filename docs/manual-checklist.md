@@ -220,6 +220,16 @@ module layout and an invalid pack folder if checking diagnostics.
   if observable. Confirm the key appears in no pack-visible response,
   error, or log. Record the Electron and Node versions used for this
   check (header sending and `safeStorage` behavior depend on them).
+- [ ] **Per-module permission narrowing (M4b).** On the real Windows
+  machine, hand-place or import a pack with two modules where one declares
+  a narrower `permissions` subset (e.g. only `storage` in a
+  `network` + `secrets` + `storage` pack). Settings pack detail and the
+  consent dialog show the module × permission table with the narrowed
+  module's cells off (check ja and en). After granting and restarting, the
+  narrowed module's `network.fetch` and `api.secrets.has` fail with
+  `permission-denied` while its storage works, and the sibling module
+  keeps every pack permission. Entering a non-ASCII secret value in
+  Settings is refused with the printable-ASCII message.
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
       writes beyond each limit fail with `quota-exceeded` and existing data stays

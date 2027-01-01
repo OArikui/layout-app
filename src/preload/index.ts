@@ -173,10 +173,11 @@ const host: HostAPI = {
       IPC_CHANNELS.deleteModulePackData,
       packId,
     ) as Promise<ModulePackDeleteDataResult>,
-  modulePackNetworkFetch: (packId, request) =>
+  modulePackNetworkFetch: (packId, moduleId, request) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.modulePackNetworkFetch,
       packId,
+      moduleId,
       request,
     ) as Promise<ModulePackNetworkFetchResult>,
   modulePackFiles: (packId, moduleId, request) =>
@@ -205,10 +206,11 @@ const host: HostAPI = {
       packId,
       secretId,
     ) as Promise<ModulePackSecretWriteResult>,
-  modulePackSecretHas: (packId, secretId) =>
+  modulePackSecretHas: (packId, moduleId, secretId) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.modulePackSecretHas,
       packId,
+      moduleId,
       secretId,
     ) as Promise<ModulePackSecretHasResult>,
 

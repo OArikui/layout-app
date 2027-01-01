@@ -121,6 +121,34 @@ describe('module pack private storage (M3c-2)', () => {
     expect(await store.load(modulePackDataName('acme.tools'))).toBeNull();
   });
 
+  it('passes the module id to canAccess so narrowing denies one module only (M4b)', async () => {
+    const seen: Array<[string, string]> = [];
+    const storage = createModulePackStorage({
+      store,
+      queue: createModulePackQueue(),
+      // Mirrors the main wiring: pack granted, but 'quiet' does not
+      // declare `storage` in the served snapshot.
+      canAccess: (packId, moduleId) => {
+        seen.push([packId, moduleId]);
+        return moduleId !== 'quiet';
+      },
+      setTimer: (fn) => {
+        timers.push(fn);
+        return timers.length;
+      },
+      clearTimer: () => undefined,
+      warn: (message) => warnings.push(message),
+    });
+    await expect(
+      storage.operate('acme.tools', 'quiet', { op: 'set', key: 'a', value: 1 }),
+    ).resolves.toEqual({ ok: false, reason: 'permission-denied' });
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 1 }),
+    ).resolves.toEqual({ ok: true, value: null });
+    expect(seen).toContainEqual(['acme.tools', 'quiet']);
+    expect(seen).toContainEqual(['acme.tools', 'panel']);
+  });
+
   it('enforces key, value, key-count and pack quotas without corrupting data', async () => {
     const storage = makeStorage();
     await expect(

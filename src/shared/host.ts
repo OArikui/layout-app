@@ -110,11 +110,13 @@ export interface HostAPI {
   deleteModulePackData(packId: string): Promise<ModulePackDeleteDataResult>;
   /**
    * One main-proxied HTTPS request for a running module (M3c-4). Main checks
-   * the live grant and granted hosts; the renderer only forwards the bridge
-   * request for its own pack instance.
+   * the live grant, granted hosts and the module's declared permissions
+   * (M4b); the renderer only forwards the bridge request for its own
+   * pack/module instance.
    */
   modulePackNetworkFetch(
     packId: string,
+    moduleId: string,
     request: ModulePackNetworkFetchRequest,
   ): Promise<ModulePackNetworkFetchResult>;
   /**
@@ -144,10 +146,15 @@ export interface HostAPI {
   modulePackSecretClear(packId: string, secretId: string): Promise<ModulePackSecretWriteResult>;
   /**
    * Pack-facing secret presence (M4a-2, bridge `secrets.has`). Main checks
-   * the live `secrets` grant and the served declaration; an undeclared id
-   * is `invalid-params` and no value is ever returned.
+   * the live `secrets` grant, the module's declared permissions (M4b) and
+   * the served declaration; an undeclared id is `invalid-params`, calls are
+   * rate limited per pack, and no value is ever returned.
    */
-  modulePackSecretHas(packId: string, secretId: string): Promise<ModulePackSecretHasResult>;
+  modulePackSecretHas(
+    packId: string,
+    moduleId: string,
+    secretId: string,
+  ): Promise<ModulePackSecretHasResult>;
 
   /** Storage resolution for the settings dialog (T13). */
   storageInfo(): Promise<StorageInfo>;

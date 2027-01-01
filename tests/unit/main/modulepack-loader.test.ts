@@ -359,6 +359,56 @@ describe('scanModulePacks', () => {
     );
   });
 
+  it('warns about pack permissions no module uses, unless a module inherits (M4b)', async () => {
+    const modules = (panelPermissions: string[] | undefined) => [
+      {
+        id: 'scratchpad',
+        title: { ja: 'x', en: 'x' },
+        entry: 'modules/scratchpad.js',
+        ...(panelPermissions === undefined ? {} : { permissions: panelPermissions }),
+      },
+      {
+        id: 'quiet',
+        title: { ja: 'x', en: 'x' },
+        entry: 'modules/quiet.js',
+        permissions: ['storage'],
+      },
+    ];
+    const entries = {
+      'modules/scratchpad.js': ENTRY_CONTENT,
+      'modules/quiet.js': ENTRY_CONTENT,
+    };
+    // Every module narrows and none uses `network`: over-declared.
+    await writePack(
+      'acme.over',
+      manifestFor('acme.over', {
+        permissions: ['storage', 'network'],
+        network: { hosts: ['api.example.com'] },
+        modules: modules(['storage']),
+      }),
+      { entries },
+    );
+    // An inheriting module uses the whole pack set: no warning.
+    await writePack(
+      'acme.inherit',
+      manifestFor('acme.inherit', {
+        permissions: ['storage', 'network'],
+        network: { hosts: ['api.example.com'] },
+        modules: modules(undefined),
+      }),
+      { entries },
+    );
+    const scan = await scanModulePacks(root);
+    const over = scan.packs.find((pack) => pack.dirName === 'acme.over');
+    const inherit = scan.packs.find((pack) => pack.dirName === 'acme.inherit');
+    expect(over?.status).toBe('ok');
+    expect(over?.warnings).toHaveLength(1);
+    expect(over?.warnings[0]).toContain('"network"');
+    expect(over?.warnings[0]).toContain('no module uses');
+    expect(inherit?.status).toBe('ok');
+    expect(inherit?.warnings).toEqual([]);
+  });
+
   it('disables only colliding shortcuts with warnings against built-ins, globals and earlier packs', async () => {
     await writePack('acme.tools', manifestFor('acme.tools', {
       modules: [

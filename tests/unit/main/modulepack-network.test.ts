@@ -41,6 +41,12 @@ function makeNetwork(overrides: Partial<ModulePackNetworkOptions> = {}) {
   const network = createModulePackNetwork({
     isServed: () => true,
     grantedPermissions: (): PackPermission[] => ['network'],
+    // 'panel' declares everything; any other module id declares nothing,
+    // so per-module narrowing tests can use a sibling id (M4b).
+    modulePermissions: (_packId, moduleId): PackPermission[] =>
+      moduleId === 'panel'
+        ? ['commands', 'settings', 'storage', 'network', 'files', 'secrets']
+        : [],
     grantedHosts: () => ['api.example.com', 'other.example.com'],
     appVersion: '0.2.0',
     resolve: async () => [{ address: '93.184.216.34', family: 4 }],
@@ -183,7 +189,7 @@ describe('validateNetworkFetchRequest', () => {
 describe('createModulePackNetwork', () => {
   it('fetches a granted host pinned to the validated IP', async () => {
     const { network, requests, logs } = makeNetwork();
-    const result = await network.fetch('acme.network', {
+    const result = await network.fetch('acme.network', 'panel', {
       url: 'https://api.example.com/v1/items?q=secret',
       headers: { Authorization: 'Bearer token' },
     });
@@ -227,7 +233,7 @@ describe('createModulePackNetwork', () => {
     ]) {
       const { network } = makeNetwork({ resolve, ...overrides });
       await expect(
-        network.fetch('acme.network', { url: 'https://api.example.com/' }),
+        network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
       ).resolves.toMatchObject({ ok: false, reason: 'permission-denied' });
     }
     expect(resolve).not.toHaveBeenCalled();
@@ -236,16 +242,16 @@ describe('createModulePackNetwork', () => {
   it('rejects ungranted hosts and malformed URLs distinctly', async () => {
     const { network, requests } = makeNetwork();
     await expect(
-      network.fetch('acme.network', { url: 'https://evil.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://evil.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
     await expect(
-      network.fetch('acme.network', { url: 'https://sub.api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://sub.api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
     await expect(
-      network.fetch('acme.network', { url: 'http://api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'http://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'invalid-params' });
     await expect(
-      network.fetch('acme.network', { url: 'https://user@api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://user@api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'invalid-params' });
     expect(requests).toHaveLength(0);
   });
@@ -262,7 +268,7 @@ describe('createModulePackNetwork', () => {
     ]) {
       const { network, requests } = makeNetwork({ resolve: async () => addresses });
       await expect(
-        network.fetch('acme.network', { url: 'https://api.example.com/' }),
+        network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
       ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
       expect(requests).toHaveLength(0);
     }
@@ -275,7 +281,7 @@ describe('createModulePackNetwork', () => {
       },
     }).network;
     await expect(
-      dnsFail.fetch('acme.network', { url: 'https://api.example.com/' }),
+      dnsFail.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
     const tlsFail = makeNetwork({
       transport: async () => {
@@ -283,7 +289,7 @@ describe('createModulePackNetwork', () => {
       },
     }).network;
     await expect(
-      tlsFail.fetch('acme.network', { url: 'https://api.example.com/' }),
+      tlsFail.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
   });
 
@@ -302,7 +308,7 @@ describe('createModulePackNetwork', () => {
       return response({ body: bodyOf('landed') });
     };
     const { network } = makeNetwork({ transport });
-    const result = await network.fetch('acme.network', {
+    const result = await network.fetch('acme.network', 'panel', {
       url: 'https://api.example.com/start',
       method: 'POST',
       body: 'payload',
@@ -334,7 +340,7 @@ describe('createModulePackNetwork', () => {
       return response();
     };
     const { network } = makeNetwork({ transport });
-    await network.fetch('acme.network', {
+    await network.fetch('acme.network', 'panel', {
       url: 'https://api.example.com/start',
       method: 'POST',
       body: 'payload',
@@ -350,7 +356,7 @@ describe('createModulePackNetwork', () => {
         }),
     }).network;
     await expect(
-      escape.fetch('acme.network', { url: 'https://api.example.com/' }),
+      escape.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
   });
 
@@ -367,7 +373,7 @@ describe('createModulePackNetwork', () => {
       },
     });
     await expect(
-      network.fetch('acme.network', { url: 'https://api.example.com/loop' }),
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/loop' }),
     ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
     expect(calls).toBe(6);
   });
@@ -385,13 +391,13 @@ describe('createModulePackNetwork', () => {
         }),
     }).network;
     await expect(
-      big.fetch('acme.network', { url: 'https://api.example.com/' }),
+      big.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
 
     const cookie = makeNetwork({
       transport: async () => response({ headers: { 'set-cookie': ['a=b', 'c=d'], 'x-ok': '1' } }),
     }).network;
-    const result = await cookie.fetch('acme.network', {
+    const result = await cookie.fetch('acme.network', 'panel', {
       url: 'https://api.example.com/',
     });
     expect(result).toMatchObject({ ok: true, value: { headers: { 'x-ok': '1' } } });
@@ -408,10 +414,10 @@ describe('createModulePackNetwork', () => {
     };
     const { network } = makeNetwork({ transport: hanging });
     const pending = Array.from({ length: 4 }, () =>
-      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     );
     await expect(
-      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'rate-limited' });
     release?.();
     await Promise.all(pending);
@@ -430,11 +436,11 @@ describe('createModulePackNetwork', () => {
     const globalPending: Array<Promise<unknown>> = [];
     for (const packId of ['a.pack', 'b.pack', 'c.pack', 'd.pack']) {
       for (let i = 0; i < 4; i += 1) {
-        globalPending.push(globalNet.fetch(packId, { url: 'https://api.example.com/' }));
+        globalPending.push(globalNet.fetch(packId, 'panel', { url: 'https://api.example.com/' }));
       }
     }
     await expect(
-      globalNet.fetch('e.pack', { url: 'https://api.example.com/' }),
+      globalNet.fetch('e.pack', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'rate-limited' });
     releaseGlobal?.();
     await Promise.all(globalPending);
@@ -442,14 +448,14 @@ describe('createModulePackNetwork', () => {
     let now = 0;
     const rated = makeNetwork({ now: () => now }).network;
     for (let i = 0; i < 60; i += 1) {
-      await rated.fetch('acme.network', { url: 'https://api.example.com/' });
+      await rated.fetch('acme.network', 'panel', { url: 'https://api.example.com/' });
     }
     await expect(
-      rated.fetch('acme.network', { url: 'https://api.example.com/' }),
+      rated.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'rate-limited' });
     now += 60_000;
     await expect(
-      rated.fetch('acme.network', { url: 'https://api.example.com/' }),
+      rated.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: true });
   });
 
@@ -466,7 +472,7 @@ describe('createModulePackNetwork', () => {
           request.signal.addEventListener('abort', () => reject(new Error('aborted')));
         }),
     });
-    const pending = network.fetch('acme.network', {
+    const pending = network.fetch('acme.network', 'panel', {
       url: 'https://api.example.com/',
       timeoutMs: 1000,
     });
@@ -482,7 +488,7 @@ describe('createModulePackNetwork', () => {
           request.signal.addEventListener('abort', () => reject(new Error('aborted')));
         }),
     });
-    const pending = network.fetch('acme.network', { url: 'https://api.example.com/' });
+    const pending = network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' });
     await vi.waitFor(() => undefined);
     network.abortPack('acme.network');
     await expect(pending).resolves.toMatchObject({ ok: false, reason: 'disposed' });
@@ -504,14 +510,14 @@ describe('createModulePackNetwork', () => {
       },
     });
     await expect(
-      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'permission-denied' });
   });
   it('abortPack also settles a hung DNS lookup', async () => {
     const { network } = makeNetwork({
       resolve: () => new Promise(() => undefined),
     });
-    const pending = network.fetch('acme.network', { url: 'https://api.example.com/' });
+    const pending = network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' });
     network.abortPack('acme.network');
     await expect(pending).resolves.toMatchObject({ ok: false, reason: 'disposed' });
   });
@@ -538,7 +544,7 @@ describe('secret injection (M4a-2)', () => {
 
   it('injects prefix + value just before sending, nowhere else', async () => {
     const { network, requests, logs, resolveSecret } = makeAuthNetwork();
-    const result = await network.fetch('acme.secrets', authRequest);
+    const result = await network.fetch('acme.secrets', 'panel', authRequest);
     expect(result).toMatchObject({ ok: true, value: { status: 200, body: 'hello' } });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers['Authorization']).toBe(`Bearer ${FAKE_SECRET}`);
@@ -550,7 +556,7 @@ describe('secret injection (M4a-2)', () => {
 
   it('injects without a prefix into a custom header', async () => {
     const { network, requests } = makeAuthNetwork();
-    await network.fetch('acme.secrets', {
+    await network.fetch('acme.secrets', 'panel', {
       url: 'https://api.example.com/',
       auth: { secret: 'api_key', header: 'X-Api-Key' },
     });
@@ -562,7 +568,7 @@ describe('secret injection (M4a-2)', () => {
     const { network, requests, resolveSecret } = makeAuthNetwork();
     // other.example.com is a granted network host, but not a secret host.
     await expect(
-      network.fetch('acme.secrets', { ...authRequest, url: 'https://other.example.com/' }),
+      network.fetch('acme.secrets', 'panel', { ...authRequest, url: 'https://other.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
     expect(requests).toHaveLength(0);
     expect(resolveSecret).not.toHaveBeenCalled();
@@ -576,7 +582,7 @@ describe('secret injection (M4a-2)', () => {
       ],
     });
     await expect(
-      shrunkDeclared.network.fetch('acme.secrets', {
+      shrunkDeclared.network.fetch('acme.secrets', 'panel', {
         ...authRequest,
         url: 'https://other.example.com/',
       }),
@@ -588,7 +594,7 @@ describe('secret injection (M4a-2)', () => {
       ],
     });
     await expect(
-      shrunkGrant.network.fetch('acme.secrets', {
+      shrunkGrant.network.fetch('acme.secrets', 'panel', {
         ...authRequest,
         url: 'https://other.example.com/',
       }),
@@ -601,16 +607,16 @@ describe('secret injection (M4a-2)', () => {
     const noPermission = makeAuthNetwork({
       grantedPermissions: (): PackPermission[] => ['network'],
     });
-    await expect(noPermission.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject(
+    await expect(noPermission.network.fetch('acme.secrets', 'panel', authRequest)).resolves.toMatchObject(
       { ok: false, reason: 'permission-denied' },
     );
     const undeclared = makeAuthNetwork({ declaredSecrets: () => [] });
-    await expect(undeclared.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject({
+    await expect(undeclared.network.fetch('acme.secrets', 'panel', authRequest)).resolves.toMatchObject({
       ok: false,
       reason: 'invalid-params',
     });
     const ungranted = makeAuthNetwork({ grantedSecrets: () => [] });
-    await expect(ungranted.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject({
+    await expect(ungranted.network.fetch('acme.secrets', 'panel', authRequest)).resolves.toMatchObject({
       ok: false,
       reason: 'permission-denied',
     });
@@ -641,7 +647,7 @@ describe('secret injection (M4a-2)', () => {
       return response({ body: bodyOf('landed') });
     };
     const { network, resolveSecret } = makeAuthNetwork({ transport });
-    const result = await network.fetch('acme.secrets', {
+    const result = await network.fetch('acme.secrets', 'panel', {
       url: 'https://api.example.com/start',
       auth: { secret: 'api_key', header: 'X-Api-Key' },
     });
@@ -657,7 +663,7 @@ describe('secret injection (M4a-2)', () => {
 
   it('reports unset/unavailable secrets as secret-unavailable without sending', async () => {
     const unset = makeAuthNetwork({ resolveSecret: async () => null });
-    const unsetResult = await unset.network.fetch('acme.secrets', authRequest);
+    const unsetResult = await unset.network.fetch('acme.secrets', 'panel', authRequest);
     expect(unsetResult).toMatchObject({ ok: false, reason: 'secret-unavailable' });
     expect(unset.requests).toHaveLength(0);
 
@@ -666,7 +672,7 @@ describe('secret injection (M4a-2)', () => {
         throw new Error(`decrypt failed for ${FAKE_SECRET}`);
       },
     });
-    const throwResult = await throwing.network.fetch('acme.secrets', authRequest);
+    const throwResult = await throwing.network.fetch('acme.secrets', 'panel', authRequest);
     expect(throwResult).toMatchObject({ ok: false, reason: 'secret-unavailable' });
     expect(JSON.stringify(throwResult)).not.toContain(FAKE_SECRET);
     expect(throwing.requests).toHaveLength(0);
@@ -676,7 +682,7 @@ describe('secret injection (M4a-2)', () => {
       grantedSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
       declaredSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
     });
-    await expect(noResolver.network.fetch('acme.secrets', authRequest)).resolves.toMatchObject({
+    await expect(noResolver.network.fetch('acme.secrets', 'panel', authRequest)).resolves.toMatchObject({
       ok: false,
       reason: 'secret-unavailable',
     });
@@ -687,7 +693,7 @@ describe('secret injection (M4a-2)', () => {
       const { network, requests } = makeAuthNetwork({
         resolveSecret: async () => value,
       });
-      const result = await network.fetch('acme.secrets', authRequest);
+      const result = await network.fetch('acme.secrets', 'panel', authRequest);
       expect(result).toMatchObject({ ok: false, reason: 'secret-unavailable' });
       expect(JSON.stringify(result)).not.toContain(value);
       expect(requests).toHaveLength(0);
@@ -700,7 +706,7 @@ describe('secret injection (M4a-2)', () => {
         throw new Error(`Invalid character in header content: Bearer ${FAKE_SECRET}`);
       },
     });
-    const result = await network.fetch('acme.secrets', authRequest);
+    const result = await network.fetch('acme.secrets', 'panel', authRequest);
     expect(result).toEqual({ ok: false, reason: 'network-error', message: 'request failed' });
     expect(JSON.stringify(result)).not.toContain(FAKE_SECRET);
     expect(JSON.stringify(logs)).not.toContain(FAKE_SECRET);
@@ -709,7 +715,7 @@ describe('secret injection (M4a-2)', () => {
   it('rejects a pack header colliding with the injection header', async () => {
     const { network, requests, resolveSecret } = makeAuthNetwork();
     await expect(
-      network.fetch('acme.secrets', {
+      network.fetch('acme.secrets', 'panel', {
         ...authRequest,
         headers: { authorization: 'Bearer <redacted>' },
       }),
@@ -722,7 +728,7 @@ describe('secret injection (M4a-2)', () => {
     const { network, requests } = makeAuthNetwork({
       resolveSecret: () => new Promise<string | null>(() => undefined),
     });
-    const pending = network.fetch('acme.secrets', authRequest);
+    const pending = network.fetch('acme.secrets', 'panel', authRequest);
     await vi.waitFor(() => undefined);
     network.abortPack('acme.secrets');
     await expect(pending).resolves.toMatchObject({ ok: false, reason: 'disposed' });
@@ -739,7 +745,7 @@ describe('secret injection (M4a-2)', () => {
       clearTimer: () => undefined,
       resolveSecret: () => new Promise<string | null>(() => undefined),
     });
-    const pending = network.fetch('acme.secrets', { ...authRequest, timeoutMs: 1000 });
+    const pending = network.fetch('acme.secrets', 'panel', { ...authRequest, timeoutMs: 1000 });
     await vi.waitFor(() => expect(fire).toBeDefined());
     fire?.();
     await expect(pending).resolves.toMatchObject({ ok: false, reason: 'timeout' });
@@ -755,7 +761,7 @@ describe('secret injection (M4a-2)', () => {
         return FAKE_SECRET;
       },
     });
-    const revokedResult = await revoked.network.fetch('acme.secrets', authRequest);
+    const revokedResult = await revoked.network.fetch('acme.secrets', 'panel', authRequest);
     expect(revokedResult).toMatchObject({ ok: false, reason: 'permission-denied' });
     expect(JSON.stringify(revokedResult)).not.toContain(FAKE_SECRET);
     expect(revoked.requests).toHaveLength(0);
@@ -769,7 +775,7 @@ describe('secret injection (M4a-2)', () => {
       },
     });
     await expect(
-      hostRevoked.network.fetch('acme.secrets', authRequest),
+      hostRevoked.network.fetch('acme.secrets', 'panel', authRequest),
     ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
     expect(hostRevoked.requests).toHaveLength(0);
   });
@@ -796,7 +802,7 @@ describe('address fallback', () => {
       },
     });
     await expect(
-      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: true, value: { body: 'second' } });
     expect(seen).toEqual(['93.184.216.34', '93.184.216.35']);
   });
@@ -816,7 +822,7 @@ describe('address fallback', () => {
         },
       });
       await expect(
-        network.fetch('acme.network', { url: 'https://api.example.com/' }),
+        network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
       ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
       expect(calls).toBe(1);
     }
@@ -836,7 +842,7 @@ describe('address fallback', () => {
       },
     });
     await expect(
-      network.fetch('acme.network', { url: 'https://api.example.com/' }),
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
     expect(calls).toBe(4);
   });
@@ -862,7 +868,7 @@ describe('address fallback', () => {
         throw codedError('ECONNREFUSED');
       },
     });
-    const pending = network.fetch('acme.network', {
+    const pending = network.fetch('acme.network', 'panel', {
       url: 'https://api.example.com/',
       timeoutMs: 1000,
     });
@@ -976,6 +982,7 @@ describe('createHttpsTransport (real socket, local TLS server)', () => {
     const network = createModulePackNetwork({
       isServed: () => true,
       grantedPermissions: (): PackPermission[] => ['network', 'secrets'],
+      modulePermissions: (): PackPermission[] => ['network', 'secrets'],
       grantedHosts: () => ['api.example.com'],
       grantedSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
       declaredSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
@@ -985,7 +992,7 @@ describe('createHttpsTransport (real socket, local TLS server)', () => {
       transport,
       log: (entry) => logs.push(entry),
     });
-    const result = await network.fetch('acme.secrets', {
+    const result = await network.fetch('acme.secrets', 'panel', {
       url: 'https://api.example.com/redirect',
       auth: { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' },
     });
@@ -1005,5 +1012,57 @@ describe('createHttpsTransport (real socket, local TLS server)', () => {
     await expect(transport(transportRequest('other.example.com'))).rejects.toMatchObject({
       code: 'ERR_TLS_CERT_ALTNAME_INVALID',
     });
+  });
+});
+
+describe('per-module permissions (M4b)', () => {
+  it('denies a module that does not declare network even when the pack is granted', async () => {
+    const { network, requests } = makeNetwork();
+    // 'quiet' declares nothing in the harness; 'panel' declares everything.
+    await expect(
+      network.fetch('acme.network', 'quiet', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'permission-denied' });
+    expect(requests).toHaveLength(0);
+    // The sibling module is unaffected.
+    await expect(
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('denies an unknown module id (no declaration in the served snapshot)', async () => {
+    const { network, requests } = makeNetwork({ modulePermissions: () => null });
+    await expect(
+      network.fetch('acme.network', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'permission-denied' });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('needs the module to declare secrets for auth, not just network', async () => {
+    const resolveSecret = vi.fn(async () => 'sk-module-fake' as string | null);
+    const { network, requests } = makeNetwork({
+      grantedPermissions: (): PackPermission[] => ['network', 'secrets'],
+      // 'panel' declares network only; 'vault' declares both.
+      modulePermissions: (_packId, moduleId): PackPermission[] =>
+        moduleId === 'vault' ? ['network', 'secrets'] : ['network'],
+      grantedSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      declaredSecrets: () => [{ id: 'api_key', hosts: ['api.example.com'] }],
+      resolveSecret,
+    });
+    const auth = { secret: 'api_key', header: 'Authorization', prefix: 'Bearer ' };
+    // Plain fetch works for the network-only module...
+    await expect(
+      network.fetch('acme.secrets', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: true });
+    // ...but auth is permission-denied and the secret is never resolved.
+    await expect(
+      network.fetch('acme.secrets', 'panel', { url: 'https://api.example.com/', auth }),
+    ).resolves.toMatchObject({ ok: false, reason: 'permission-denied' });
+    expect(resolveSecret).not.toHaveBeenCalled();
+    // The sibling declaring secrets injects normally.
+    await expect(
+      network.fetch('acme.secrets', 'vault', { url: 'https://api.example.com/', auth }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(requests.at(-1)?.headers['Authorization']).toBe('Bearer ' + 'sk-module-fake');
   });
 });

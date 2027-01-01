@@ -41,6 +41,7 @@ import { createModulePackFiles } from './modulepack-files';
 import type { ModulePackFilesController } from './modulepack-files';
 import { createModulePackStorage } from './modulepack-storage';
 import { createModulePackSecrets } from './modulepack-secrets';
+import { createModulePackSecretHas } from './modulepack-secret-has';
 import { createQuitFallback, DEFAULT_HARD_EXIT_MS } from './quit-fallback';
 import {
   collectAppMetrics,
@@ -218,11 +219,15 @@ if (!primaryInstance) {
       store: dataStore,
       queue: modulePackQueue,
       // Served this launch (registry shrinks live on revoke/disable/
-      // uninstall/replace) and `storage` currently granted. Checked in
-      // main at call time; renderer-supplied permissions are never used.
-      canAccess: (packId) =>
+      // uninstall/replace), `storage` currently granted to the pack, and
+      // `storage` declared by the calling module in the served snapshot
+      // (M4b). Checked in main at call time; renderer-supplied permission
+      // data is never used.
+      canAccess: (packId, moduleId) =>
         modulePackRegistry?.has(packId) === true &&
-        modulePacks.currentGrantedPermissions(packId).includes('storage'),
+        modulePacks.currentGrantedPermissions(packId).includes('storage') &&
+        (modulePackRegistry?.modulePermissions(packId, moduleId)?.includes('storage') ??
+          false),
     });
     // E2E-only network stub seam (M4a-2): with LAYOUTAPP_E2E set, tests may
     // replace DNS/transport through the __layoutAppE2E global below (main
@@ -233,6 +238,9 @@ if (!primaryInstance) {
     modulePackNetwork = createModulePackNetwork({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
+      // Per-module narrowing (M4b) from the served snapshot.
+      modulePermissions: (packId, moduleId) =>
+        modulePackRegistry?.modulePermissions(packId, moduleId) ?? null,
       grantedHosts: (packId) => modulePacks.currentGrantedHosts(packId),
       // Secret injection (M4a-2): grant from the consent cache, declaration
       // from the served snapshot, value decrypted by the store just before
@@ -253,6 +261,9 @@ if (!primaryInstance) {
     modulePackFiles = createModulePackFiles({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
+      // Per-module narrowing (M4b) from the served snapshot.
+      modulePermissions: (packId, moduleId) =>
+        modulePackRegistry?.modulePermissions(packId, moduleId) ?? null,
       // Looked up on the dialog object at call time so e2e can stub it.
       showOpenDialog: (options, parent) => {
         const electronOptions: OpenDialogOptions = {
@@ -469,6 +480,18 @@ if (!primaryInstance) {
     };
     showExistingWindows = showAllWindows;
 
+    // Created once so the per-pack `secrets.has` rate limit (M4b) has
+    // stable state; the closures read the live registry/grant cache.
+    const modulePackSecretHas = createModulePackSecretHas({
+      isServed: (packId) => modulePackRegistry?.has(packId) === true,
+      grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
+      grantedSecrets: (packId) => modulePacks.currentGrantedSecrets(packId),
+      declaredSecrets: (packId) => modulePackRegistry?.declaredSecrets(packId) ?? [],
+      modulePermissions: (packId, moduleId) =>
+        modulePackRegistry?.modulePermissions(packId, moduleId) ?? null,
+      has: (packId, secretId) => modulePackSecrets.has(packId, secretId),
+    });
+
     registerIpcHandlers({
       store: dataStore,
       storage,
@@ -535,43 +558,11 @@ if (!primaryInstance) {
       modulePackSecretSet: (packId, secretId, value) =>
         modulePacks.secretSet(packId, secretId, value),
       modulePackSecretClear: (packId, secretId) => modulePacks.secretClear(packId, secretId),
-      // Pack-facing presence (M4a-2): served this launch, `secrets` live
-      // granted, and the id declared in the served snapshot. Undeclared
-      // ids are invalid-params; only a boolean ever returns.
-      modulePackSecretHas: async (packId, secretId) => {
-        if (
-          modulePackRegistry?.has(packId) !== true ||
-          !modulePacks.currentGrantedPermissions(packId).includes('secrets')
-        ) {
-          return {
-            ok: false as const,
-            reason: 'permission-denied' as const,
-            message: 'secrets permission is not granted to this pack',
-          };
-        }
-        const declared = modulePackRegistry.declaredSecrets(packId);
-        if (!declared.some((entry) => entry.id === secretId)) {
-          return {
-            ok: false as const,
-            reason: 'invalid-params' as const,
-            message: 'secret is not declared by this pack',
-          };
-        }
-        if (
-          !modulePacks
-            .currentGrantedSecrets(packId)
-            .some((entry) => entry.id === secretId)
-        ) {
-          return {
-            ok: false as const,
-            reason: 'permission-denied' as const,
-            message: 'secrets permission is not granted to this pack',
-          };
-        }
-        return { ok: true as const, value: await modulePackSecrets.has(packId, secretId) };
-      },
-      modulePackNetworkFetch: (packId, request) =>
-        modulePackNetwork?.fetch(packId, request) ??
+      // Pack-facing presence (M4a-2; module check + rate limit M4b): see
+      // modulepack-secret-has.ts. Only a boolean ever returns.
+      modulePackSecretHas,
+      modulePackNetworkFetch: (packId, moduleId, request) =>
+        modulePackNetwork?.fetch(packId, moduleId, request) ??
         Promise.resolve({
           ok: false as const,
           reason: 'unsupported' as const,
