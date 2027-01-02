@@ -21,6 +21,15 @@ export interface ModulePackGrant {
    * manifest cannot add a secret or widen its hosts without fresh consent.
    */
   secrets?: ModulePackSecretGrant[];
+  /**
+   * User-set per-module permission caps (D6, grants v2): module id -> the
+   * most that module may use, always a subset of `permissions`. A module
+   * with no entry inherits the whole pack grant; an empty array means no
+   * permissions (execution itself is still allowed). Absent when the user
+   * set no caps. Consent (`modulePackConsentFor`) stays pack-wide and
+   * ignores caps: capping a module never needs re-consent.
+   */
+  modules?: Record<string, PackPermission[]>;
   version: string;
   grantedAt: string;
 }

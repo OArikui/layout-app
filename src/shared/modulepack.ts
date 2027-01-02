@@ -1359,17 +1359,30 @@ export function moduleDeclaredPermissions(
 }
 
 /**
+ * User-set per-module permission caps from the grants file (D6):
+ * module id -> the most that module may use. A module with no entry
+ * inherits the whole pack grant; an empty array means no permissions
+ * (the module still runs). Caps only ever narrow.
+ */
+export type ModulePermissionCaps = Readonly<Record<string, readonly PackPermission[]>>;
+
+/**
  * Effective permissions of one module: declared (module ?? pack) intersected
- * with the granted pack permissions. Consent is pack-wide, so the grant side
- * never widens a module past its declaration.
+ * with the granted pack permissions and with the user's per-module cap
+ * (`moduleCap`, D6) when one is set. Consent is pack-wide, so neither the
+ * grant nor the cap ever widens a module past its declaration. Omitting
+ * `moduleCap` (or passing null) keeps the pre-D6 behavior.
  */
 export function effectiveModulePermissions(
   manifest: ModulePackManifest,
   mod: ModulePackModule,
   granted: readonly PackPermission[],
+  moduleCap?: readonly PackPermission[] | null,
 ): PackPermission[] {
-  return moduleDeclaredPermissions(manifest, mod).filter((permission) =>
-    granted.includes(permission),
+  return moduleDeclaredPermissions(manifest, mod).filter(
+    (permission) =>
+      granted.includes(permission) &&
+      (moduleCap === undefined || moduleCap === null || moduleCap.includes(permission)),
   );
 }
 

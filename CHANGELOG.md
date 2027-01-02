@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Per-module permission caps (D6): consent can now be narrowed per
+  module. A grant (grants file v2; v1 migrates on read) may carry
+  `modules: { <moduleId>: [...] }` caps — the most that module may use.
+  No entry inherits the pack grant, `[]` runs the module with no
+  permissions, and pack consent display is unchanged. Effective
+  permissions are declared ∩ pack grant ∩ cap, enforced in main's
+  registry snapshot. Caps survive re-grant/replacement (pruned to the
+  new pack grant) and `modulepack.grants.json` is documented as a
+  hand-editable host config (see `docs/module-api.md`); a cap beyond
+  the pack grant is rejected, never truncated.
 - Unique area names in headers: the module name, with duplicates in one
   workspace numbered `メモ`, `メモ (2)`, `メモ (3)`... Closing an area
   renumbers the rest with no gaps; names follow the display language and

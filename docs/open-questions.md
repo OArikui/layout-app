@@ -677,3 +677,34 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   hand-placed pack folders are only picked up by the Settings reload
   list, not live-registered; a pack whose apply fails mid-reconcile keeps
   the restart placeholder until the next change or launch.
+
+- 2027-01-02 (v0.5.0 stage 3, D6 change + D7): Tsugumi decided D6 is
+  changed — consent/permissions are per-module, settable from the host
+  config — and D7 is settled: a module that omits `permissions` inherits
+  every pack permission, with the existing module × permission table
+  footnote as the warning. Implemented as the core only (Settings GUI /
+  IPC integration follows separately): grants file v2 with optional
+  per-module caps `modules: { [moduleId]: PackPermission[] }` (no entry
+  = inherit the pack grant, `[]` = runs with no permissions), v1 files
+  migrate on read and are written back as v2, strict validation kept
+  (any malformed `modules` corrupts the whole file). Effective
+  permissions are declared ∩ pack grant ∩ cap in the registry snapshot
+  and in `effectiveModulePermissions` (new optional cap argument).
+  `modulepack.grants.json` is documented in `docs/module-api.md` as a
+  hand-editable host config; hand edits apply on the next list/restart.
+  Assumptions where the design was open: a cap beyond the pack grant is
+  rejected (`permission-not-granted`), never truncated, so the stored
+  cap always matches the request and stale UI/hand-edit mistakes surface
+  instead of silently changing meaning — the same rule makes such a
+  hand-edited file corrupt; caps live inside the pack grant, so setting
+  one before consent is `not-granted` (clearing is idempotent); caps
+  survive re-grant/replacement pruned to the new pack grant, keeping
+  entries that prune to `[]` so a restriction never silently becomes
+  inheritance; unknown module ids in the file are kept but inert, while
+  the controller API rejects them (`unknown-module`, verified by scan);
+  pack consent display (`modulePackConsentFor`) is unchanged. Still
+  open: the Settings GUI/IPC for caps (including live reconcile of
+  running instances after a cap change and the renderer boot passing
+  `moduleGrants` into `effectiveModulePermissions`), per-module
+  network/secrets host scopes, and whether caps should be settable
+  before pack consent (e.g. inside the consent dialog flow).

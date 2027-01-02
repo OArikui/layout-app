@@ -291,6 +291,23 @@ done after the release （リリース後でよい）.
 - [ ] **Unsafe input rejection.** Try an invalid archive/folder (path traversal, symlink/junction, encrypted
       or oversized entry, missing manifest/entry/asset, integrity mismatch): it is rejected with a localized error
       and no partial pack appears in `modulepacks`.
+- [ ] **Per-module permission caps (D6, v0.5.0必須).** With a consented
+      two-module pack (e.g. `commands` + `storage` + `network`), set one
+      module's cap to `storage` only and the other's to none (Settings
+      once integrated, or hand-edit `modulepack.grants.json` to grants
+      v2 with a `modules` map and restart): the capped module's storage
+      works while `network.fetch`/commands fail with `permission-denied`,
+      the empty-cap module still renders but every permission API is
+      denied, and the pack still shows 許可済み / Granted. Remove the cap
+      (or the `modules` entry) and confirm full pack permissions return
+      after reload/restart. Hand-edit a cap beyond the pack grant (or an
+      unknown permission): every pack shows consent required with one
+      warning and the raw file is kept as `modulepack.grants.bak.json`.
+      Start from a v1 grants file: consent survives, and after the next
+      grant change the file is written as `"version": 2`. Re-grant after
+      a version bump that drops a permission and confirm caps are kept,
+      pruned to the new grant. Check ja and en wording once the Settings
+      UI lands.
 ## Installer and uninstaller (packaged build)
 
 - [ ] **Localized installer text.** On an English and a Japanese Windows UI language, the Data

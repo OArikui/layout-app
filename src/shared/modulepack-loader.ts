@@ -43,7 +43,9 @@ export const MODULEPACK_STATE_VERSION = 1;
 export const MAX_MODULE_PACK_GRANTS = 64;
 export const MODULEPACK_GRANTS_DATA_NAME = 'modulepack.grants';
 export const MODULEPACK_GRANTS_BACKUP_DATA_NAME = 'modulepack.grants.bak';
-export const MODULEPACK_GRANTS_VERSION = 1;
+export const MODULEPACK_GRANTS_VERSION = 2;
+/** v1 grants files (no per-module caps) migrate to v2 on read (D6). */
+export const MODULEPACK_GRANTS_LEGACY_VERSION = 1;
 
 export type ModulePackLoadErrorCode =
   | ModulePackErrorCode
@@ -98,6 +100,13 @@ export interface ModulePackLoadResult {
   manifest?: ModulePackManifest;
   /** Declared-only permissions metadata (empty for invalid packs or none declared). */
   permissions: PackPermission[];
+  /**
+   * User-set per-module permission caps from the recorded grant (D6),
+   * filled in by the state controller like `consent`; absent in raw scan
+   * results and when the user set no caps. A module with no entry
+   * inherits the pack grant; an empty array means no permissions.
+   */
+  moduleGrants?: Record<string, PackPermission[]>;
   /** Number of declared assets only; asset paths and contents are never added here. */
   assetCount: number;
   errors: ModulePackLoadError[];
@@ -142,6 +151,28 @@ export type ModulePackSetConsentErrorReason =
 export type ModulePackSetConsentResult =
   | { ok: true }
   | { ok: false; reason: ModulePackSetConsentErrorReason };
+
+/**
+ * Why setting a per-module permission cap (D6) was refused. A cap beyond
+ * the pack grant is `permission-not-granted`, never silently truncated,
+ * so the stored cap always matches what was asked for.
+ */
+export type ModulePackSetModulePermissionsErrorReason =
+  | 'invalid-pack-id'
+  | 'builtin'
+  | 'unknown-pack'
+  | 'invalid-module-id'
+  | 'unknown-module'
+  | 'invalid-permission'
+  | 'permission-not-granted'
+  /** No pack grant exists yet; caps live inside the grant. */
+  | 'not-granted'
+  | 'write-failed'
+  | 'unsupported';
+
+export type ModulePackSetModulePermissionsResult =
+  | { ok: true }
+  | { ok: false; reason: ModulePackSetModulePermissionsErrorReason };
 
 export type ModulePackImportErrorReason =
   | 'cancelled'

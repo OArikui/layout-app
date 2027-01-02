@@ -2,8 +2,11 @@
  * Module pack enable/disable state and execution consent grants.
  *
  * `modulepack.state.json` stores disabled pack ids; `modulepack.grants.json`
- * stores explicit execution consent with the granted permissions and pack
- * version. Both live in the routed `modulepacks` category and no pack code is
+ * stores explicit execution consent with the granted permissions, pack
+ * version and optional user-set per-module permission caps (D6, grants
+ * v2; v1 files migrate on read). The grants file doubles as a hand-editable
+ * host config: edits are picked up by the next list()/restart. Both live
+ * in the routed `modulepacks` category and no pack code is
  * imported or executed. A corrupt or unknown-version file is backed up to
  * `<name>.bak.json` as raw text, conservative defaults apply (all packs
  * enabled, all packs unconsented), and one warning is reported.
@@ -13,6 +16,7 @@ import {
   MAX_MODULE_PACK_GRANTS,
   MODULEPACK_GRANTS_BACKUP_DATA_NAME,
   MODULEPACK_GRANTS_DATA_NAME,
+  MODULEPACK_GRANTS_LEGACY_VERSION,
   MODULEPACK_GRANTS_VERSION,
   MODULEPACK_STATE_BACKUP_DATA_NAME,
   MODULEPACK_STATE_DATA_NAME,
@@ -26,12 +30,15 @@ import type {
   ModulePackSecretWriteResult,
   ModulePackSetConsentResult,
   ModulePackSetEnabledResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackUnloadEvent,
 } from '../shared/modulepack-loader';
 import {
   declaredSecretGrants,
+  isValidModuleId,
   isValidPackId,
   isValidSemver,
+  MAX_PACK_MODULES,
   normalizeSecretGrants,
   PACK_PERMISSIONS,
   secretGrantsEqual,
@@ -139,14 +146,19 @@ export function serializeModulePackState(state: ModulePackState): string {
   return `${JSON.stringify({ version: MODULEPACK_STATE_VERSION, disabled: state.disabled }, null, 2)}\n`;
 }
 
-function parseGrant(value: unknown): ModulePackGrant | null {
+function parseGrant(value: unknown, fileVersion: number): ModulePackGrant | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort().join(',');
+  const keys = new Set(Object.keys(record));
+  // `modules` (per-module caps, D6) exists only in grants v2; a v1 grant
+  // carrying it is malformed, not a migration candidate.
+  const allowed = new Set(['grantedAt', 'permissions', 'version', 'hosts', 'secrets']);
+  if (fileVersion === MODULEPACK_GRANTS_VERSION) allowed.add('modules');
   if (
-    keys !== 'grantedAt,permissions,version' &&
-    keys !== 'grantedAt,hosts,permissions,version' &&
-    keys !== 'grantedAt,hosts,permissions,secrets,version'
+    ![...keys].every((key) => allowed.has(key)) ||
+    !keys.has('grantedAt') ||
+    !keys.has('permissions') ||
+    !keys.has('version')
   ) {
     return null;
   }
@@ -198,13 +210,91 @@ function parseGrant(value: unknown): ModulePackGrant | null {
   } else if ('secrets' in record) {
     return null;
   }
+  // Per-module caps (D6): a non-empty object of module id -> permission
+  // subset of the pack grant. An empty object is malformed (omit the
+  // field for "no caps"), as is any cap reaching past the pack grant:
+  // the file is hand-editable, so a typo must fail loudly (whole file
+  // corrupt, consent required) instead of silently widening or narrowing.
+  // Entry order is not significant; the result is normalized to module
+  // ids ascending with permissions in canonical order. Unknown module
+  // ids are kept (the module may return in a later pack version; until
+  // then the cap simply never applies).
+  let modules: Record<string, PackPermission[]> | undefined;
+  if ('modules' in record) {
+    const rawModules = record.modules;
+    if (typeof rawModules !== 'object' || rawModules === null || Array.isArray(rawModules)) {
+      return null;
+    }
+    const entries = Object.entries(rawModules as Record<string, unknown>);
+    if (entries.length === 0 || entries.length > MAX_PACK_MODULES) return null;
+    modules = {};
+    for (const [moduleId, rawCap] of entries.sort(([a], [b]) => (a < b ? -1 : 1))) {
+      if (!isValidModuleId(moduleId) || !Array.isArray(rawCap)) return null;
+      if (rawCap.length > PACK_PERMISSIONS.length) return null;
+      const capSeen = new Set<string>();
+      for (const item of rawCap) {
+        if (
+          typeof item !== 'string' ||
+          !(PACK_PERMISSIONS as readonly string[]).includes(item) ||
+          capSeen.has(item) ||
+          !permissions.includes(item as PackPermission)
+        ) {
+          return null;
+        }
+        capSeen.add(item);
+      }
+      Object.defineProperty(modules, moduleId, {
+        value: PACK_PERMISSIONS.filter((permission) => capSeen.has(permission)),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
   return {
     permissions,
     ...(hosts === undefined ? {} : { hosts }),
     ...(secrets === undefined ? {} : { secrets }),
+    ...(modules === undefined ? {} : { modules }),
     version: record.version,
     grantedAt: record.grantedAt,
   };
+}
+
+/** Deep copy of a grant's per-module caps (D6). */
+function copyModules(modules: Record<string, PackPermission[]>): Record<string, PackPermission[]> {
+  const copy: Record<string, PackPermission[]> = {};
+  for (const [moduleId, cap] of Object.entries(modules)) {
+    Object.defineProperty(copy, moduleId, {
+      value: [...cap],
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return copy;
+}
+
+/**
+ * Caps carried across a (re-)grant, pruned to the new pack permissions.
+ * Entries are kept even when pruning empties them: dropping the entry
+ * would silently turn "restricted" back into "inherits everything".
+ */
+function prunedModules(
+  modules: Record<string, PackPermission[]> | undefined,
+  permissions: readonly PackPermission[],
+): Record<string, PackPermission[]> | undefined {
+  if (modules === undefined) return undefined;
+  const pruned: Record<string, PackPermission[]> = {};
+  for (const [moduleId, cap] of Object.entries(modules)) {
+    Object.defineProperty(pruned, moduleId, {
+      value: cap.filter((permission) => permissions.includes(permission)),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return pruned;
 }
 
 /**
@@ -213,13 +303,14 @@ function parseGrant(value: unknown): ModulePackGrant | null {
  */
 function sanitizeGrants(
   value: Record<string, unknown>,
+  fileVersion: number,
 ): Record<string, ModulePackGrant> | null {
   const entries = Object.entries(value);
   if (entries.length > MAX_MODULE_PACK_GRANTS) return null;
   const grants: Record<string, ModulePackGrant> = {};
   for (const [packId, rawGrant] of entries) {
     if (!isValidPackId(packId)) return null;
-    const grant = parseGrant(rawGrant);
+    const grant = parseGrant(rawGrant, fileVersion);
     if (grant === null) return null;
     Object.defineProperty(grants, packId, {
       value: grant,
@@ -245,13 +336,18 @@ export function parseModulePackGrants(text: string): ModulePackGrantsParseResult
   if (Object.keys(record).sort().join(',') !== 'grants,version') {
     return corruptGrants('unexpected fields');
   }
-  if (record.version !== MODULEPACK_GRANTS_VERSION) {
+  // v1 files migrate in memory (no caps); the next write stores v2. The
+  // primary file is never rewritten by a read.
+  if (
+    record.version !== MODULEPACK_GRANTS_VERSION &&
+    record.version !== MODULEPACK_GRANTS_LEGACY_VERSION
+  ) {
     return corruptGrants('unsupported version');
   }
   if (typeof record.grants !== 'object' || record.grants === null || Array.isArray(record.grants)) {
     return corruptGrants('grants must be an object');
   }
-  const grants = sanitizeGrants(record.grants as Record<string, unknown>);
+  const grants = sanitizeGrants(record.grants as Record<string, unknown>, record.version as number);
   if (grants === null) return corruptGrants('invalid grant entry');
   return {
     state: { version: MODULEPACK_GRANTS_VERSION, grants },
@@ -322,6 +418,33 @@ export interface ModulePackController {
    * after consent is revoked. Values are never exposed here.
    */
   currentGrantedSecrets(packId: string): readonly ModulePackSecretGrant[];
+  /**
+   * Sets or clears (`null`) the user's per-module permission cap (D6)
+   * inside the existing pack grant. The module must exist in a fresh
+   * scan; a cap beyond the pack grant is refused
+   * (`permission-not-granted`), never truncated, so the stored cap always
+   * matches the request and a stale UI cannot silently widen/narrow.
+   * Without a pack grant there is nowhere to store a cap
+   * (`not-granted`); clearing without a grant is an idempotent no-op.
+   * An empty array means the module runs with no permissions. This only
+   * persists: live-applying the new cap to running instances (registry
+   * re-snapshot + apply event) is the caller's reconcile step, exactly
+   * like granting consent.
+   */
+  setModulePermissions(
+    packId: string,
+    moduleId: string,
+    permissions: readonly PackPermission[] | null,
+  ): Promise<ModulePackSetModulePermissionsResult>;
+  /**
+   * Permission ceiling currently granted to one module (D6), from the
+   * same cache as currentGrantedPermissions: the module's cap when set,
+   * otherwise the whole pack grant; empty when there is no grant or the
+   * cap is empty (use list()'s `moduleGrants` to tell those apart).
+   * Synchronous and queue-free; module existence is not checked here
+   * (the registry snapshot is the authority for known modules).
+   */
+  currentModuleGrantedPermissions(packId: string, moduleId: string): readonly PackPermission[];
   /**
    * Settings-pane secret presence (M4a-1). Main re-scans inside the queue
    * and requires a valid, enabled pack whose current declaration is fully
@@ -548,7 +671,12 @@ export function createModulePackController(options: ModulePackControllerOptions)
     return {
       packs: scan.packs.map((pack) => {
         const grant = pack.manifest !== undefined ? grants[pack.manifest.id] : undefined;
-        return { ...pack, consent: modulePackConsentFor(pack, grant) };
+        const moduleGrants = grant?.modules === undefined ? undefined : copyModules(grant.modules);
+        return {
+          ...pack,
+          consent: modulePackConsentFor(pack, grant),
+          ...(moduleGrants === undefined ? {} : { moduleGrants }),
+        };
       }),
       warnings,
     };
@@ -606,11 +734,16 @@ export function createModulePackController(options: ModulePackControllerOptions)
     if (!(packId in grants) && Object.keys(grants).length >= MAX_MODULE_PACK_GRANTS) {
       return { ok: false, reason: 'too-many' };
     }
+    // User caps survive a (re-)grant or replacement, pruned to the new
+    // pack permissions (D6): re-consenting must not silently un-restrict
+    // a module the user capped.
+    const modules = prunedModules(grants[packId]?.modules, normalized);
     Object.defineProperty(grants, packId, {
       value: {
         permissions: normalized,
         ...(grantedHosts === undefined ? {} : { hosts: grantedHosts }),
         ...(grantedSecrets === undefined ? {} : { secrets: grantedSecrets }),
+        ...(modules === undefined ? {} : { modules }),
         version,
         grantedAt: new Date(now()).toISOString(),
       },
@@ -638,6 +771,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
                   hosts: [...entry.hosts],
                 })),
               }),
+          ...(grant.modules === undefined ? {} : { modules: copyModules(grant.modules) }),
           version: grant.version,
           grantedAt: grant.grantedAt,
         };
@@ -649,7 +783,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
   ): Promise<ModulePackSetEnabledResult> {
     if (packId === 'builtin') return { ok: false, reason: 'builtin' };
     if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
-    if (grant !== null && parseGrant(grant) === null) {
+    if (grant !== null && parseGrant(grant, MODULEPACK_GRANTS_VERSION) === null) {
       return { ok: false, reason: 'invalid-pack-id' };
     }
     const { state } = await readGrantsCached();
@@ -673,6 +807,7 @@ export function createModulePackController(options: ModulePackControllerOptions)
                   hosts: [...entry.hosts],
                 })),
               }),
+          ...(grant.modules === undefined ? {} : { modules: copyModules(grant.modules) }),
           version: grant.version,
           grantedAt: grant.grantedAt,
         },
@@ -852,6 +987,96 @@ export function createModulePackController(options: ModulePackControllerOptions)
       const grant = grantsCache[packId];
       if (grant?.secrets === undefined) return [];
       return grant.secrets.map((entry) => ({ id: entry.id, hosts: [...entry.hosts] }));
+    },
+    setModulePermissions: (packId, moduleId, permissions) =>
+      serialized(async (): Promise<ModulePackSetModulePermissionsResult> => {
+        if (packId === 'builtin') return { ok: false, reason: 'builtin' };
+        if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
+        if (!isValidModuleId(moduleId)) return { ok: false, reason: 'invalid-module-id' };
+        if (permissions !== null) {
+          const seen = new Set<string>();
+          for (const permission of permissions) {
+            if (
+              !(PACK_PERMISSIONS as readonly string[]).includes(permission) ||
+              seen.has(permission)
+            ) {
+              return { ok: false, reason: 'invalid-permission' };
+            }
+            seen.add(permission);
+          }
+        }
+        // The module must exist in main's own fresh scan; caps for
+        // unknown ids are only ever kept from the hand-edited file.
+        const { state } = await readState(store);
+        const scan = await scanModulePacks(packsDir, { disabled: new Set(state.disabled) });
+        const pack = scan.packs.find(
+          (candidate) =>
+            candidate.status === 'ok' &&
+            candidate.manifest !== undefined &&
+            candidate.manifest.id === packId,
+        );
+        if (pack === undefined || pack.manifest === undefined) {
+          return { ok: false, reason: 'unknown-pack' };
+        }
+        if (!pack.manifest.modules.some((mod) => mod.id === moduleId)) {
+          return { ok: false, reason: 'unknown-module' };
+        }
+        const { state: grantsState } = await readGrantsCached();
+        const grant = grantsState.grants[packId];
+        if (grant === undefined) {
+          // Clearing is idempotent; setting needs a grant to live in.
+          return permissions === null ? { ok: true } : { ok: false, reason: 'not-granted' };
+        }
+        if (
+          permissions !== null &&
+          !permissions.every((permission) => grant.permissions.includes(permission))
+        ) {
+          return { ok: false, reason: 'permission-not-granted' };
+        }
+        const modules = grant.modules === undefined ? {} : copyModules(grant.modules);
+        if (permissions === null) {
+          if (!(moduleId in modules)) return { ok: true };
+          delete modules[moduleId];
+        } else {
+          Object.defineProperty(modules, moduleId, {
+            value: PACK_PERMISSIONS.filter((permission) => permissions.includes(permission)),
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        }
+        const grants = copyGrantMap(grantsState.grants);
+        const nextGrant: ModulePackGrant = {
+          permissions: [...grant.permissions],
+          ...(grant.hosts === undefined ? {} : { hosts: [...grant.hosts] }),
+          ...(grant.secrets === undefined
+            ? {}
+            : {
+                secrets: grant.secrets.map((entry) => ({
+                  id: entry.id,
+                  hosts: [...entry.hosts],
+                })),
+              }),
+          // Removing the last cap omits the field (canonical form).
+          ...(Object.keys(modules).length === 0 ? {} : { modules }),
+          version: grant.version,
+          grantedAt: grant.grantedAt,
+        };
+        Object.defineProperty(grants, packId, {
+          value: nextGrant,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+        const written = await writeGrants(grants);
+        return written.ok ? written : { ok: false, reason: 'write-failed' };
+      }),
+    currentModuleGrantedPermissions: (packId, moduleId) => {
+      if (!isValidPackId(packId) || !isValidModuleId(moduleId)) return [];
+      const grant = grantsCache[packId];
+      if (grant === undefined) return [];
+      const cap = grant.modules?.[moduleId];
+      return cap === undefined ? [...grant.permissions] : [...cap];
     },
     secretStatus: (packId) =>
       serialized(async (): Promise<ModulePackSecretStatusResult> => {

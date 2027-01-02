@@ -482,6 +482,24 @@ describe('validateModulePack', () => {
       'network',
     ]);
     expect(effectiveModulePermissions(manifest, quiet!, ['commands', 'network'])).toEqual([]);
+    // User per-module cap (D6): declared ∩ pack grant ∩ cap. An omitted cap
+    // inherits the pack grant; an empty cap means no permissions at all.
+    expect(
+      effectiveModulePermissions(manifest, panel!, ['commands', 'storage', 'network'], ['storage']),
+    ).toEqual(['storage']);
+    expect(
+      effectiveModulePermissions(manifest, panel!, ['commands', 'storage', 'network'], []),
+    ).toEqual([]);
+    expect(
+      effectiveModulePermissions(manifest, panel!, ['commands', 'storage'], undefined),
+    ).toEqual(['commands', 'storage']);
+    // A cap can never widen past the declaration or the pack grant.
+    expect(
+      effectiveModulePermissions(manifest, quiet!, ['storage'], ['storage', 'network']),
+    ).toEqual(['storage']);
+    expect(
+      effectiveModulePermissions(manifest, panel!, ['storage'], ['commands', 'storage']),
+    ).toEqual(['storage']);
     // An inheriting module suppresses the over-declaration diagnostic.
     expect(unusedPackPermissions(manifest)).toEqual([]);
 
