@@ -485,6 +485,11 @@ const ja = {
   'settings.modulepacks.reason.write-failed': '状態ファイルを書き込めませんでした',
   'settings.modulepacks.reason.unsupported': 'この環境では切り替えできません',
   'settings.modulepacks.reason.changed': 'パックの内容が変わりました。もう一度確認してください',
+  'settings.modulepacks.reason.invalid-module-id': 'モジュール ID が不正です',
+  'settings.modulepacks.reason.unknown-module': 'モジュールが見つかりません',
+  'settings.modulepacks.reason.invalid-permission': '権限の指定が不正です',
+  'settings.modulepacks.reason.permission-not-granted': 'パックに許可されていない権限は設定できません',
+  'settings.modulepacks.reason.not-granted': '先にパックの実行を許可してください',
 } as const;
 
 export type Key = keyof typeof ja;
@@ -972,6 +977,12 @@ const en: Record<Key, string> = {
   'settings.modulepacks.reason.write-failed': 'Could not write the state file',
   'settings.modulepacks.reason.unsupported': 'Not supported in this environment',
   'settings.modulepacks.reason.changed': 'The pack contents changed. Please review them again',
+  'settings.modulepacks.reason.invalid-module-id': 'Invalid module id',
+  'settings.modulepacks.reason.unknown-module': 'Module not found',
+  'settings.modulepacks.reason.invalid-permission': 'Invalid permission',
+  'settings.modulepacks.reason.permission-not-granted':
+    'Cannot set a permission the pack was not granted',
+  'settings.modulepacks.reason.not-granted': 'Allow the pack to run first',
 };
 
 export const dicts: Record<Lang, Record<Key, string>> = { ja, en };

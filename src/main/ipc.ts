@@ -13,6 +13,7 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackSetEnabledResult,
   ModulePackConsentExpected,
   ModulePackDeleteDataResult,
@@ -133,6 +134,11 @@ export interface IpcDependencies {
     granted: boolean,
     expected?: ModulePackConsentExpected,
   ) => Promise<ModulePackSetConsentResult>;
+  readonly setModulePackModulePermissions: (
+    packId: string,
+    moduleId: string,
+    permissions: readonly PackPermission[] | null,
+  ) => Promise<ModulePackSetModulePermissionsResult>;
   readonly prepareModulePackImport?: (sourcePath: string) => Promise<ModulePackImportPrepareResult>;
   readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
   readonly cancelModulePackImport?: (token: string) => Promise<ModulePackImportCancelResult>;
@@ -347,6 +353,29 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     }
     return deps.setModulePackConsent(id, true, requireConsentExpected(expected));
   });
+
+  handle(
+    IPC_CHANNELS.setModulePackModulePermissions,
+    (_event, packId, moduleId, permissions, ...extra) => {
+      if (extra.length > 0) {
+        throw new TypeError('setModulePackModulePermissions takes three arguments');
+      }
+      const id = requireString(packId, 'packId');
+      const mod = requireString(moduleId, 'moduleId');
+      if (permissions === null) return deps.setModulePackModulePermissions(id, mod, null);
+      if (
+        !Array.isArray(permissions) ||
+        permissions.length > PACK_PERMISSIONS.length ||
+        !permissions.every(
+          (item) =>
+            typeof item === 'string' && (PACK_PERMISSIONS as readonly string[]).includes(item),
+        )
+      ) {
+        throw new TypeError('permissions must be null or an array of pack permissions');
+      }
+      return deps.setModulePackModulePermissions(id, mod, permissions as PackPermission[]);
+    },
+  );
 
   function requireImportKind(value: unknown): 'archive' | 'folder' {
     if (value !== 'archive' && value !== 'folder') {

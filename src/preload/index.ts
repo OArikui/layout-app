@@ -7,6 +7,7 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
   ModulePackDeleteDataResult,
@@ -162,6 +163,13 @@ const host: HostAPI = {
       granted,
       expected,
     ) as Promise<ModulePackSetConsentResult>,
+  setModulePackModulePermissions: (packId, moduleId, permissions) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.setModulePackModulePermissions,
+      packId,
+      moduleId,
+      permissions,
+    ) as Promise<ModulePackSetModulePermissionsResult>,
   prepareModulePackImport: (kind) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.prepareModulePackImport,

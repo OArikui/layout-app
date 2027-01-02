@@ -11,6 +11,7 @@ import type {
   ModulePackScanResult,
   ModulePackSetConsentResult,
   ModulePackSetConsentErrorReason,
+  ModulePackSetModulePermissionsErrorReason,
   ModulePackSetEnabledErrorReason,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
@@ -72,7 +73,10 @@ function consentLabel(consent: ModulePackConsent, enabled: boolean): string {
 }
 
 function reasonText(
-  reason: ModulePackSetEnabledErrorReason | ModulePackSetConsentErrorReason,
+  reason:
+    | ModulePackSetEnabledErrorReason
+    | ModulePackSetConsentErrorReason
+    | ModulePackSetModulePermissionsErrorReason,
 ): string {
   return t(`settings.modulepacks.reason.${reason}`);
 }
@@ -998,7 +1002,20 @@ export function createModulePacksSection(
               id: mod.id,
               title: mod.title[lang],
               permissions: mod.permissions ?? null,
+              cap: pack.moduleGrants?.[mod.id],
             })),
+            consent === 'granted'
+              ? {
+                  onToggle: (moduleId, cap) => {
+                    void (async () => {
+                      const result = await host.setModulePackModulePermissions(id, moduleId, cap);
+                      if (disposed) return;
+                      if (result.ok) await reloadPacks(false, true);
+                      else showMessage(reasonText(result.reason), true);
+                    })();
+                  },
+                }
+              : {},
           )
         : null;
 

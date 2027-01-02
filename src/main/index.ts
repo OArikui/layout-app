@@ -676,6 +676,12 @@ if (!primaryInstance) {
         if (result.ok) await modulePackQueue(() => reconcileModulePack(packId));
         return result;
       },
+      setModulePackModulePermissions: async (packId, moduleId, permissions) => {
+        const result = await modulePacks.setModulePermissions(packId, moduleId, permissions);
+        // Re-snapshot so running instances get the new cap live (D6).
+        if (result.ok) await modulePackQueue(() => reconcileModulePack(packId));
+        return result;
+      },
       prepareModulePackImport: (sourcePath) => modulePackInstaller.prepare(sourcePath),
       confirmModulePackImport: (token) => modulePackInstaller.confirm(token),
       cancelModulePackImport: (token) => modulePackInstaller.cancel(token),

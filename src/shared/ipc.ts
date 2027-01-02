@@ -19,6 +19,7 @@ export const IPC_CHANNELS = {
   listModulePacks: 'host:modulepacks-list',
   setModulePackEnabled: 'host:modulepacks-set-enabled',
   setModulePackConsent: 'host:modulepacks-set-consent',
+  setModulePackModulePermissions: 'host:modulepacks-set-module-permissions',
   prepareModulePackImport: 'host:modulepacks-import-prepare',
   confirmModulePackImport: 'host:modulepacks-import-confirm',
   cancelModulePackImport: 'host:modulepacks-import-cancel',

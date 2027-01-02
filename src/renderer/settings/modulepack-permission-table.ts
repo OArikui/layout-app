@@ -2,7 +2,9 @@
 // the consent confirmation dialog. Rows are modules, columns are the pack's
 // declared permissions; a module that omits `permissions` inherits the whole
 // pack set and shows every column granted, with a footnote saying so.
-// Consent itself stays pack-wide: this table only shows the narrowing.
+// In Settings the cells are toggles for the user's per-module cap (D6):
+// effective = declared ∩ pack grant ∩ cap. The consent dialog passes no
+// onChange and stays read-only.
 import { PACK_PERMISSIONS } from '../../shared/modulepack';
 import type { PackPermission } from '../../shared/modulepack';
 import { t } from '../i18n';
@@ -25,6 +27,17 @@ export interface ModulePermissionRow {
   readonly title: string;
   /** Declared narrowing, or null/undefined when the module inherits. */
   readonly permissions?: readonly PackPermission[] | null;
+  /** User cap (D6); undefined inherits the pack grant, [] means none. */
+  readonly cap?: readonly PackPermission[] | undefined;
+}
+
+export interface ModulePermissionTableOptions {
+  /**
+   * Called with the module's new cap when a cell is toggled. Only cells the
+   * module declares are toggleable; the caller persists via main and
+   * re-renders from the fresh scan.
+   */
+  readonly onToggle?: (moduleId: string, cap: PackPermission[]) => void;
 }
 
 /**
@@ -35,6 +48,7 @@ export interface ModulePermissionRow {
 export function createModulePermissionTable(
   packPermissions: readonly PackPermission[],
   modules: readonly ModulePermissionRow[],
+  options: ModulePermissionTableOptions = {},
 ): HTMLElement | null {
   const columns = PACK_PERMISSIONS.filter((permission) => packPermissions.includes(permission));
   if (columns.length === 0 || modules.length === 0) return null;
@@ -72,14 +86,35 @@ export function createModulePermissionTable(
     name.scope = 'row';
     row.append(name);
     for (const permission of columns) {
-      const granted = declared.includes(permission);
+      const isDeclared = declared.includes(permission);
+      const granted = isDeclared && (mod.cap === undefined || mod.cap.includes(permission));
       const cell = h(
         'td',
         `modulepack-permission-table-cell${
           granted ? ' modulepack-permission-table-cell--granted' : ''
         }`,
-        granted ? '✓' : '—',
       );
+      if (options.onToggle !== undefined && isDeclared) {
+        const button = h(
+          'button',
+          'modulepack-permission-table-toggle',
+          granted ? '✓' : '—',
+        );
+        button.type = 'button';
+        button.dataset.modulepackPermissionToggle = mod.id;
+        button.dataset.permission = permission;
+        button.setAttribute('aria-pressed', String(granted));
+        button.addEventListener('click', () => {
+          const current = mod.cap ?? packPermissions;
+          const next = granted
+            ? current.filter((item) => item !== permission)
+            : [...current, permission];
+          options.onToggle?.(mod.id, next);
+        });
+        cell.append(button);
+      } else {
+        cell.textContent = granted ? '✓' : '—';
+      }
       cell.dataset.moduleId = mod.id;
       cell.dataset.permission = permission;
       cell.dataset.granted = String(granted);

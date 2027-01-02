@@ -12,6 +12,7 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
   ModulePackConsentExpected,
@@ -31,6 +32,7 @@ import type {
   ModulePackSecretWriteResult,
 } from './modulepack-loader';
 import type { NetworkSettingsValues } from './network-settings';
+import type { PackPermission } from './modulepack';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
   StorageApplyOptions,
@@ -83,6 +85,16 @@ export interface HostAPI {
     granted: boolean,
     expected?: ModulePackConsentExpected,
   ): Promise<ModulePackSetConsentResult>;
+  /**
+   * Sets one module's user permission cap (D6); null clears the cap so the
+   * module inherits the pack grant again. Main validates against its own
+   * scan and grant; a cap beyond the pack grant is refused, not truncated.
+   */
+  setModulePackModulePermissions(
+    packId: string,
+    moduleId: string,
+    permissions: readonly PackPermission[] | null,
+  ): Promise<ModulePackSetModulePermissionsResult>;
   /**
    * Runs when main stops a pack live (consent revoked, disabled,
    * uninstalled, or replaced). Every window receives it, including the one

@@ -13,6 +13,7 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
   ModulePackConsentExpected,
@@ -32,6 +33,7 @@ import type {
   ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
 import type { NetworkSettingsValues } from '../shared/network-settings';
+import type { PackPermission } from '../shared/modulepack';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageApplyOptions,
@@ -143,6 +145,14 @@ export class BrowserHost implements HostAPI {
     _granted: boolean,
     _expected?: ModulePackConsentExpected,
   ): Promise<ModulePackSetConsentResult> {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  async setModulePackModulePermissions(
+    _packId: string,
+    _moduleId: string,
+    _permissions: readonly PackPermission[] | null,
+  ): Promise<ModulePackSetModulePermissionsResult> {
     return { ok: false, reason: 'unsupported' };
   }
 
