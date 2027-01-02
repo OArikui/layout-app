@@ -68,6 +68,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PRN`, `COM1`, ... with or without an extension) with `path-denied` in
   main, matching the existing suggested-name validation. The native save
   dialog lets `CON.txt` through on current Windows (observed 2027-01-02).
+- Module-pack private storage writes are budgeted per pack (600 writes
+  and 32 MiB of rewritten pack bytes per trailing minute): each
+  write-through `set`/`remove` rewrites the whole pack file on the
+  shared queue, so over-budget writes now reject immediately with
+  `rate-limited` instead of queueing ahead of revoke/uninstall.
+  Storage save failures now reach pack code as `write-failed` instead
+  of `internal`.
+- `folders` always refuses the app's own `modulepack.secrets.*` files
+  (`list` descending and `readText`, case-insensitive), including
+  through a user-confirmed broad-folder handle that reaches the data
+  directory.
 
 ### Changed
 

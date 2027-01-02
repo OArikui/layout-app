@@ -262,6 +262,21 @@ describe('bridge storage methods (M3c-2)', () => {
     ]);
   });
 
+  it('maps storage write-failed and rate-limited to their own bridge codes', async () => {
+    const failed = makeCore(['storage'], {
+      storage: async () => ({ ok: false, reason: 'write-failed' }),
+    }).core;
+    await expect(
+      failed.handleMessage(request(1, 'storage.set', { key: 'a', value: 1 })),
+    ).resolves.toMatchObject({ error: { code: 'write-failed' } });
+    const limited = makeCore(['storage'], {
+      storage: async () => ({ ok: false, reason: 'rate-limited' }),
+    }).core;
+    await expect(
+      limited.handleMessage(request(1, 'storage.set', { key: 'a', value: 1 })),
+    ).resolves.toMatchObject({ error: { code: 'rate-limited' } });
+  });
+
   it('denies storage without the permission and rejects bad params', async () => {
     const { core } = makeCore(['commands']);
     expect(core.handleMessage(request(1, 'storage.get', { key: 'a' }))).toMatchObject({

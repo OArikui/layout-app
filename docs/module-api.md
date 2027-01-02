@@ -185,6 +185,12 @@ export function deactivate() {
   保存（temp + rename）が終わってから解決するので、解決した書き込みが
   クラッシュで消えるデバウンス窓は無い。保存に失敗したら
   `write-failed` で拒否され、メモリ側の変更も巻き戻る。
+- 書き込み予算: 1 回の書き込みでパックのファイル全体を書き換える
+  ため、パック毎に直近 1 分で 600 回・32 MiB まで（1 回分は値の
+  バイト数と書き換え後のパック合計バイトの大きい方で数える）。
+  超過は `rate-limited` で即時拒否され、キューで待たされない。
+  権限・上限・不正パラメータで書き込み前に拒否された操作と、
+  存在しないキーの `remove` は予算を消費しない。読み取りは対象外。
 - データは置換・無効化・許可取り消しでは保持される。アンインストールと
   設定画面の「データを削除」で消える。取り消し・無効化の直後から
   読み書きは `permission-denied` になる（main が現在の付与権限で判定）。
@@ -455,10 +461,13 @@ if (opened !== null) {
   なり、テキストは返らない。
 - 認証情報系は読めない: 相対パスのどの要素が `.ssh` / `.gnupg` /
   `.aws` / `.azure` / `.kube` / `.env*` / `id_rsa*` / `*.pem` /
-  `*.key` / `*.pfx` / `*.kdbx`（大小文字無視）に当たっても
-  `readText` は `path-denied`（例 `.ssh/config`、`sub/.env`）。
-  親の一覧には名前と `kind` が出る（存在は隠さない）が、その
-  ディレクトリへ `list` で降りることもできない。
+  `*.key` / `*.pfx` / `*.kdbx` / `modulepack.secrets.*`
+  （大小文字無視）に当たっても `readText` は `path-denied`
+  （例 `.ssh/config`、`sub/.env`）。親の一覧には名前と `kind` が
+  出る（存在は隠さない）が、そのディレクトリへ `list` で降りる
+  こともできない。`modulepack.secrets.*` は本アプリ自身の
+  シークレット保管ファイルで、広い範囲のフォルダを確認許可した
+  ハンドルでも常に拒否される。
 - ダイアログの規則は `files` と共通で予算も共有する（全体で同時 1 つ、
   パック毎 10 回/分、3 回連続キャンセルで 30 秒 `rate-limited`、
   非表示・非フォーカスでは開かない、表示中の停止は `disposed`）。
@@ -505,9 +514,10 @@ if (opened !== null) {
 - host → iframe events: `command.invoke`, `settings.changed`,
   `lifecycle.visible`, `lifecycle.dispose`, `theme.changed`, `lang.changed`
 - エラーコード: `bad-request`, `unknown-method`, `invalid-params`,
-  `permission-denied`, `quota-exceeded`, `host-not-allowed`,
-  `network-error`, `invalid-handle`, `path-denied`, `file-error`,
-  `invalid-encoding`, `rate-limited`, `timeout`, `disposed`, `internal`
+  `permission-denied`, `quota-exceeded`, `write-failed`,
+  `host-not-allowed`, `network-error`, `invalid-handle`,
+  `path-denied`, `file-error`, `invalid-encoding`, `rate-limited`,
+  `timeout`, `disposed`, `internal`
 - 制限: 200 メッセージ/秒を超えると `rate-limited`、継続的な洪水で切断。
   リクエストのタイムアウトは 10 秒（`network.fetch` は fetch の
   タイムアウト＋5 秒、`files.open` / `files.save` / `folders.open` は

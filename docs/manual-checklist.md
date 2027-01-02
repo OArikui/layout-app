@@ -358,13 +358,17 @@ done after the release （リリース後でよい）.
   and the chosen path, cancel is the default, declining is
   `path-denied`, and allowing lists/reads inside for that launch only
   (restart: the old handle is invalid and choosing again asks again).
-  Check ja and en. A credential directory (`~/.ssh`) and a `.env`
-  inside a confirmed folder stay `path-denied` with no way to confirm.
+  Check ja and en. A credential directory (`~/.ssh`), a `.env`, and a
+  `modulepack.secrets.<packId>.json` inside a confirmed folder stay
+  `path-denied` with no way to confirm.
 - [ ] **Storage write-through (v0.5.0必須).** With a consented `storage`
   pack, set a value and kill the app process immediately (no normal
   quit): on relaunch the value is present. Fill the data volume (or
   make the data folder read-only) and confirm `set` fails with
-  `write-failed` and the previous value is still read back.
+  `write-failed` and the previous value is still read back. A pack
+  writing in a tight loop is refused with `rate-limited` past the
+  per-pack write budget (600 writes / 32 MiB per minute) while
+  revoke/disable in Settings still applies immediately.
 - [ ] **Boundary drag over pack iframe (v0.5.0必須).** With a running pack area
       beside a built-in area, drag their boundary fast left/right/up/down across
       the pack iframe: the preview follows the pointer for the whole drag and

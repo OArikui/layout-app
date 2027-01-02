@@ -302,6 +302,8 @@ export type ModulePackStorageErrorReason =
   | 'quota-exceeded'
   | 'invalid-params'
   | 'write-failed'
+  /** Per-pack write-through budget exceeded (count/bytes per minute). */
+  | 'rate-limited'
   | 'internal'
   | 'unsupported';
 

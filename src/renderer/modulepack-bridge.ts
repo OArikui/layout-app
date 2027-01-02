@@ -387,12 +387,11 @@ export class ModulePackBridgeCore {
     const result = await this.options.storage(request);
     if (this.disposed) throw bridgeError('disposed', 'bridge disposed');
     if (!result.ok) {
+      // Every storage reason is its own bridge code (including
+      // `write-failed` and `rate-limited`) except `unsupported`, which
+      // is a host wiring gap and reads as `internal` to the pack.
       const code: BridgeErrorCode =
-        result.reason === 'permission-denied' || result.reason === 'quota-exceeded'
-          ? result.reason
-          : result.reason === 'invalid-params'
-            ? 'invalid-params'
-            : 'internal';
+        result.reason === 'unsupported' ? 'internal' : result.reason;
       throw bridgeError(code, `storage operation failed: ${result.reason}`);
     }
     return result.value;

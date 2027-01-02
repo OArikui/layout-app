@@ -685,6 +685,89 @@ describe('modulepack folders (M4c)', () => {
     ).toEqual({ text: 'x', size: 1 });
   });
 
+  it('always refuses modulepack.secrets.* entries, even in a confirmed broad folder', async () => {
+    const h = makeHarness();
+    seedWork(h);
+    h.fs.addFile('/work/modulepack.secrets.acme.tools.json', 'ciphertext');
+    h.fs.addFile('/work/ModulePack.Secrets.Other.JSON', 'ciphertext');
+    h.fs.addFile('/work/modulepack.data.acme.tools.json', '{"version":1}');
+    h.fs.addDir('/work/modulepack.secrets.dir');
+    h.fs.addFile('/work/modulepack.secrets.dir/inner.txt', 'x');
+    const handle = await h.openHandle();
+    // The parent listing still shows the entry (existence is not
+    // hidden, like the rest of the denylist), but neither reading it
+    // nor descending into a directory of that name is allowed.
+    const names = (
+      valueOf(await h.operate('acme.folders', 'panel', { op: 'list', handle })) as Array<{
+        name: string;
+      }>
+    ).map((entry) => entry.name);
+    expect(names).toContain('modulepack.secrets.acme.tools.json');
+    for (const path of [
+      'modulepack.secrets.acme.tools.json',
+      'ModulePack.Secrets.Other.JSON',
+      'modulepack.secrets.dir/inner.txt',
+    ]) {
+      expect(
+        reasonOf(await h.operate('acme.folders', 'panel', { op: 'readText', handle, path })),
+        path,
+      ).toBe('path-denied');
+    }
+    expect(
+      reasonOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'list',
+          handle,
+          path: 'modulepack.secrets.dir',
+        }),
+      ),
+    ).toBe('path-denied');
+    // A sibling data file is not a secrets file and stays readable.
+    expect(
+      valueOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle,
+          path: 'modulepack.data.acme.tools.json',
+        }),
+      ),
+    ).toEqual({ text: '{"version":1}', size: 13 });
+    // Choosing such a directory as the root is refused outright, with
+    // no confirmation offered.
+    h.queue.push({ canceled: false, filePaths: ['/work/modulepack.secrets.dir'] });
+    h.confirmAnswers.push(true);
+    expect(reasonOf(await h.open())).toBe('path-denied');
+    expect(h.confirmInfos).toHaveLength(0);
+
+    // allowProtected (confirmed broad folder) does not lift this: the
+    // app's own secrets files stay unreadable through a confirmed
+    // handle on an ancestor of the data directory.
+    h.fs.addDir('/data/modulepacks');
+    h.fs.addFile('/data/modulepacks/modulepack.secrets.acme.tools.json', 'ciphertext');
+    h.fs.addDir('/data/modulepacks/modulepack.secrets.dir');
+    h.queue.push({ canceled: false, filePaths: ['/data'] });
+    h.confirmAnswers.push(true);
+    const broad = valueOf(await h.open()) as { handle: string };
+    expect(
+      reasonOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle: broad.handle,
+          path: 'modulepacks/modulepack.secrets.acme.tools.json',
+        }),
+      ),
+    ).toBe('path-denied');
+    expect(
+      reasonOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'list',
+          handle: broad.handle,
+          path: 'modulepacks/modulepack.secrets.dir',
+        }),
+      ),
+    ).toBe('path-denied');
+  });
+
   it('refuses targets that become protected after the folder was chosen', async () => {
     const h = makeHarness();
     seedWork(h);
