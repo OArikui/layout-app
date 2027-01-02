@@ -246,6 +246,33 @@ if (!primaryInstance) {
         console.error('modulepacks: unload hook failed', event, error);
       }
     };
+    // Live reconcile (v0.5.0): after grant/enable/import/replace/uninstall
+    // (success or rollback), rescan and make the registry match reality,
+    // then tell every window to re-register the pack. Callers hold the
+    // shared queue (installer) or wrap in it (IPC below), hence
+    // listWithinExclusive.
+    const reconcileModulePack = async (packId: string): Promise<void> => {
+      try {
+        const scan = await modulePacks.listWithinExclusive();
+        const pack =
+          scan.packs.find((candidate) => candidate.manifest?.id === packId) ??
+          scan.packs.find((candidate) => candidate.dirName === packId) ??
+          null;
+        let served = false;
+        if (pack !== null && modulePackRegistry !== null) {
+          served = modulePackRegistry.add(pack);
+          if (!served) modulePackRegistry.revoke(packId);
+        } else {
+          modulePackRegistry?.revoke(packId);
+        }
+        appWindows?.broadcastModulePackApply({
+          packId,
+          pack: pack === null ? null : { ...pack, servedThisLaunch: served },
+        });
+      } catch (error) {
+        console.error('modulepacks: live reconcile failed', packId, error);
+      }
+    };
     // Secret store (M4a-1): OS-backed encryption only. The adapter looks
     // methods up on the Electron object at call time (like the files
     // dialog), and availability is gated on app-ready inside the store;
@@ -378,6 +405,7 @@ if (!primaryInstance) {
       packsDir: categoryDirs.modulepacks,
       runExclusive: modulePackQueue,
       onUnload: unloadModulePack,
+      onReconcile: reconcileModulePack,
       snapshotPackData: (packId) => modulePackStorage.snapshotPackDataWithinExclusive(packId),
       deletePackData: (packId) => modulePackStorage.deletePackDataWithinExclusive(packId),
       restorePackData: (packId, text) =>
@@ -410,9 +438,8 @@ if (!primaryInstance) {
     }
 
     try {
-      // Snapshot valid + enabled + consented packs once. Grants/enables/
-      // fresh imports apply on the next launch; revoke/disable/uninstall/
-      // replace remove a pack from this registry live (M3c-1).
+      // Snapshot valid + enabled + consented packs at startup; afterwards
+      // the registry is reconciled live on every pack change (v0.5.0).
       const startupScan = await modulePacks.list();
       for (const warning of startupScan.warnings) console.warn('modulepacks:', warning);
       modulePackRegistry = createModulePackRegistry(startupScan.packs, categoryDirs.modulepacks);
@@ -598,9 +625,16 @@ if (!primaryInstance) {
         );
         return { packs, warnings: scan.warnings };
       },
-      setModulePackEnabled: (packId, enabled) => modulePacks.setEnabled(packId, enabled),
-      setModulePackConsent: (packId, granted, expected) =>
-        modulePacks.setConsent(packId, granted, expected),
+      setModulePackEnabled: async (packId, enabled) => {
+        const result = await modulePacks.setEnabled(packId, enabled);
+        if (result.ok) await modulePackQueue(() => reconcileModulePack(packId));
+        return result;
+      },
+      setModulePackConsent: async (packId, granted, expected) => {
+        const result = await modulePacks.setConsent(packId, granted, expected);
+        if (result.ok) await modulePackQueue(() => reconcileModulePack(packId));
+        return result;
+      },
       prepareModulePackImport: (sourcePath) => modulePackInstaller.prepare(sourcePath),
       confirmModulePackImport: (token) => modulePackInstaller.confirm(token),
       cancelModulePackImport: (token) => modulePackInstaller.cancel(token),

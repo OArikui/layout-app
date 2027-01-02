@@ -179,6 +179,7 @@ interface Harness {
   deletePackData: ReturnType<typeof vi.fn>;
   restorePackData: ReturnType<typeof vi.fn>;
   onUnload: ReturnType<typeof vi.fn>;
+  onReconcile: ReturnType<typeof vi.fn>;
   /** In-memory stored-secrets text by pack id (ciphertext stand-in). */
   secretTexts: Map<string, string>;
   pruneSecrets: ReturnType<typeof vi.fn>;
@@ -251,6 +252,7 @@ function makeHarness(
   const onUnload = vi.fn((event: { packId: string; reason: string }) => {
     options.onUnload?.(event);
   });
+  const onReconcile = vi.fn(async (_packId: string) => undefined);
   const secretTexts = options.secretTexts ?? new Map<string, string>();
   const pruneSecrets = vi.fn(async (packId: string, keepIds: ReadonlySet<string>) => {
     const text = secretTexts.get(packId);
@@ -271,6 +273,7 @@ function makeHarness(
   const installer = createModulePackInstaller({
     packsDir,
     onUnload,
+    onReconcile,
     removeDisabled,
     recordGrant,
     clearGrant,
@@ -291,7 +294,7 @@ function makeHarness(
     ...(options.tokenTtlMs !== undefined ? { tokenTtlMs: options.tokenTtlMs } : {}),
     ...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
   });
-  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, snapshotPackData, deletePackData, restorePackData, onUnload, secretTexts, pruneSecrets, deleteSecrets };
+  return { installer, packsDir, removeDisabled, recordGrant, clearGrant, snapshotGrant, restoreGrant, snapshotPackData, deletePackData, restorePackData, onUnload, onReconcile, secretTexts, pruneSecrets, deleteSecrets };
 }
 
 async function writeArchive(entries: readonly ZipInput[], name = 'pack.lmpack'): Promise<string> {
@@ -1621,8 +1624,8 @@ describe('module pack execution consent (M3b-1)', () => {
   });
 });
 
-describe('module pack live unload (M3c-1)', () => {
-  it('does not unload on a fresh import, unloads on replacement and uninstall', async () => {
+describe('module pack live unload (M3c-1, stop-first v0.5.0)', () => {
+  it('stops before fresh import, replacement and uninstall, then reconciles', async () => {
     const harness = makeHarness();
     const first = await writeArchive(zipEntriesFor('acme.tools', { version: '1.0.0' }), 'v1.lmpack');
     const prepared1 = await harness.installer.prepare(first);
@@ -1631,7 +1634,9 @@ describe('module pack live unload (M3c-1)', () => {
       ok: true,
       replacesExisting: false,
     });
-    expect(harness.onUnload).not.toHaveBeenCalled();
+    // Fresh import stops any stale served instance before the folder lands.
+    expect(harness.onUnload).toHaveBeenCalledTimes(1);
+    expect(harness.onReconcile).toHaveBeenCalledWith('acme.tools');
 
     const second = await writeArchive(zipEntriesFor('acme.tools', { version: '2.0.0' }), 'v2.lmpack');
     const prepared2 = await harness.installer.prepare(second);
@@ -1641,18 +1646,18 @@ describe('module pack live unload (M3c-1)', () => {
       ok: true,
       replacesExisting: true,
     });
-    expect(harness.onUnload).toHaveBeenCalledTimes(1);
-    expect(harness.onUnload).toHaveBeenCalledWith({ packId: 'acme.tools', reason: 'replaced' });
+    expect(harness.onUnload).toHaveBeenCalledTimes(2);
+    expect(harness.onUnload).toHaveBeenLastCalledWith({ packId: 'acme.tools', reason: 'replaced' });
 
     await expect(harness.installer.uninstall('acme.tools')).resolves.toMatchObject({ ok: true });
-    expect(harness.onUnload).toHaveBeenCalledTimes(2);
+    expect(harness.onUnload).toHaveBeenCalledTimes(3);
     expect(harness.onUnload).toHaveBeenLastCalledWith({
       packId: 'acme.tools',
       reason: 'uninstalled',
     });
   });
 
-  it('does not unload when a replacement or uninstall rolls back', async () => {
+  it('stops first and reconciles (restarts old) when replacement/uninstall rolls back', async () => {
     // Replacement whose consent write fails restores the old folder.
     const replaceHarness = makeHarness({
       recordGrant: async () => ({ ok: false, reason: 'write-failed' }),
@@ -1664,7 +1669,8 @@ describe('module pack live unload (M3c-1)', () => {
     await expect(
       replaceHarness.installer.confirm(prepared.summary.token),
     ).resolves.toMatchObject({ ok: false, reason: 'state-write-failed' });
-    expect(replaceHarness.onUnload).not.toHaveBeenCalled();
+    expect(replaceHarness.onUnload).toHaveBeenCalledWith({ packId: 'acme.tools', reason: 'replaced' });
+    expect(replaceHarness.onReconcile).toHaveBeenCalledWith('acme.tools');
     expect(await readdir(replaceHarness.packsDir)).toEqual(['acme.tools']);
 
     // Uninstall whose consent removal fails restores the folder.
@@ -1677,7 +1683,8 @@ describe('module pack live unload (M3c-1)', () => {
       ok: false,
       reason: 'state-write-failed',
     });
-    expect(uninstallHarness.onUnload).not.toHaveBeenCalled();
+    expect(uninstallHarness.onUnload).toHaveBeenCalledWith({ packId: 'acme.tools', reason: 'uninstalled' });
+    expect(uninstallHarness.onReconcile).toHaveBeenCalledWith('acme.tools');
     expect(await readdir(uninstallHarness.packsDir)).toEqual(['acme.tools']);
   });
   it('deletes orphan secrets on fresh import and records declared secrets (M4a-1)', async () => {

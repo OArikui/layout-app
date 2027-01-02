@@ -121,7 +121,7 @@ async function openModulePacksSettings(page: Page) {
   return dialog;
 }
 
-test('imports an archive with cancel/reconfirm, loads it after restart, uninstalls it and keeps a missing placeholder', async () => {
+test('imports an archive with cancel/reconfirm, loads it live and after restart, uninstalls it and keeps a missing placeholder', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-import-'));
   const fixtureDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-import-fixture-'));
   const archivePath = join(fixtureDir, 'acme.lmpack');
@@ -174,9 +174,7 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
     await expect(dialog.locator('[data-modulepacks-message]')).toContainText(
       /インポートしました|Imported/,
     );
-    await expect(dialog.locator('[data-modulepacks-restart]')).toContainText(
-      /再起動が必要|Restart to enable/,
-    );
+    await expect(dialog.locator('[data-modulepacks-restart]')).toHaveText('');
     await expect
       .poll(() => existsSync(join(dataDir, 'modulepacks', 'acme.tools', 'modulepack.json')))
       .toBe(true);
@@ -240,9 +238,7 @@ test('imports an archive with cancel/reconfirm, loads it after restart, uninstal
     await expect(dialog.locator('[data-modulepacks-message]')).toContainText(
       /アンインストールしました|Uninstalled/,
     );
-    await expect(dialog.locator('[data-modulepacks-restart]')).toContainText(
-      /再起動が必要|Restart to enable/,
-    );
+    await expect(dialog.locator('[data-modulepacks-restart]')).toHaveText('');
     await expect.poll(() => existsSync(join(dataDir, 'modulepacks', 'acme.tools'))).toBe(false);
     expect(readdirSync(join(dataDir, 'modulepacks'))).toEqual(['modulepack.grants.json']);
     const grantsAfter = JSON.parse(

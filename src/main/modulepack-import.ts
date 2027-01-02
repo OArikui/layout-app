@@ -272,11 +272,18 @@ export interface ModulePackInstallerOptions {
     text: string | null,
   ) => Promise<ModulePackSecretWriteResult>;
   /**
-   * Called inside the queue after a replacement or uninstall has committed,
-   * so the caller can stop serving and unload running instances live
-   * (M3c-1). Never called for a fresh import or a rolled-back change.
+   * Called inside the queue BEFORE any folder moves (v0.5.0): stop serving
+   * and unload running instances first, so the old iframe can never fetch
+   * new files or use a new grant during the swap. The caller reconciles
+   * live state after the operation (success or rollback) to restart
+   * whatever version is in place.
    */
   readonly onUnload?: (event: ModulePackUnloadEvent) => void;
+  /**
+   * Called inside the queue after confirm/uninstall finishes, success or
+   * rollback, so the caller reconciles live serving state (v0.5.0).
+   */
+  readonly onReconcile?: (packId: string) => Promise<void> | void;
   readonly now?: () => number;
   readonly randomBytes?: (size: number) => Buffer;
   readonly tokenTtlMs?: number;
@@ -1176,6 +1183,9 @@ export function createModulePackInstaller(
       const replacing = existingDirName !== null;
 
       if (!replacing) {
+        // A stale registry entry for this id (folder hand-deleted while
+        // served) must stop before the new folder lands at the same path.
+        options.onUnload?.({ packId: item.packId, reason: 'replaced' });
         try {
           await rename(item.stagingPackDir, target);
         } catch {
@@ -1253,6 +1263,7 @@ export function createModulePackInstaller(
           throw new ModulePackImportError('state-write-failed');
         }
         await cleanupStaging(item.stagingRoot);
+        await options.onReconcile?.(item.packId);
         return { ok: true, packId: item.packId, replacesExisting: false };
       }
 
@@ -1275,6 +1286,8 @@ export function createModulePackInstaller(
         throw new ModulePackImportError('state-write-failed');
       }
       const backup = backupPath('r', existingDirName);
+      // Stop -> swap -> restart (v0.5.0): unload before anything moves.
+      options.onUnload?.({ packId: item.packId, reason: 'replaced' });
       try {
         await rename(oldPath, backup);
       } catch {
@@ -1340,12 +1353,12 @@ export function createModulePackInstaller(
         console.warn('could not remove old module pack backup', error);
       });
       await cleanupStaging(item.stagingRoot);
-      // Committed: the running old version stops now; the new version is
-      // registered on the next launch (M3c-1).
-      options.onUnload?.({ packId: item.packId, reason: 'replaced' });
+      await options.onReconcile?.(item.packId);
       return { ok: true, packId: item.packId, replacesExisting: true };
     } catch (error) {
       if (!moved) await cleanupStaging(item.stagingRoot);
+      // Restart whatever version rollback left in place (v0.5.0).
+      await options.onReconcile?.(item.packId);
       return safeDetail(error);
     }
   }
@@ -1363,7 +1376,7 @@ export function createModulePackInstaller(
     return { ok: true };
   }
 
-  async function uninstallUnlocked(packId: string): Promise<ModulePackUninstallResult> {
+  async function uninstallInner(packId: string): Promise<ModulePackUninstallResult> {
     if (typeof packId !== 'string') return failure('invalid-pack-id');
     if (packId === 'builtin') return failure('builtin');
     if (!isSafeUninstallFolderName(packId)) return failure('invalid-pack-id');
@@ -1408,6 +1421,8 @@ export function createModulePackInstaller(
       return failure('state-write-failed');
     }
     const backup = backupPath('u', packId);
+    // Stop serving before the folder moves (v0.5.0); rollback reconciles.
+    options.onUnload?.({ packId, reason: 'uninstalled' });
     try {
       await options.hooks?.beforeUninstallBackup?.(target, backup);
       await rename(target, backup);
@@ -1479,9 +1494,13 @@ export function createModulePackInstaller(
       // The pack is uninstalled; only the hidden backup remains.
       console.warn('could not remove uninstalled module pack backup', error);
     }
-    // Committed: stop running instances now (M3c-1).
-    options.onUnload?.({ packId, reason: 'uninstalled' });
     return { ok: true, packId };
+  }
+
+  async function uninstallUnlocked(packId: string): Promise<ModulePackUninstallResult> {
+    const result = await uninstallInner(packId);
+    await options.onReconcile?.(packId);
+    return result;
   }
 
   async function removeLeftover(path: string): Promise<boolean> {

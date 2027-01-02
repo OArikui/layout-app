@@ -395,4 +395,40 @@ describe('lmpack protocol', () => {
       ).status,
     ).toBe(200);
   });
+
+  it('adds a pack live with a fresh token and refuses ineligible packs (v0.5.0)', async () => {
+    await writePack('acme.tools');
+    let counter = 0;
+    const registry = createModulePackRegistry([], root, undefined, {
+      token: () => `token-${(counter += 1)}`,
+    });
+    expect(registry.has('acme.tools')).toBe(false);
+    expect(registry.add(loadResult('acme.tools', { consent: 'required' }))).toBe(false);
+    expect(registry.add(loadResult('acme.tools', { enabled: false }))).toBe(false);
+    expect(registry.add(loadResult('acme.tools'))).toBe(true);
+    const shell = await handleModulePackRequest(registry, {
+      url: 'lmpack://acme.tools/?module=scratchpad',
+      method: 'GET',
+    });
+    expect(shell.status).toBe(200);
+    expect(shell.body?.toString()).toContain('token-1');
+    // Re-adding (replace) rotates the token; the old one stops working.
+    expect(registry.add(loadResult('acme.tools'))).toBe(true);
+    expect(
+      (
+        await handleModulePackRequest(registry, {
+          url: 'lmpack://acme.tools/token-1/assets/style.css',
+          method: 'GET',
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await handleModulePackRequest(registry, {
+          url: 'lmpack://acme.tools/token-2/assets/style.css',
+          method: 'GET',
+        })
+      ).status,
+    ).toBe(200);
+  });
 });

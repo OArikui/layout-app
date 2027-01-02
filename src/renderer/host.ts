@@ -25,6 +25,7 @@ import type {
   ModulePackFoldersResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
+  ModulePackApplyEvent,
   ModulePackUnloadEvent,
   ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
@@ -223,6 +224,10 @@ export class BrowserHost implements HostAPI {
     _secretId: string,
   ): Promise<ModulePackSecretHasResult> {
     return { ok: false, reason: 'unsupported', message: 'not supported in a plain browser' };
+  }
+
+  onModulePackApply(_handler: (event: ModulePackApplyEvent) => void): void {
+    // Browser host has no module packs; nothing is ever applied live.
   }
 
   onModulePackUnload(_handler: (event: ModulePackUnloadEvent) => void): void {

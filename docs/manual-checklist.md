@@ -313,6 +313,20 @@ done after the release （リリース後でよい）.
       space than the required size on the install drive, the GUI installer stops on
       the Data folder page with a reason and writes nothing; a silent `/S` install
       exits non-zero without a partial install.
+- [ ] **Live pack apply (v0.5.0必須).** With a pack area visible: grant consent,
+      enable, import a fresh pack, replace it with a new version, then disable /
+      revoke / uninstall. Each change applies without restarting the app: the
+      picker and running areas update, the new version runs after replacement,
+      and Settings shows no restart notice. Repeat with the pack running in a
+      second window.
+- [ ] **Unique area names (v0.5.0必須).** Split a memo area twice: headers read
+      `メモ`, `メモ (2)`, `メモ (3)`; close the middle one and confirm renumbering
+      with no gap. Switch language ja/en and confirm names follow; picker
+      options keep plain module names.
+- [ ] **Boundary drag over pack iframe (v0.5.0必須).** With a running pack area
+      beside a built-in area, drag their boundary fast left/right/up/down across
+      the pack iframe: the preview follows the pointer for the whole drag and
+      commits on release.
 - [ ] **Uninstall keeps data.** Run the uninstaller, confirm the message says the data folder and
       `location.json` are kept, finish uninstalling, and verify the data folder still exists. A
       silent uninstall (`/S`) must not show the confirmation.

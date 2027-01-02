@@ -115,6 +115,14 @@ export function registerEditor(def: EditorDef): void {
   registry.set(qualifiedEditorId(`${packId}/${def.id}`), normalized);
 }
 
+/** Removes every editor and the pack record for one pack (live apply, v0.5.0). */
+export function unregisterPack(packId: string): void {
+  for (const [key, def] of [...registry]) {
+    if (editorPackId(def) === packId) registry.delete(key);
+  }
+  packs.delete(packId);
+}
+
 export function getEditor(id: string): EditorDef | undefined {
   return registry.get(qualifiedEditorId(id));
 }

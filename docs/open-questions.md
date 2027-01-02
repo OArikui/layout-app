@@ -664,3 +664,16 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   folder unrelated to the current one still cannot be detected.
   `files` save refuses reserved device names in main (`path-denied`);
   opening an existing `CON.txt` chosen in the dialog is still allowed.
+
+- 2027-01-02 (v0.5.0 stage 2, live apply + area names + drag shield):
+  grant/enable/import/replace/uninstall reconcile live serving state and
+  broadcast an apply event; renderers re-register editors, rebuild keymap
+  defaults and editor setting lookups, and remount areas of the pack.
+  Replacement/uninstall/fresh import stop serving before folders move;
+  rollback reconciles the restored version. Assumptions: area unique
+  names are position-derived (tree order + module title in the current
+  language), not persisted and not attached to area identity across
+  swap/split; the picker options keep plain module names. Still open:
+  hand-placed pack folders are only picked up by the Settings reload
+  list, not live-registered; a pack whose apply fails mid-reconcile keeps
+  the restart placeholder until the next change or launch.

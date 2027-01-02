@@ -24,6 +24,7 @@ import type {
   ModulePackFoldersResult,
   ModulePackStorageRequest,
   ModulePackStorageResult,
+  ModulePackApplyEvent,
   ModulePackUnloadEvent,
   ModulePackSecretHasResult,
   ModulePackSecretStatusResult,
@@ -65,16 +66,16 @@ export interface HostAPI {
   listModulePacks(): Promise<ModulePackScanResult>;
   /**
    * Persists a pack toggle in `modulepack.state`. Disabling stops running
-   * instances immediately (via onModulePackUnload); enabling applies after
-   * restart.
+   * instances immediately (via onModulePackUnload); enabling also applies
+   * immediately (via onModulePackApply).
    */
   setModulePackEnabled(packId: string, enabled: boolean): Promise<ModulePackSetEnabledResult>;
   /**
    * Persists execution consent for a pack. When granting, `expected` is what
    * the consent dialog showed; main records only if its own fresh scan still
    * matches it exactly ('changed' otherwise) and always records scan values.
-   * Revoking stops running instances immediately; granting applies after
-   * restart.
+   * Revoking stops running instances immediately; granting also applies
+   * immediately.
    */
   setModulePackConsent(
     packId: string,
@@ -87,6 +88,11 @@ export interface HostAPI {
    * that made the change.
    */
   onModulePackUnload(handler: (event: ModulePackUnloadEvent) => void): void;
+  /**
+   * Runs when main reconciles a pack's live state after grant/enable/
+   * import/replace/uninstall (v0.5.0). Every window receives it.
+   */
+  onModulePackApply(handler: (event: ModulePackApplyEvent) => void): void;
   /**
    * Opens the native file or folder picker in main and validates/copies the
    * selection into hidden staging. The selected path never reaches the renderer.

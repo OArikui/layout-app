@@ -5,7 +5,7 @@ import { registerCommand } from './commands';
 import { loadTheme, listThemeNames } from './theme/theme';
 import { registerBuiltinEditors } from './editors';
 import { createHost } from './host';
-import { loadDeclarativeModulePacks } from './modulepack-boot';
+import { applyModulePackResult, loadDeclarativeModulePacks } from './modulepack-boot';
 import { showLayoutDialog } from './dialog';
 import { showSettingsDialog } from './settings';
 import { setLang } from './i18n';
@@ -88,6 +88,14 @@ async function boot(): Promise<void> {
   };
   mountTopbar(topbar, store, host, () => screen.refreshLabels(), openSettings);
   screen.refreshLabels();
+  // Live pack apply (v0.5.0): grant/enable/import/replace/uninstall
+  // re-register editors and remount affected areas without a restart.
+  host.onModulePackApply((event) => {
+    applyModulePackResult(host, event.packId, event.pack);
+    keymap.rebuildDefaults();
+    settings.setEditorSections(collectEditorSections());
+    screen.remountPack(event.packId);
+  });
 
   settings.subscribe((change) => {
     if (change.scope !== 'app') return;

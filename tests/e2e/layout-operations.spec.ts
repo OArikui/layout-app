@@ -207,3 +207,38 @@ test('area maximize, area fullscreen and window fullscreen restore the previous 
     await closeAppWithTempData(launched);
   }
 });
+
+test('duplicate areas get numbered unique names, renumbered on close (v0.5.0)', async () => {
+  const launched = await launchApp();
+  const { page } = launched;
+  try {
+    const names = async (): Promise<string[]> =>
+      page.locator(`${AREA} .editor-select`).allTextContents();
+    const initial = await areaIds(page);
+    // Split the first area; the new area copies its editor, so names collide.
+    const sourceId = initial[0];
+    if (!sourceId) throw new Error('no source area');
+    const sourceBox = await page.locator(`#screen .area[data-area-id="${sourceId}"]`).boundingBox();
+    if (!sourceBox) throw new Error('source area has no box');
+    await dragCorner(page, sourceId, 'tl', {
+      x: sourceBox.x + sourceBox.width * 0.75,
+      y: sourceBox.y + sourceBox.height * 0.25,
+    });
+    await expect.poll(async () => (await areaIds(page)).length).toBe(initial.length + 1);
+    const afterSplit = await names();
+    const numbered = afterSplit.filter((name) => /\(2\)$/.test(name.trim()));
+    expect(numbered).toHaveLength(1);
+    // Unique within the workspace.
+    expect(new Set(afterSplit.map((name) => name.trim())).size).toBe(afterSplit.length);
+
+    // Join the created area back: numbering collapses with no gap.
+    const createdId = (await areaIds(page)).find((id) => !initial.includes(id));
+    if (!createdId) throw new Error('split did not create an area');
+    await dragCorner(page, createdId, 'tl', await centerOf(page, sourceId));
+    await expect.poll(async () => (await areaIds(page)).length).toBe(initial.length);
+    const afterJoin = await names();
+    expect(afterJoin.some((name) => /\(\d+\)$/.test(name.trim()))).toBe(false);
+  } finally {
+    await closeAppWithTempData(launched);
+  }
+});

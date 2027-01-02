@@ -46,6 +46,10 @@ body.tab-dragging, body.tab-dragging * { user-select: none !important; cursor: g
 body.cur-col, body.cur-col * { cursor: col-resize !important; user-select: none; }
 body.cur-row, body.cur-row * { cursor: row-resize !important; user-select: none; }
 body.cur-cross, body.cur-cross * { cursor: crosshair !important; user-select: none; }
+/* While dragging, pack iframes must not swallow pointermove/up: without
+   this, a fast drag into a pack area freezes the preview (the reported
+   leftward boundary-resize follow failure, v0.5.0). */
+body.cur-col .ed-modulepack-frame, body.cur-row .ed-modulepack-frame, body.cur-cross .ed-modulepack-frame { pointer-events: none; }
 
 .overlay { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
 .ov-line { position: absolute; background: var(--c-highlight); }

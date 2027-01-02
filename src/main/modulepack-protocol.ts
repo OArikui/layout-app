@@ -5,7 +5,7 @@
  * bridge SDK, and assets are served with fixed MIME types from an extension
  * allowlist. The registry starts as a startup snapshot; revoking consent,
  * disabling, uninstalling, or replacing a pack removes it live (M3c-1),
- * while grants/enables/fresh imports still apply on the next launch.
+ * and grants/enables/fresh imports add it live (v0.5.0).
  */
 import { randomBytes } from 'node:crypto';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
@@ -81,10 +81,16 @@ export interface ModulePackRegistry {
   modulePermissions(packId: string, moduleId: string): readonly PackPermission[] | null;
   /**
    * Stops serving a pack immediately (consent revoked, disabled,
-   * uninstalled, or replaced). Returns true when it was present. There is
-   * deliberately no live re-add: grants/enables apply on the next launch.
+   * uninstalled, or replaced). Returns true when it was present.
    */
   revoke(packId: string): boolean;
+  /**
+   * Starts (or restarts) serving a pack live after grant/enable/import/
+   * replace (v0.5.0). Only valid+enabled+consented packs are added; the
+   * snapshot and token are always fresh, so a previous instance's token
+   * stops working. Returns true when the pack is now served.
+   */
+  add(pack: ModulePackLoadResult): boolean;
 }
 
 function addFile(
@@ -113,15 +119,15 @@ export function createModulePackRegistry(
   options: { token?: () => string } = {},
 ): ModulePackRegistry {
   const registry = new Map<string, ModulePackRegistryPack>();
-  for (const pack of packs) {
+  const tokenFactory = options.token ?? (() => randomBytes(16).toString('hex'));
+  const snapshot = (pack: ModulePackLoadResult): boolean => {
     const manifest: ModulePackManifest | undefined = pack.manifest;
-    if (manifest === undefined) continue;
+    if (manifest === undefined) return false;
     const eligible =
       grants !== undefined
         ? isModulePackExecutable(pack, grants[manifest.id])
         : pack.status === 'ok' && pack.enabled && pack.consent === 'granted';
-    if (!eligible) continue;
-    if (registry.has(manifest.id)) continue;
+    if (!eligible) return false;
     const files = new Map<string, ModulePackRegistryFile>();
     for (const asset of manifest.assets ?? []) {
       addFile(files, asset);
@@ -138,12 +144,17 @@ export function createModulePackRegistry(
       packId: manifest.id,
       packDir: resolve(packsDir, pack.dirName),
       version: manifest.version,
-      token: (options.token ?? (() => randomBytes(16).toString('hex')))(),
+      token: tokenFactory(),
       modules,
       files,
       secrets: declaredSecretGrants(manifest.secrets),
       modulePermissions,
     });
+    return true;
+  };
+  for (const pack of packs) {
+    if (pack.manifest !== undefined && registry.has(pack.manifest.id)) continue;
+    snapshot(pack);
   }
   return {
     packs: registry,
@@ -152,6 +163,7 @@ export function createModulePackRegistry(
     modulePermissions: (packId, moduleId) =>
       registry.get(packId)?.modulePermissions.get(moduleId) ?? null,
     revoke: (packId) => registry.delete(packId),
+    add: (pack) => snapshot(pack),
   };
 }
 
@@ -415,6 +427,9 @@ export async function handleModulePackRequest(
     const module = pack.modules.get(parsed.moduleId);
     if (module === undefined) return errorResponse(404, 'Not Found');
     const inspected = await inspectServedFile(pack.packDir, module.file.split('/'));
+    // Replaced/revoked while inspecting: never serve the new snapshot's
+    // files to a request that started under the old one (v0.5.0).
+    if (registry.packs.get(parsed.host) !== pack) return errorResponse(404, 'Not Found');
     if (inspected.kind === 'missing') return errorResponse(404, 'Not Found');
     if (inspected.kind === 'forbidden' || inspected.kind === 'too-large') {
       return errorResponse(403, 'Forbidden');
@@ -458,6 +473,7 @@ export async function handleModulePackRequest(
   } catch {
     return errorResponse(404, 'Not Found');
   }
+  if (registry.packs.get(parsed.host) !== pack) return errorResponse(404, 'Not Found');
   if (bytes.length !== inspected.size) return errorResponse(403, 'Forbidden');
   if (bytes.length > MAX_MODULE_PACK_FILE_BYTES) return errorResponse(413, 'Payload Too Large');
   return {

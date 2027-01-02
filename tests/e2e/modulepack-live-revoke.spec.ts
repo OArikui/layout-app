@@ -66,15 +66,6 @@ async function shellStatus(app: ElectronApplication): Promise<number> {
   });
 }
 
-async function expectUnloaded(page: Page, areaId: string, text: RegExp): Promise<void> {
-  const area = page.locator(`#screen .area[data-area-id="${areaId}"]`);
-  await expect(area.locator('iframe')).toHaveCount(0);
-  const overlay = area.locator('[data-modulepack-state="unloaded"]');
-  await expect(overlay).toBeVisible();
-  await expect(overlay).toContainText(text);
-  await expect(overlay.locator('button')).toHaveCount(0);
-}
-
 test('revoking consent stops running modules in every window and stops serving', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-revoke-'));
   installRuntimePack(dataDir);
@@ -107,8 +98,10 @@ test('revoking consent stops running modules in every window and stops serving',
     const dialog = await openModulePacksSettings(page);
     await dialog.locator('[data-modulepack-consent-revoke="acme.runtime"]').click();
 
-    await expectUnloaded(page, areaId, /取り消された/);
-    await expectUnloaded(other, otherAreaId, /取り消された/);
+    // Live apply remounts as the consent placeholder; no iframe, no serving.
+    await expect(page.locator(`#screen .area[data-area-id="${areaId}"] iframe`)).toHaveCount(0);
+    await expect(other.locator(`#screen .area[data-area-id="${otherAreaId}"] iframe`)).toHaveCount(0);
+    await expect(page.locator(`#screen .area[data-area-id="${areaId}"]`)).toContainText(/未許可/);
     expect(await shellStatus(app)).toBe(404);
   } finally {
     await closeApp(app);
@@ -129,7 +122,7 @@ test('disabling a pack stops its running module immediately', async () => {
     const dialog = await openModulePacksSettings(page);
     await dialog.locator('[data-modulepack-toggle="acme.runtime"]').click();
 
-    await expectUnloaded(page, areaId, /無効化された/);
+    await expect(page.locator(`#screen .area[data-area-id="${areaId}"] iframe`)).toHaveCount(0);
     expect(await shellStatus(app)).toBe(404);
   } finally {
     await closeApp(app);
@@ -154,7 +147,7 @@ test('uninstalling a pack stops its running module immediately', async () => {
     await confirmDialog.getByRole('button', { name: 'アンインストール' }).click();
     await expect(confirmDialog).toHaveCount(0);
 
-    await expectUnloaded(page, areaId, /アンインストールされた/);
+    await expect(page.locator(`#screen .area[data-area-id="${areaId}"] iframe`)).toHaveCount(0);
     expect(await shellStatus(app)).toBe(404);
   } finally {
     await closeApp(app);
@@ -201,7 +194,7 @@ function buildStoredZip(files: ReadonlyArray<{ name: string; text: string }>): B
   return Buffer.concat([...locals, centralDir, eocd]);
 }
 
-test('replacing a pack stops the running old version immediately', async () => {
+test('replacing a pack stops the old version and runs the new one live', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-replace-live-'));
   const fixtureDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-replace-fixture-'));
   installRuntimePack(dataDir);
@@ -265,8 +258,12 @@ test('replacing a pack stops the running old version immediately', async () => {
     await modal.locator('[data-import-confirm-submit="true"]').click();
     await expect(modal).toHaveCount(0);
 
-    await expectUnloaded(page, areaId, /更新された/);
-    expect(await shellStatus(app)).toBe(404);
+    // Stop -> swap -> restart: the new version runs without an app restart.
+    const frame = page.frameLocator(
+      `#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`,
+    );
+    await expect(frame.locator('#lm-root')).toHaveText('v2');
+    expect(await shellStatus(app)).toBe(200);
   } finally {
     await closeApp(app);
     removeDataDir(dataDir);
@@ -274,7 +271,7 @@ test('replacing a pack stops the running old version immediately', async () => {
   }
 });
 
-test('a re-granted pack shows a restart placeholder in a new window, not an iframe (A0)', async () => {
+test('a re-granted pack runs again live in every window (v0.5.0)', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-regrant-'));
   installRuntimePack(dataDir);
   const launched = await launchApp({ dataDir });
@@ -283,20 +280,24 @@ test('a re-granted pack shows a restart placeholder in a new window, not an ifra
     await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '1');
     const areaId = await selectPanel(page);
 
-    // Revoke, then re-grant in the same launch: the pack is consented again
-    // but no longer served by lmpack:// until restart.
+    // Revoke, then re-grant in the same launch: serving resumes live.
     const dialog = await openModulePacksSettings(page);
     await dialog.locator('[data-modulepack-consent-revoke="acme.runtime"]').click();
-    await expectUnloaded(page, areaId, /取り消された/);
+    await expect(page.locator(`#screen .area[data-area-id="${areaId}"] iframe`)).toHaveCount(0);
     await dialog.locator('[data-modulepack-consent-grant="acme.runtime"]').click();
     const confirm = page.locator('[data-modulepack-consent-confirm="true"]');
     await expect(confirm).toBeVisible();
     await confirm.locator('[data-consent-confirm-submit="true"]').click();
     await expect(confirm).toHaveCount(0);
-    expect(await shellStatus(app)).toBe(404);
+    expect(await shellStatus(app)).toBe(200);
     await page.keyboard.press('Escape');
+    // The area runs the pack again without a restart.
+    await expect(
+      page.frameLocator(`#screen .area[data-area-id="${areaId}"] iframe.ed-modulepack-frame`)
+        .locator('#fixture-title'),
+    ).toHaveText('runtime-fixture');
 
-    // A new window must not try to execute it: restart placeholder only.
+    // A new window also executes it.
     await page.evaluate(async () => {
       const host = (
         globalThis as unknown as {
@@ -323,8 +324,7 @@ test('a re-granted pack shows a restart placeholder in a new window, not an ifra
       await popup.getByRole('option', { name: 'パネル', exact: true }).click();
       await expect(popup).toHaveCount(0);
     }
-    await expect(area.locator('iframe')).toHaveCount(0);
-    await expect(area).toContainText('再起動すると実行されます');
+    await expect(area.locator('iframe')).toHaveCount(1);
   } finally {
     await closeApp(app);
     removeDataDir(dataDir);
