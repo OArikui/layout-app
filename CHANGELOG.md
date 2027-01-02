@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2027-01-02
 
 ### Added
 
@@ -38,10 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stay strict on both routes (a non-public literal is
   `host-not-allowed`), and the direct route still requires every
   locally resolved address to be public. SOCKS proxies, proxy
-  authentication, and invalid proxy settings fail closed instead of
-  silently going direct.
-  SOCKS proxies, proxy authentication, and invalid proxy settings fail
-  closed instead of silently going direct. Note that trusting a corporate CA (`network.ca: system`, the
+  authentication (407), and invalid proxy settings fail closed instead
+  of silently going direct; proxy authentication is not supported in
+  this release, and real corporate proxy/CA environments have not been
+  verified yet (manual check pending). Note that trusting a corporate
+  CA (`network.ca: system`, the
   default) lets an intercepting proxy that can issue certificates from
   it read the traffic, including injected secrets; Settings and
   `docs/module-api.md` warn about this where the choice is made.

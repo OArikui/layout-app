@@ -18,11 +18,13 @@
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 !include "WordFunc.nsh"
+!include "StrFunc.nsh"
 
 ; The uninstaller build includes this file too but only needs the installer
 ; macros. Keeping the variables out of that build avoids NSIS warning 6001
 ; ("variable not referenced"), which electron-builder treats as an error.
 !ifndef BUILD_UNINSTALLER
+${StrCase}
 
 LangString DATADIR_PAGE_TITLE 1033 "Data folder"
 LangString DATADIR_PAGE_TITLE 1041 "データフォルダ"
