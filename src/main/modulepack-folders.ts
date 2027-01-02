@@ -249,7 +249,11 @@ const productionFs: ModulePackFoldersFs = {
  * against every segment of the relative path (so `.ssh/config` and
  * `sub/.env` are both refused). Listing a parent still shows the entry
  * and its kind — existence is not hidden — but descending into a
- * denylisted directory with `list` is refused the same way.
+ * denylisted directory with `list` is refused the same way. The app's
+ * own secret files (`modulepack.secrets.<packId>.json`, plus their
+ * atomic-write temp siblings) are always on the list: a user-confirmed
+ * broad folder (D10) that reaches the data directory must still never
+ * hand a pack the stored ciphertext.
  */
 const DENYLISTED_SEGMENTS: ReadonlySet<string> = new Set([
   '.ssh',
@@ -267,6 +271,7 @@ function isDenylistedSegment(segment: string): boolean {
   // carry secrets) — the whole prefix is refused, not just `.env.*`.
   if (lower.startsWith('.env')) return true;
   if (lower.startsWith('id_rsa')) return true;
+  if (lower.startsWith('modulepack.secrets.')) return true;
   return DENYLISTED_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 
@@ -403,11 +408,18 @@ export function createModulePackFolders(
   function requireNotCredentialDirectory(realPath: string): void {
     // Choosing a credential directory itself (or a folder inside one)
     // would leave no denylisted segment in the relative path, so the
-    // root's own segments are checked too — only the directory names,
-    // not extensions or `.env*`, which would false-positive on
-    // ancestors. This refusal is never confirmable (D9 denylist).
+    // root's own segments are checked too — only the directory names
+    // and the `modulepack.secrets.*` prefix, not extensions or
+    // `.env*`, which would false-positive on ancestors. This refusal
+    // is never confirmable (D9 denylist).
     const segments = realPath.split(/[\\/]+/);
-    if (segments.some((segment) => DENYLISTED_SEGMENTS.has(segment.toLowerCase()))) {
+    if (
+      segments.some(
+        (segment) =>
+          DENYLISTED_SEGMENTS.has(segment.toLowerCase()) ||
+          segment.toLowerCase().startsWith('modulepack.secrets.'),
+      )
+    ) {
       fail('path-denied', 'folder is inside a credential directory');
     }
   }

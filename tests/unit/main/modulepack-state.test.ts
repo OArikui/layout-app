@@ -810,6 +810,7 @@ describe('createModulePackController', () => {
       statusWithinExclusive: async () => ({
         ok: true,
         protection: 'os-protected',
+        platform: 'win32',
         secrets: [],
       }),
       setWithinExclusive: async () => ({ ok: true }),
@@ -1066,6 +1067,7 @@ describe('createModulePackController', () => {
     });
     await expect(controller.secretSet('acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
       ok: true,
+      platform: 'win32',
       protection: 'os-protected',
     });
     // Main rejects control characters even if a renderer sends them.
@@ -1075,6 +1077,7 @@ describe('createModulePackController', () => {
     const status = await controller.secretStatus('acme.tools');
     expect(status).toEqual({
       ok: true,
+      platform: 'win32',
       protection: 'os-protected',
       secrets: [{ id: 'api_key', set: true, broken: false }],
     });
@@ -1096,6 +1099,7 @@ describe('createModulePackController', () => {
     await controller.setEnabled('acme.tools', true);
     await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
       ok: true,
+      platform: 'win32',
       protection: 'os-protected',
       secrets: [{ id: 'api_key', set: false, broken: false }],
     });

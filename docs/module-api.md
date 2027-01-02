@@ -112,9 +112,14 @@
   同意は保持されない。信頼できない出所の grants ファイルを貼り付ける
   ことは同意そのものの付与になるのでしないこと。
 - 手編集は次回の一覧取得（設定画面の再読み込み等）と再起動で反映
-  される。実行中インスタンスへの上限変更は再スナップショット
-  （ライブ再調整）か再起動で効く。手編集だけでは実行中インスタンスは
-  変わらない。
+  される。main の権限判定はレジストリのスナップショットと現在の
+  上限（grants キャッシュ）の積集合で行うため、上限を狭める変更は
+  再スナップショット（ライブ再調整）が失敗・未実行でも即時に効き、
+  古い広い権限で動き続けることはない。逆に上限を広げる変更は
+  再スナップショットか再起動まで効かない。
+- **ダウングレード不可**: grants v2 が書き込まれた後に v0.4.0 へ
+  戻すと、v0.4.0 は v2 を読めず全パックの同意がリセットされる
+  （再同意が必要）。
 
 ## エントリ契約
 
@@ -185,6 +190,12 @@ export function deactivate() {
   保存（temp + rename）が終わってから解決するので、解決した書き込みが
   クラッシュで消えるデバウンス窓は無い。保存に失敗したら
   `write-failed` で拒否され、メモリ側の変更も巻き戻る。
+- 書き込み予算: 1 回の書き込みでパックのファイル全体を書き換える
+  ため、パック毎に直近 1 分で 600 回・32 MiB まで（1 回分は値の
+  バイト数と書き換え後のパック合計バイトの大きい方で数える）。
+  超過は `rate-limited` で即時拒否され、キューで待たされない。
+  権限・上限・不正パラメータで書き込み前に拒否された操作と、
+  存在しないキーの `remove` は予算を消費しない。読み取りは対象外。
 - データは置換・無効化・許可取り消しでは保持される。アンインストールと
   設定画面の「データを削除」で消える。取り消し・無効化の直後から
   読み書きは `permission-denied` になる（main が現在の付与権限で判定）。
@@ -241,7 +252,7 @@ if (res.ok) render(res.json());
   認証情報は不可。プロキシ認証と SOCKS は未対応で、その場合は直接接続
   に落とさず `network-error` で失敗する。不正な設定値も同様）。
   プロキシ経由は HTTP CONNECT トンネルで、TLS はオリジンまで端到端
-  （SNI・証明書検証はホスト名のまま、プロキシは平文を見ない）。
+  （SNI・証明書検証はホスト名のまま）。
   ただし名前解決と最終接続先 IP の選択はプロキシ側になるため、
   直接接続の「検査済み IP への固定」は最終ホップでは効かない。
   名前ホストでは main 側のローカル DNS を引かない（偽 IP 型プロキシが
@@ -252,6 +263,11 @@ if (res.ok) render(res.json());
   設定 `network.ca` 既定 `system` で、OS 証明書ストア（社内 CA を含む）
   と同梱ルートの和集合を使う。`bundled` は同梱ルートのみ。OS ストア
   への CA 追加は再起動後に反映される。
+  **注意**: 社内 CA を信頼する設定（`system`）では、その
+  CA で証明書を発行できる傍受プロキシが TLS を終端して通信内容を
+  読み取り・改変できる。`auth` 注入されたシークレットも含まれる。
+  傍受を許容できない場合は `network.ca` を `bundled` にすること
+  （社内 CA でしか検証できないホストには接続できなくなる）。
 - リダイレクトは最大 5 回、各ホップで再検証する。ホストが変わると
   `Authorization` は落とされる。Cookie は送受信・保存しない。
   キャッシュも無い。`Accept-Encoding: identity` と固定 User-Agent
@@ -459,10 +475,13 @@ if (opened !== null) {
   なり、テキストは返らない。
 - 認証情報系は読めない: 相対パスのどの要素が `.ssh` / `.gnupg` /
   `.aws` / `.azure` / `.kube` / `.env*` / `id_rsa*` / `*.pem` /
-  `*.key` / `*.pfx` / `*.kdbx`（大小文字無視）に当たっても
-  `readText` は `path-denied`（例 `.ssh/config`、`sub/.env`）。
-  親の一覧には名前と `kind` が出る（存在は隠さない）が、その
-  ディレクトリへ `list` で降りることもできない。
+  `*.key` / `*.pfx` / `*.kdbx` / `modulepack.secrets.*`
+  （大小文字無視）に当たっても `readText` は `path-denied`
+  （例 `.ssh/config`、`sub/.env`）。親の一覧には名前と `kind` が
+  出る（存在は隠さない）が、そのディレクトリへ `list` で降りる
+  こともできない。`modulepack.secrets.*` は本アプリ自身の
+  シークレット保管ファイルで、広い範囲のフォルダを確認許可した
+  ハンドルでも常に拒否される。
 - ダイアログの規則は `files` と共通で予算も共有する（全体で同時 1 つ、
   パック毎 10 回/分、3 回連続キャンセルで 30 秒 `rate-limited`、
   非表示・非フォーカスでは開かない、表示中の停止は `disposed`）。
@@ -509,9 +528,10 @@ if (opened !== null) {
 - host → iframe events: `command.invoke`, `settings.changed`,
   `lifecycle.visible`, `lifecycle.dispose`, `theme.changed`, `lang.changed`
 - エラーコード: `bad-request`, `unknown-method`, `invalid-params`,
-  `permission-denied`, `quota-exceeded`, `host-not-allowed`,
-  `network-error`, `invalid-handle`, `path-denied`, `file-error`,
-  `invalid-encoding`, `rate-limited`, `timeout`, `disposed`, `internal`
+  `permission-denied`, `quota-exceeded`, `write-failed`,
+  `host-not-allowed`, `network-error`, `invalid-handle`,
+  `path-denied`, `file-error`, `invalid-encoding`, `rate-limited`,
+  `timeout`, `disposed`, `internal`
 - 制限: 200 メッセージ/秒を超えると `rate-limited`、継続的な洪水で切断。
   リクエストのタイムアウトは 10 秒（`network.fetch` は fetch の
   タイムアウト＋5 秒、`files.open` / `files.save` / `folders.open` は
