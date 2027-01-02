@@ -5,12 +5,15 @@
  *
  * Defense boundary when a proxy is used: the proxy resolves the origin
  * host name and chooses the final IP, so main's pinned-IP guarantee does
- * not hold for the last hop. What still holds: the declared/granted host
- * check, main's own DNS lookup requiring every locally resolved address
- * to be public (a partial check — the proxy may resolve differently),
- * end-to-end TLS through the CONNECT tunnel with SNI and certificate
- * verification bound to the origin host name, and per-redirect-hop
- * revalidation of all of the above. See docs/module-api.md.
+ * not hold for the last hop, and for a named host main does not consult
+ * local DNS at all (fake-IP placeholders and split-DNS names must not
+ * block the proxied route; the proxy may resolve a granted name to a
+ * non-public address undetectably). What still holds: the
+ * declared/granted host check, strict classification of IP-literal
+ * hosts, end-to-end TLS through the CONNECT tunnel with SNI and
+ * certificate verification bound to the origin host name, and
+ * per-redirect-hop revalidation of all of the above. See
+ * docs/module-api.md and the header of modulepack-network.ts.
  */
 import { connect as netConnect } from 'node:net';
 import type { Socket } from 'node:net';

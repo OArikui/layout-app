@@ -57,10 +57,17 @@ export interface ModuleStorageApi {
   /**
    * Writes a JSON-safe value (max 256 KiB serialized; 512 keys per module;
    * 5 MiB per pack). Rejects with `quota-exceeded` beyond the limits.
+   * Writes are write-through and budgeted per pack (600 writes and
+   * 32 MiB of rewritten pack bytes per trailing minute; excess rejects
+   * with `rate-limited`, a failed save with `write-failed`).
    * Requires the `storage` permission.
    */
   set(key: string, value: unknown): Promise<void>;
-  /** Removes one key. Requires the `storage` permission. */
+  /**
+   * Removes one key (same write budget as `set`; removing an absent
+   * key writes nothing and consumes no budget).
+   * Requires the `storage` permission.
+   */
   remove(key: string): Promise<void>;
   /** Lists this module's keys, sorted. Requires the `storage` permission. */
   keys(): Promise<string[]>;
@@ -108,11 +115,12 @@ export interface ModuleNetworkFetchResponse {
 
 export interface ModuleNetworkApi {
   /**
-   * HTTPS to a host granted at consent time, proxied by main (DNS checked,
-   * direct connections pinned to a validated public IP, certificate
-   * verified by host name; no cookies, no cache; proxy/CA follow the app
-   * settings `network.proxy` / `network.ca`, and through a proxy the
-   * final IP is the proxy's choice). Rejects with an
+   * HTTPS to a host granted at consent time, proxied by main (direct
+   * connections DNS-checked and pinned to a validated public IP,
+   * certificate verified by host name; no cookies, no cache; proxy/CA
+   * follow the app settings `network.proxy` / `network.ca`, and through
+   * a proxy the proxy resolves the name — local DNS is not consulted for
+   * a named host — and picks the final IP). Rejects with an
    * Error carrying `code`: host-not-allowed / secret-unavailable /
    * network-error / timeout / permission-denied / rate-limited /
    * invalid-params / disposed. Requires the `network` permission
@@ -228,8 +236,10 @@ export interface ModuleFoldersApi {
    * Reads a file inside the chosen folder as UTF-8 text (max 1 MiB;
    * BOM stripped; invalid UTF-8 rejects with `invalid-encoding`).
    * Credential locations (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`,
-   * `.env*`, `id_rsa*`, `*.pem`, `*.key`, `*.pfx`, `*.kdbx` in any
-   * path segment, case-insensitive) reject with `path-denied`, as does
+   * `.env*`, `id_rsa*`, `*.pem`, `*.key`, `*.pfx`, `*.kdbx`, and the
+   * app's own `modulepack.secrets.*` files in any path segment,
+   * case-insensitive) reject with `path-denied` — including through a
+   * user-confirmed broad-folder handle — as does
    * any symlink/junction in the route. Losing the permission mid-read
    * rejects with `disposed` and returns no text. Read volume is limited to
    * 32 MiB/minute per pack (`rate-limited`).

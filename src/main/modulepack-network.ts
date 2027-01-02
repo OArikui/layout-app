@@ -14,10 +14,22 @@
  * with end-to-end TLS to the origin: SNI/certificate verification stay
  * bound to the host name, but the proxy resolves the name and picks the
  * final IP, so the pinned-IP guarantee does not hold for the last hop.
- * Main's own DNS lookup still requires every locally resolved address to
- * be public before connecting (partial check: the proxy may resolve
- * differently). SOCKS system proxies and proxy authentication are not
- * supported and fail closed instead of silently going direct.
+ * For a named host main does not consult local DNS at all on this route
+ * (owner-approved 2027-01-02): fake-IP proxies make local DNS answer
+ * with a non-public placeholder (e.g. 198.18.0.0/15), split-DNS names
+ * may not resolve locally at all, and the local result would be unused
+ * because the proxy re-resolves. What still binds is the granted-host
+ * exact match per hop, end-to-end TLS by host name, and the secret host
+ * checks; the accepted tradeoff is that the proxy may resolve a granted
+ * name to a non-public address and main cannot detect it. IP-literal
+ * hosts stay strict on both routes: a non-public literal fails with
+ * `host-not-allowed` (literals are in any case not declarable or
+ * granted hosts and URL normalization rejects them; the classification
+ * in `fetchOnce` is defense in depth if that ever loosens). The direct
+ * route is unchanged: main resolves DNS, every address must be public,
+ * and the connection is pinned to a validated IP. SOCKS system proxies
+ * and proxy authentication are not supported and fail closed instead of
+ * silently going direct.
  *
  * Secret injection (M4a-2): with `auth`, main decrypts the declared secret
  * just before sending each hop and sets the requested header. Eligibility
@@ -36,6 +48,7 @@ import { request as httpsRequest } from 'node:https';
 import type { RequestOptions } from 'node:https';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import type { IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import {
   NETWORK_MAX_BODY_BYTES,
@@ -86,9 +99,14 @@ export interface NetworkResolvedAddress {
 export interface NetworkTransportRequest {
   /** Host name for SNI / certificate verification / Host header. */
   readonly host: string;
-  /** Validated IP literal to connect to (never re-resolved by transport). */
-  readonly ip: string;
-  readonly family: number;
+  /**
+   * Validated IP literal to connect to (never re-resolved by transport).
+   * Present on the direct route only; absent when `proxy` is set, because
+   * the proxy resolves `host` itself and the transport must not connect
+   * to a locally resolved address instead.
+   */
+  readonly ip?: string;
+  readonly family?: number;
   readonly path: string;
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
@@ -205,6 +223,28 @@ function fail(reason: ModulePackNetworkErrorReason, message: string): never {
   throw new NetworkFailure(reason, message);
 }
 
+/**
+ * The host of `url` when it is a non-public IP literal, else null. URL
+ * parsing first canonicalizes number-like forms (`0x7f.0.0.1`,
+ * `2130706433`) to dotted IPv4, so those are caught too. Used to report
+ * a non-public literal target as `host-not-allowed` (the same reason a
+ * non-public DNS answer gets on the direct route) instead of the
+ * generic `invalid-params` that URL normalization produces for every
+ * IP-literal host; a public literal keeps the existing rejection.
+ */
+function nonPublicIpLiteralHost(url: string): string | null {
+  let hostname: string;
+  try {
+    hostname = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  const host =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (isIP(host) === 0) return null;
+  return classifyAddress(host) === 'public' ? null : host;
+}
+
 const productionResolve: NetworkResolve = async (host) => {
   const addresses = await lookup(host, { all: true });
   return addresses.map((entry) => ({ address: entry.address, family: entry.family }));
@@ -249,6 +289,17 @@ export function createHttpsTransport(
   overrides: { ca?: string; port?: number } = {},
 ): NetworkTransport {
   return async (transportRequest) => {
+    // Direct connections are pinned to the validated IP; without one
+    // there is nothing safe to connect to (never re-resolve here).
+    // Proxied requests carry no IP: the CONNECT authority is the host
+    // name and the proxy resolves it.
+    const directPin =
+      transportRequest.ip !== undefined && transportRequest.family !== undefined
+        ? { ip: transportRequest.ip, family: transportRequest.family }
+        : undefined;
+    if (transportRequest.proxy === undefined && directPin === undefined) {
+      throw new Error('direct transport requires a pinned ip');
+    }
     const port = overrides.port ?? 443;
     const ca = overrides.ca ?? transportRequest.ca;
     let proxyAgent: HttpAgent | undefined;
@@ -313,7 +364,7 @@ export function createHttpsTransport(
           rejectUnauthorized: true,
           ...(ca === undefined ? {} : { ca }),
           signal: transportRequest.signal,
-          ...(proxyAgent === undefined
+          ...(proxyAgent === undefined && directPin !== undefined
             ? {
                 // One validated address per attempt; fallback across
                 // addresses is handled by the caller, not by
@@ -321,7 +372,7 @@ export function createHttpsTransport(
                 // to net.connect at runtime but is not yet in the https
                 // RequestOptions type.
                 autoSelectFamily: false,
-                lookup: createPinnedLookup(transportRequest.ip, transportRequest.family),
+                lookup: createPinnedLookup(directPin.ip, directPin.family),
               }
             : {}),
         } as RequestOptions & { autoSelectFamily?: boolean },
@@ -594,6 +645,10 @@ export function createModulePackNetwork(
     let headers: Array<[string, string]> = Object.entries(request.headers ?? {});
     let target = normalizeNetworkUrl(request.url);
     if (!target.ok) {
+      const literal = target.reason === 'invalid-host' ? nonPublicIpLiteralHost(request.url) : null;
+      if (literal !== null) {
+        fail('host-not-allowed', `resolved address is not public: ${literal}`);
+      }
       fail('invalid-params', `url rejected: ${target.reason}`);
     }
 
@@ -618,31 +673,59 @@ export function createModulePackNetwork(
           fail(check.reason, check.message);
         }
       }
-      // Route before DNS/secret handling; re-decided per hop. The DNS
-      // public-address check below runs on both routes: direct it pins
-      // the connection, proxied it is a partial pre-check (the proxy
-      // resolves again and picks the final IP — see file header).
+      // Route before DNS/secret handling; re-decided per hop, because
+      // the route decides whether local DNS is consulted at all.
       const route = await decideRoute(entry, target.href);
-      let addresses: readonly NetworkResolvedAddress[];
-      try {
-        addresses = await withAbort(entry, resolve(target.host));
-      } catch (error) {
-        if (entry.disposed) fail('disposed', 'pack was unloaded');
-        if (entry.timedOut) fail('timeout', 'request timed out');
-        fail(
-          'network-error',
-          `dns lookup failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (addresses.length === 0) {
-        fail('network-error', 'dns lookup returned no addresses');
-      }
-      // Every address must be public: a mixed answer is a rebinding smell,
-      // not something to pick the good half from.
-      for (const address of addresses) {
-        if (classifyAddress(address.address) !== 'public') {
+      // One entry per transport call. Direct entries carry the validated
+      // IP to pin; a proxied entry carries none (the proxy resolves the
+      // host name, see the file header).
+      type Attempt =
+        | { readonly ip: string; readonly family: number }
+        | { readonly ip?: undefined; readonly family?: undefined };
+      let attempts: readonly Attempt[];
+      const literalFamily = isIP(target.host);
+      if (literalFamily !== 0) {
+        // IP-literal host: strict on both routes, no DNS involved. URL
+        // normalization and the grant rules currently keep literals
+        // from reaching this loop at all; this classification is the
+        // defense in depth that keeps a non-public literal blocked if
+        // those layers ever loosen, while a public literal connects to
+        // itself directly or is handed to the proxy by name.
+        if (classifyAddress(target.host) !== 'public') {
           fail('host-not-allowed', `resolved address is not public: ${target.host}`);
         }
+        attempts = route.proxy === undefined ? [{ ip: target.host, family: literalFamily }] : [{}];
+      } else if (route.proxy !== undefined) {
+        // Named host through a proxy: local DNS is not consulted, so a
+        // fake-IP placeholder answer, a split-DNS name that only the
+        // proxy can resolve, and a local lookup failure or empty answer
+        // all proceed to the single proxied transport call.
+        attempts = [{}];
+      } else {
+        let addresses: readonly NetworkResolvedAddress[];
+        try {
+          addresses = await withAbort(entry, resolve(target.host));
+        } catch (error) {
+          if (entry.disposed) fail('disposed', 'pack was unloaded');
+          if (entry.timedOut) fail('timeout', 'request timed out');
+          fail(
+            'network-error',
+            `dns lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        if (addresses.length === 0) {
+          fail('network-error', 'dns lookup returned no addresses');
+        }
+        // Every address must be public: a mixed answer is a rebinding
+        // smell, not something to pick the good half from.
+        for (const address of addresses) {
+          if (classifyAddress(address.address) !== 'public') {
+            fail('host-not-allowed', `resolved address is not public: ${target.host}`);
+          }
+        }
+        attempts = addresses
+          .slice(0, NETWORK_MAX_ADDRESS_ATTEMPTS)
+          .map((address) => ({ ip: address.address, family: address.family }));
       }
       const url = new URL(target.href);
       const sendHeaders: Record<string, string> = {};
@@ -699,27 +782,21 @@ export function createModulePackNetwork(
         sendHeaders[auth.header] = headerValue;
       }
 
-      // Address fallback: every address was verified public above; only a
-      // connect-stage failure moves to the next address (max 4). TLS errors
-      // and anything after a response never fall back. The entry's single
+      // Address fallback (direct only): every address was verified public
+      // above; only a connect-stage failure moves to the next address
+      // (max 4). TLS errors and anything after a response never fall
+      // back. A proxied hop has exactly one attempt. The entry's single
       // timeout covers all attempts.
       let response: NetworkTransportResponse | undefined;
       let lastError: unknown;
-      // Proxied: the validated addresses do not choose the connection
-      // (the proxy resolves), so there is nothing to fall back across.
-      const attempts =
-        route.proxy === undefined
-          ? addresses.slice(0, NETWORK_MAX_ADDRESS_ATTEMPTS)
-          : addresses.slice(0, 1);
       for (let index = 0; index < attempts.length; index += 1) {
-        const pinned = attempts[index] as NetworkResolvedAddress;
+        const attempt = attempts[index] as Attempt;
         try {
           response = await withAbort(
             entry,
             transport({
               host: target.host,
-              ip: pinned.address,
-              family: pinned.family,
+              ...(attempt.ip === undefined ? {} : { ip: attempt.ip, family: attempt.family }),
               path: `${url.pathname}${url.search}`,
               method,
               headers: sendHeaders,
@@ -842,7 +919,14 @@ export function createModulePackNetwork(
         // Reject malformed/ungranted destinations before spending rate or
         // concurrency budget; fetchOnce re-checks every hop anyway.
         const target = normalizeNetworkUrl(request.url);
-        if (!target.ok) fail('invalid-params', `url rejected: ${target.reason}`);
+        if (!target.ok) {
+          const literal =
+            target.reason === 'invalid-host' ? nonPublicIpLiteralHost(request.url) : null;
+          if (literal !== null) {
+            fail('host-not-allowed', `resolved address is not public: ${literal}`);
+          }
+          fail('invalid-params', `url rejected: ${target.reason}`);
+        }
         if (!isHostAllowed(target.host, options.grantedHosts(packId))) {
           fail('host-not-allowed', `host is not in the granted list: ${target.host}`);
         }

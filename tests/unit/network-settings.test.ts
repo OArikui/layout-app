@@ -7,6 +7,7 @@ import {
   readNetworkSettings,
 } from '../../src/shared/network-settings';
 import { buildAppSections, storedAppSections } from '../../src/renderer/settings/app-sections';
+import { dicts } from '../../src/renderer/i18n';
 
 describe('parseProxySetting', () => {
   it('accepts system / off (case-insensitive, trimmed) and defaults', () => {
@@ -87,5 +88,14 @@ describe('network settings section (UI schema)', () => {
     expect(proxy).toMatchObject({ type: 'string', default: 'system' });
     expect(ca).toMatchObject({ type: 'enum', default: 'system' });
     expect(ca?.options?.map((option) => option.value)).toEqual(['system', 'bundled']);
+  });
+});
+
+describe('network CA description (R3)', () => {
+  it('warns that trusting a corporate CA lets an intercepting proxy see traffic incl. injected secrets', () => {
+    expect(dicts.ja['settings.network.caDesc']).toContain('傍受');
+    expect(dicts.ja['settings.network.caDesc']).toContain('シークレット');
+    expect(dicts.en['settings.network.caDesc'].toLowerCase()).toContain('intercept');
+    expect(dicts.en['settings.network.caDesc'].toLowerCase()).toContain('secret');
   });
 });

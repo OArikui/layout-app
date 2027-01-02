@@ -29,6 +29,17 @@ export const STORAGE_MAX_KEY_LENGTH = 128;
 export const STORAGE_MAX_VALUE_BYTES = 256 * 1024;
 export const STORAGE_MAX_KEYS_PER_MODULE = 512;
 export const STORAGE_MAX_PACK_BYTES = 5 * 1024 * 1024;
+/**
+ * Write-through budget per pack per trailing minute (enforced in main,
+ * excess is `rate-limited`). Writes rewrite the whole pack file, so a
+ * write is charged the larger of its value bytes and the pack total
+ * after the write. The count (600) stays above the 512-key module
+ * quota so filling a module in one burst is possible; the byte budget
+ * matches the folders read budget and bounds a max-size pack to about
+ * six full rewrites a minute.
+ */
+export const STORAGE_WRITE_RATE_PER_MINUTE = 600;
+export const STORAGE_WRITE_BYTES_PER_MINUTE = 32 * 1024 * 1024;
 /** Network fetch limits (M3c-4); enforced again in main. */
 export const NETWORK_MAX_BODY_BYTES = 1024 * 1024;
 export const NETWORK_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -69,6 +80,7 @@ export type BridgeErrorCode =
   | 'permission-denied'
   | 'rate-limited'
   | 'quota-exceeded'
+  | 'write-failed'
   | 'host-not-allowed'
   | 'secret-unavailable'
   | 'network-error'

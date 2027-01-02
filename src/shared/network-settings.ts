@@ -12,7 +12,10 @@
  *   is not supported yet.
  * - `network.ca`: `system` (OS certificate store unioned with the bundled
  *   roots, the default, so corporate/internal CAs installed in the OS
- *   store verify) or `bundled` (Node's bundled roots only).
+ *   store verify) or `bundled` (Node's bundled roots only). Trusting a
+ *   corporate CA also lets an intercepting proxy that can issue
+ *   certificates from it read the traffic, including injected secrets;
+ *   Settings and docs/module-api.md say so where the choice is made.
  */
 
 export const NETWORK_KEYS = {

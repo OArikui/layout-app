@@ -98,7 +98,7 @@ function makeNetwork(overrides: Partial<ModulePackNetworkOptions> = {}) {
 }
 
 describe('network.fetch proxy routing', () => {
-  it('explicit proxy: transport gets the endpoint, DNS public check still applies', async () => {
+  it('explicit proxy: transport gets the endpoint and no pinned IP', async () => {
     const { network, requests } = makeNetwork({
       networkSettings: () => ({ proxy: 'http://proxy.corp.example:3128', ca: 'bundled' }),
     });
@@ -110,15 +110,141 @@ describe('network.fetch proxy routing', () => {
       host: 'proxy.corp.example',
       port: 3128,
     });
+    // The proxy resolves the name; main pins nothing on this route.
+    expect(requests[0]?.ip).toBeUndefined();
+    expect(requests[0]?.family).toBeUndefined();
+  });
 
+  it('proxied named host: local DNS failure, empty and non-public answers do not block', async () => {
+    // Fake-IP proxies (198.18.0.0/15 answers) and split DNS (local lookup
+    // fails, only the proxy can resolve) must both work: on the proxy route
+    // main does not consult local DNS for a named host at all.
+    for (const resolve of [
+      async () => {
+        throw new Error('ENOTFOUND api.example.com');
+      },
+      async () => [],
+      async () => [{ address: '10.0.0.9', family: 4 }],
+      async () => [{ address: '198.18.0.1', family: 4 }],
+      async () => [
+        { address: '93.184.216.34', family: 4 },
+        { address: '127.0.0.1', family: 4 },
+      ],
+    ]) {
+      const resolveSpy = vi.fn(resolve);
+      const { network, requests } = makeNetwork({
+        networkSettings: () => ({ proxy: 'http://proxy.corp.example:3128', ca: 'bundled' }),
+        resolve: resolveSpy,
+      });
+      await expect(
+        network.fetch('acme.net', 'panel', { url: 'https://api.example.com/' }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.proxy?.host).toBe('proxy.corp.example');
+      expect(requests[0]?.ip).toBeUndefined();
+      expect(resolveSpy).not.toHaveBeenCalled();
+    }
+  });
+
+  it('system route: DNS strictness follows the per-hop route decision', async () => {
+    const dnsFail = async (): Promise<never> => {
+      throw new Error('ENOTFOUND api.example.com');
+    };
+    const proxied = makeNetwork({
+      networkSettings: () => ({ proxy: 'system', ca: 'bundled' }),
+      resolveProxy: async () => 'PROXY proxy.corp.example:3128; DIRECT',
+      resolve: dnsFail,
+    });
+    await expect(
+      proxied.network.fetch('acme.net', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(proxied.requests).toHaveLength(1);
+
+    const direct = makeNetwork({
+      networkSettings: () => ({ proxy: 'system', ca: 'bundled' }),
+      resolveProxy: async () => 'DIRECT',
+      resolve: dnsFail,
+    });
+    await expect(
+      direct.network.fetch('acme.net', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
+    expect(direct.requests).toHaveLength(0);
+  });
+
+  it('direct route stays strict: non-public and empty DNS answers are rejected', async () => {
     const privateDns = makeNetwork({
-      networkSettings: () => ({ proxy: 'http://proxy.corp.example:3128', ca: 'bundled' }),
-      resolve: async () => [{ address: '10.0.0.9', family: 4 }],
+      networkSettings: () => ({ proxy: 'off', ca: 'bundled' }),
+      resolve: async () => [{ address: '198.18.0.1', family: 4 }],
     });
     await expect(
       privateDns.network.fetch('acme.net', 'panel', { url: 'https://api.example.com/' }),
     ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
     expect(privateDns.requests).toHaveLength(0);
+
+    const emptyDns = makeNetwork({
+      networkSettings: () => ({ proxy: 'off', ca: 'bundled' }),
+      resolve: async () => [],
+    });
+    await expect(
+      emptyDns.network.fetch('acme.net', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'network-error' });
+    expect(emptyDns.requests).toHaveLength(0);
+  });
+
+  it('IP-literal hosts stay strict on the proxy route', async () => {
+    // IP literals are not declarable/granted hosts (normalizeNetworkUrl
+    // rejects them); a non-public literal is still reported as
+    // host-not-allowed rather than a generic parameter error, and a public
+    // literal keeps the existing rejection. Neither reaches the transport,
+    // even if a grant somehow listed the literal.
+    for (const url of [
+      'https://127.0.0.1/',
+      'https://169.254.169.254/',
+      'https://10.0.0.9/',
+      'https://[::1]/',
+      'https://[fd00::1]/',
+    ]) {
+      const { network, requests } = makeNetwork({
+        networkSettings: () => ({ proxy: 'http://proxy.corp.example:3128', ca: 'bundled' }),
+        grantedHosts: () => ['127.0.0.1', '169.254.169.254', '10.0.0.9', '::1', 'fd00::1'],
+      });
+      await expect(network.fetch('acme.net', 'panel', { url })).resolves.toMatchObject({
+        ok: false,
+        reason: 'host-not-allowed',
+      });
+      expect(requests).toHaveLength(0);
+    }
+
+    const publicLiteral = makeNetwork({
+      networkSettings: () => ({ proxy: 'http://proxy.corp.example:3128', ca: 'bundled' }),
+      grantedHosts: () => ['93.184.216.34'],
+    });
+    await expect(
+      publicLiteral.network.fetch('acme.net', 'panel', { url: 'https://93.184.216.34/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'invalid-params' });
+    expect(publicLiteral.requests).toHaveLength(0);
+  });
+
+  it('proxied redirect to a non-public IP literal is rejected before the second hop', async () => {
+    const { network, requests } = makeNetwork({
+      networkSettings: () => ({ proxy: 'http://proxy.corp.example:3128', ca: 'bundled' }),
+      transport: async (request) => {
+        requests.push(request);
+        return {
+          status: 302,
+          statusText: 'Found',
+          headers: { location: 'https://127.0.0.1/admin' },
+          body: (async function* () {
+            yield new TextEncoder().encode('');
+          })(),
+          dispose: () => undefined,
+        };
+      },
+    });
+    await expect(
+      network.fetch('acme.net', 'panel', { url: 'https://api.example.com/' }),
+    ).resolves.toMatchObject({ ok: false, reason: 'host-not-allowed' });
+    expect(requests).toHaveLength(1);
   });
 
   it('system proxy: resolveProxy decides per hop; DIRECT stays pinned-direct', async () => {

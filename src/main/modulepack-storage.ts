@@ -14,7 +14,18 @@
  * crash or kill loses an acknowledged write (v0.5.0; v0.4.0 debounced
  * 500 ms and flushed on quit). A failed write reports `write-failed` and
  * rolls the in-memory change back, so memory and disk never disagree
- * about what was acknowledged. `flush`/`hasPendingFlush` remain for the
+ * about what was acknowledged. Because every write rewrites the whole
+ * pack file on the shared queue, writes are budgeted per pack per
+ * trailing minute (`STORAGE_WRITE_RATE_PER_MINUTE` writes and
+ * `STORAGE_WRITE_BYTES_PER_MINUTE` charged bytes, a write charged the
+ * larger of its value bytes and the pack total after it): the budget
+ * is reserved synchronously before queueing, so an over-budget write
+ * is refused `rate-limited` at once and never sits in the shared
+ * queue ahead of revoke/uninstall, and the reservation is settled
+ * against the loaded pack size just before persisting. Operations
+ * refused before any write attempt (permission, quota, invalid, a
+ * no-op remove) refund their reservation; an attempted write stays
+ * charged even when it fails. `flush`/`hasPendingFlush` remain for the
  * quit gate, which now simply finds nothing pending. A corrupt file is
  * backed up to `<name>.bak.json`, treated as empty, and warned about
  * once, mirroring `modulepack.state`.
@@ -28,6 +39,8 @@ import {
   STORAGE_MAX_KEYS_PER_MODULE,
   STORAGE_MAX_PACK_BYTES,
   STORAGE_MAX_VALUE_BYTES,
+  STORAGE_WRITE_BYTES_PER_MINUTE,
+  STORAGE_WRITE_RATE_PER_MINUTE,
   isValidStorageKey,
   storageValueBytes,
 } from '../shared/modulepack-bridge';
@@ -144,6 +157,8 @@ export interface ModulePackStorageOptions {
    */
   readonly canAccess: (packId: string, moduleId: string) => boolean;
   readonly warn?: (message: string) => void;
+  /** Injectable clock for deterministic write-budget tests. */
+  readonly now?: () => number;
 }
 
 export interface ModulePackStorage {
@@ -193,9 +208,94 @@ interface PackCacheEntry {
 export function createModulePackStorage(options: ModulePackStorageOptions): ModulePackStorage {
   const { store, queue } = options;
   const warn = options.warn ?? ((message: string) => console.warn(message));
+  const now = options.now ?? Date.now;
   const cache = new Map<string, PackCacheEntry>();
 
   const warnedLoadFailure = new Set<string>();
+
+  /**
+   * One budgeted write. Reserved synchronously in `operate` before the
+   * operation joins the shared queue (estimated bytes), then settled
+   * inside the queue just before persisting (actual charged bytes,
+   * stamped at write time). An unsettled reservation whose operation
+   * is refused before any write attempt is refunded by `operate`.
+   */
+  interface WriteReservation {
+    at: number;
+    bytes: number;
+    settled: boolean;
+  }
+  /** Write reservations/attempts per pack inside the trailing minute. */
+  const writeWindows = new Map<string, WriteReservation[]>();
+
+  function writeWindow(packId: string): WriteReservation[] {
+    const cutoff = now() - 60_000;
+    const kept = (writeWindows.get(packId) ?? []).filter((entry) => entry.at > cutoff);
+    if (kept.length === 0) writeWindows.delete(packId);
+    else writeWindows.set(packId, kept);
+    return kept;
+  }
+
+  /**
+   * Admits one write against the pack budget or returns null. Runs
+   * before queueing, so a refused write never occupies the shared
+   * queue; admitted queued writes are bounded by the same budget.
+   */
+  function reserveWrite(packId: string, estimatedBytes: number): WriteReservation | null {
+    const window = writeWindow(packId);
+    if (window.length >= STORAGE_WRITE_RATE_PER_MINUTE) return null;
+    const used = window.reduce((sum, entry) => sum + entry.bytes, 0);
+    if (used + estimatedBytes > STORAGE_WRITE_BYTES_PER_MINUTE) return null;
+    const reservation: WriteReservation = { at: now(), bytes: estimatedBytes, settled: false };
+    window.push(reservation);
+    writeWindows.set(packId, window);
+    return reservation;
+  }
+
+  function refundWrite(packId: string, reservation: WriteReservation): void {
+    const window = writeWindows.get(packId);
+    if (window === undefined) return;
+    const index = window.indexOf(reservation);
+    if (index >= 0) window.splice(index, 1);
+    if (window.length === 0) writeWindows.delete(packId);
+  }
+
+  /**
+   * Settles a reservation to its actual charged bytes just before the
+   * write is attempted. The estimate can understate the charge (the
+   * pack file was not loaded yet when the write was admitted), so the
+   * hard bound is re-checked against writes actually attempted inside
+   * the trailing minute; over budget refuses without persisting.
+   */
+  function settleWrite(
+    packId: string,
+    reservation: WriteReservation,
+    actualBytes: number,
+  ): boolean {
+    const window = writeWindow(packId);
+    let settledCount = 0;
+    let settledBytes = 0;
+    for (const entry of window) {
+      if (entry === reservation || !entry.settled) continue;
+      settledCount += 1;
+      settledBytes += entry.bytes;
+    }
+    if (
+      settledCount >= STORAGE_WRITE_RATE_PER_MINUTE ||
+      settledBytes + actualBytes > STORAGE_WRITE_BYTES_PER_MINUTE
+    ) {
+      refundWrite(packId, reservation);
+      return false;
+    }
+    reservation.at = now();
+    reservation.bytes = actualBytes;
+    reservation.settled = true;
+    if (!window.includes(reservation)) {
+      window.push(reservation);
+      writeWindows.set(packId, window);
+    }
+    return true;
+  }
 
   /**
    * Loads and caches one pack. A missing file is empty storage; a corrupt
@@ -277,7 +377,13 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
   }
 
   function fail(
-    reason: 'permission-denied' | 'quota-exceeded' | 'invalid-params' | 'write-failed' | 'internal',
+    reason:
+      | 'permission-denied'
+      | 'quota-exceeded'
+      | 'invalid-params'
+      | 'write-failed'
+      | 'rate-limited'
+      | 'internal',
   ): ModulePackStorageResult {
     return { ok: false, reason };
   }
@@ -286,6 +392,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     packId: string,
     moduleId: string,
     request: ModulePackStorageRequest,
+    reservation: WriteReservation | null,
   ): Promise<ModulePackStorageResult> {
     if (!isValidPackId(packId) || !isValidModuleId(moduleId)) return fail('invalid-params');
     if (!options.canAccess(packId, moduleId)) return fail('permission-denied');
@@ -317,6 +424,18 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
         const previousValue = moduleData[request.key];
         const previousBytes = entry.keyBytes.get(moduleId)?.get(request.key) ?? 0;
         const previousTotal = entry.totalBytes;
+        // Charged like a set: the rewrite costs the pack total after
+        // the removal (or the removed value, when that is larger).
+        if (
+          reservation === null ||
+          !settleWrite(
+            packId,
+            reservation,
+            Math.max(previousBytes, entry.totalBytes - previousBytes),
+          )
+        ) {
+          return fail('rate-limited');
+        }
         const persisted = await mutateAndPersist(
           packId,
           entry,
@@ -359,6 +478,12 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
         const previousTotal = entry.totalBytes;
         const nextTotal = entry.totalBytes - previousBytes + valueBytes;
         if (nextTotal > STORAGE_MAX_PACK_BYTES) return fail('quota-exceeded');
+        if (
+          reservation === null ||
+          !settleWrite(packId, reservation, Math.max(valueBytes, nextTotal))
+        ) {
+          return fail('rate-limited');
+        }
         const persisted = await mutateAndPersist(
           packId,
           entry,
@@ -409,8 +534,38 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
   }
 
   return {
-    operate: (packId, moduleId, request) =>
-      queue(() => operateUnlocked(packId, moduleId, request)),
+    operate: (packId, moduleId, request) => {
+      // Writes reserve their budget synchronously, before queueing:
+      // an over-budget write is refused at once and never waits in
+      // the shared queue ahead of revoke/uninstall. The estimate is
+      // the value size or the cached pack total, whichever is larger;
+      // it is settled against the loaded pack inside the queue.
+      // Permission/validity are still judged inside the queue (a
+      // revoke queued ahead wins); a refusal there refunds the
+      // reservation, so only attempted writes consume the budget.
+      let reservation: WriteReservation | null = null;
+      if (request.op === 'set' || request.op === 'remove') {
+        const valueBytes =
+          request.op === 'set' ? (storageValueBytes(request.value) ?? 0) : 0;
+        const estimatedBytes = Math.max(valueBytes, cache.get(packId)?.totalBytes ?? 0);
+        reservation = reserveWrite(packId, estimatedBytes);
+        if (reservation === null) return Promise.resolve(fail('rate-limited'));
+      }
+      return queue(() => operateUnlocked(packId, moduleId, request, reservation)).then(
+        (result) => {
+          if (reservation !== null && !reservation.settled) {
+            refundWrite(packId, reservation);
+          }
+          return result;
+        },
+        (error: unknown) => {
+          if (reservation !== null && !reservation.settled) {
+            refundWrite(packId, reservation);
+          }
+          throw error;
+        },
+      );
+    },
     usageBytes: (packId) =>
       queue(async () => {
         if (!isValidPackId(packId)) return 0;

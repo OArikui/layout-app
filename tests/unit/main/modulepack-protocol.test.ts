@@ -10,7 +10,7 @@ import {
   MODULEPACK_PROTOCOL_SCHEME,
 } from '../../../src/main/modulepack-protocol';
 import type { ModulePackLoadResult } from '../../../src/shared/modulepack-loader';
-import type { ModulePackManifest } from '../../../src/shared/modulepack';
+import type { ModulePackManifest, PackPermission } from '../../../src/shared/modulepack';
 
 let root: string;
 
@@ -201,6 +201,43 @@ describe('lmpack protocol', () => {
       'storage',
       'network',
     ]);
+  });
+
+  it('intersects the snapshot with the current cap at check time (R1)', async () => {
+    await writePack('acme.tools');
+    const manifest = manifestFor('acme.tools');
+    manifest.permissions = ['commands', 'storage', 'network'];
+    manifest.network = { hosts: ['api.example.com'] };
+    manifest.modules.push({
+      id: 'quiet',
+      title: { ja: 'x', en: 'x' },
+      entry: 'modules/quiet.js',
+      permissions: ['storage', 'network'],
+    });
+    // The current cap comes from the live grants cache: narrowing it (via
+    // Settings or a hand-edited grants file picked up by a re-read) must
+    // apply immediately, even if the registry re-snapshot never happens.
+    let current: PackPermission[] = ['commands', 'storage', 'network'];
+    const registry = createModulePackRegistry(
+      [loadResult('acme.tools', { manifest, permissions: manifest.permissions })],
+      root,
+      undefined,
+      { token: () => TOKEN, currentModulePermissions: () => current },
+    );
+    expect(registry.modulePermissions('acme.tools', 'scratchpad')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+    current = ['storage'];
+    expect(registry.modulePermissions('acme.tools', 'scratchpad')).toEqual(['storage']);
+    expect(registry.modulePermissions('acme.tools', 'quiet')).toEqual(['storage']);
+    current = [];
+    expect(registry.modulePermissions('acme.tools', 'scratchpad')).toEqual([]);
+    // Widening the current cap past the snapshot never widens the snapshot.
+    current = ['commands', 'storage', 'network', 'files'];
+    expect(registry.modulePermissions('acme.tools', 'quiet')).toEqual(['storage', 'network']);
+    expect(registry.modulePermissions('acme.tools', 'nope')).toBeNull();
   });
 
   it('serves the SDK shell with a per-response nonce CSP and pack token', async () => {

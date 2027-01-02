@@ -766,3 +766,22 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   (manual-checklist v0.5.0 proxy/CA), and updating the now-stale
   "no system proxy / internal CA" lines in `docs/DESIGN.md` and
   ADR-0010 (owner/Claude edit per AGENTS.md, proposed here).
+- 2027-01-02 (v0.5.0 fix A, proxied-route DNS): owner approved relaxing
+  the proxied route for fake-IP proxies. This supersedes the two
+  statements in the stage-3 entry above: main no longer requires
+  locally resolved addresses to be public on the proxied route, and a
+  split-DNS host no longer fails main's local DNS check — for a named
+  host main does not consult local DNS at all when the hop goes through
+  a proxy (local failure, empty answer, and non-public/fake-IP answers
+  such as 198.18.0.0/15 therefore cannot block it), and the transport
+  is called once with no pinned IP. Accepted tradeoff, recorded
+  deliberately: the proxy may resolve a granted name to a non-public
+  address and main cannot detect it; the granted-host exact match,
+  end-to-end TLS by host name, and secret host checks still bind per
+  hop. IP-literal hosts stay strict on both routes (non-public literal
+  = `host-not-allowed`; literals remain non-declarable/non-grantable
+  and URL normalization still rejects public literals as before), and
+  the direct route is unchanged (local DNS, all-public, pinned IP).
+  Still open: the DESIGN.md/ADR-0010 stale-line revision proposed
+  above, and a real-machine fake-IP/split-DNS proxy check
+  (manual-checklist v0.5.0 proxy/CA).

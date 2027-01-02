@@ -15,6 +15,8 @@ import {
   STORAGE_MAX_KEYS_PER_MODULE,
   STORAGE_MAX_PACK_BYTES,
   STORAGE_MAX_VALUE_BYTES,
+  STORAGE_WRITE_BYTES_PER_MINUTE,
+  STORAGE_WRITE_RATE_PER_MINUTE,
 } from '../../../src/shared/modulepack-bridge';
 
 let root: string;
@@ -22,12 +24,13 @@ let store: ReturnType<typeof createDataStore>;
 let allowed: boolean;
 let warnings: string[];
 
-function makeStorage() {
+function makeStorage(now?: () => number) {
   return createModulePackStorage({
     store,
     queue: createModulePackQueue(),
     canAccess: () => allowed,
     warn: (message) => warnings.push(message),
+    ...(now === undefined ? {} : { now }),
   });
 }
 
@@ -181,7 +184,10 @@ describe('module pack private storage (M3c-2)', () => {
   });
 
   it('enforces key, value, key-count and pack quotas without corrupting data', async () => {
-    const storage = makeStorage();
+    // The clock advances past the write-budget window before the bulk
+    // fill below, so this test measures quotas, not the rate limit.
+    let clock = 1_000_000;
+    const storage = makeStorage(() => clock);
     await expect(
       storage.operate('acme.tools', 'panel', { op: 'set', key: 'bad key!', value: 1 }),
     ).resolves.toEqual({ ok: false, reason: 'invalid-params' });
@@ -220,6 +226,7 @@ describe('module pack private storage (M3c-2)', () => {
     const chunk = 'y'.repeat(STORAGE_MAX_VALUE_BYTES - 1024);
     let filled = 0;
     for (let i = 0; i < 32; i += 1) {
+      clock += 61_000;
       const result = await storage.operate('acme.tools', 'bulk', {
         op: 'set',
         key: `chunk${i}`,
@@ -334,33 +341,45 @@ describe('module pack private storage (M3c-2)', () => {
   });
 
   it('pack quota boundary is exact and the running total tracks overwrite/remove', async () => {
-    const storage = makeStorage();
+    // Advance past the write-budget window before each write so this
+    // test measures the pack quota, not the rate limit.
+    let clock = 1_000_000;
+    const storage = makeStorage(() => clock);
+    const advance = (): void => {
+      clock += 61_000;
+    };
     // Each value serializes to exactly STORAGE_MAX_VALUE_BYTES (quotes incl.).
     const chunk = 'y'.repeat(STORAGE_MAX_VALUE_BYTES - 2);
     const chunks = STORAGE_MAX_PACK_BYTES / STORAGE_MAX_VALUE_BYTES;
     for (let i = 0; i < chunks; i += 1) {
+      advance();
       await expect(
         storage.operate('acme.tools', 'bulk', { op: 'set', key: `c${i}`, value: chunk }),
       ).resolves.toEqual({ ok: true, value: null });
     }
     expect(await storage.usageBytes('acme.tools')).toBe(STORAGE_MAX_PACK_BYTES);
     // One more byte anywhere exceeds the pack quota.
+    advance();
     await expect(
       storage.operate('acme.tools', 'bulk', { op: 'set', key: 'extra', value: 1 }),
     ).resolves.toEqual({ ok: false, reason: 'quota-exceeded' });
     // Overwriting with the same size still fits (delta, not double count).
+    advance();
     await expect(
       storage.operate('acme.tools', 'bulk', { op: 'set', key: 'c0', value: chunk }),
     ).resolves.toEqual({ ok: true, value: null });
     // Shrinking frees exactly the difference; removing frees the rest.
+    advance();
     await storage.operate('acme.tools', 'bulk', { op: 'set', key: 'c0', value: 's' });
     expect(await storage.usageBytes('acme.tools')).toBe(
       STORAGE_MAX_PACK_BYTES - STORAGE_MAX_VALUE_BYTES + 3,
     );
+    advance();
     await storage.operate('acme.tools', 'bulk', { op: 'remove', key: 'c1' });
     expect(await storage.usageBytes('acme.tools')).toBe(
       STORAGE_MAX_PACK_BYTES - 2 * STORAGE_MAX_VALUE_BYTES + 3,
     );
+    advance();
     await expect(
       storage.operate('acme.tools', 'bulk', { op: 'set', key: 'extra', value: chunk }),
     ).resolves.toEqual({ ok: true, value: null });
@@ -416,5 +435,161 @@ describe('module pack private storage (M3c-2)', () => {
     expect(storage.hasPendingFlush()).toBe(false);
     await storage.flush();
     expect(storage.hasPendingFlush()).toBe(false);
+  });
+
+  it('rate-limits write-through writes per pack by count in a trailing minute', async () => {
+    let clock = 1_000_000;
+    const storage = createModulePackStorage({
+      store,
+      queue: createModulePackQueue(),
+      canAccess: () => true,
+      warn: (message) => warnings.push(message),
+      now: () => clock,
+    });
+    // Refused/no-op operations do not consume the write budget.
+    for (let i = 0; i < 10; i += 1) {
+      await expect(
+        storage.operate('acme.tools', 'panel', { op: 'set', key: 'bad key!', value: 1 }),
+      ).resolves.toEqual({ ok: false, reason: 'invalid-params' });
+      await expect(
+        storage.operate('acme.tools', 'panel', { op: 'remove', key: 'missing' }),
+      ).resolves.toEqual({ ok: true, value: null });
+    }
+    for (let i = 0; i < STORAGE_WRITE_RATE_PER_MINUTE; i += 1) {
+      const result = await storage.operate('acme.tools', 'panel', {
+        op: 'set',
+        key: 'a',
+        value: i,
+      });
+      expect(result.ok).toBe(true);
+    }
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: -1 }),
+    ).resolves.toEqual({ ok: false, reason: 'rate-limited' });
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'remove', key: 'a' }),
+    ).resolves.toEqual({ ok: false, reason: 'rate-limited' });
+    // Reads are not writes and keep working; the value is untouched.
+    await expect(storage.operate('acme.tools', 'panel', { op: 'get', key: 'a' })).resolves.toEqual(
+      { ok: true, value: STORAGE_WRITE_RATE_PER_MINUTE - 1 },
+    );
+    // The budget is per pack: another pack still writes.
+    await expect(
+      storage.operate('acme.other', 'panel', { op: 'set', key: 'a', value: 1 }),
+    ).resolves.toEqual({ ok: true, value: null });
+    // The trailing window slides: after a minute writes succeed again.
+    clock += 60_001;
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: -1 }),
+    ).resolves.toEqual({ ok: true, value: null });
+  });
+
+  it('rate-limits write-through writes by rewritten pack bytes per minute', async () => {
+    let clock = 1_000_000;
+    const storage = createModulePackStorage({
+      store,
+      queue: createModulePackQueue(),
+      canAccess: () => true,
+      warn: (message) => warnings.push(message),
+      now: () => clock,
+    });
+    // Each set rewrites the whole pack file, so a write is charged the
+    // larger of the value bytes and the pack total after the write.
+    // Filling with max-size values therefore reaches the byte budget
+    // well before the pack quota (or the count budget) does.
+    const chunk = 'y'.repeat(STORAGE_MAX_VALUE_BYTES - 2);
+    let written = 0;
+    for (let i = 0; i < 32; i += 1) {
+      const result = await storage.operate('acme.tools', 'bulk', {
+        op: 'set',
+        key: `c${i}`,
+        value: chunk,
+      });
+      if (!result.ok) {
+        expect(result).toEqual({ ok: false, reason: 'rate-limited' });
+        break;
+      }
+      written += 1;
+    }
+    expect(written).toBeGreaterThan(0);
+    expect(written).toBeLessThan(STORAGE_MAX_PACK_BYTES / STORAGE_MAX_VALUE_BYTES);
+    // The refused value was not stored; earlier data is intact.
+    await expect(
+      storage.operate('acme.tools', 'bulk', { op: 'get', key: `c${written}` }),
+    ).resolves.toEqual({ ok: true, value: null });
+    expect(await storage.usageBytes('acme.tools')).toBe(written * STORAGE_MAX_VALUE_BYTES);
+    expect(STORAGE_WRITE_BYTES_PER_MINUTE).toBe(32 * 1024 * 1024);
+    clock += 60_001;
+    await expect(
+      storage.operate('acme.tools', 'bulk', { op: 'set', key: `c${written}`, value: chunk }),
+    ).resolves.toEqual({ ok: true, value: null });
+  });
+
+  it('settles the byte budget against the loaded pack size inside the queue', async () => {
+    // A pack file that already holds 3.75 MiB, not yet loaded into cache:
+    // concurrent small sets are admitted on their value size alone, but
+    // each rewrite is charged the pack total once the file is loaded,
+    // so only a bounded number land inside the minute.
+    const chunk = 'y'.repeat(STORAGE_MAX_VALUE_BYTES - 2);
+    const modules: Record<string, Record<string, string>> = { bulk: {} };
+    for (let i = 0; i < 15; i += 1) modules['bulk']![`c${i}`] = chunk;
+    await store.save(
+      modulePackDataName('acme.tools'),
+      JSON.stringify({ version: 1, modules }),
+    );
+    const storage = createModulePackStorage({
+      store,
+      queue: createModulePackQueue(),
+      canAccess: () => true,
+      warn: (message) => warnings.push(message),
+      now: () => 1_000_000,
+    });
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        storage.operate('acme.tools', 'panel', { op: 'set', key: `k${i}`, value: i }),
+      ),
+    );
+    const okCount = results.filter((result) => result.ok).length;
+    const limitedCount = results.filter(
+      (result) => !result.ok && result.reason === 'rate-limited',
+    ).length;
+    expect(okCount).toBe(8);
+    expect(limitedCount).toBe(4);
+  });
+
+  it('rejects over-budget writes immediately instead of queueing them', async () => {
+    const queue = createModulePackQueue();
+    const storage = createModulePackStorage({
+      store,
+      queue,
+      canAccess: () => true,
+      warn: (message) => warnings.push(message),
+      now: () => 1_000_000,
+    });
+    for (let i = 0; i < STORAGE_WRITE_RATE_PER_MINUTE; i += 1) {
+      await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: i });
+    }
+    // Occupy the shared queue (as a revoke/uninstall would); an
+    // over-budget write must still answer at once, never sit in the
+    // queue ahead of later shared operations.
+    let release: () => void = () => undefined;
+    const blocker = queue(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const excess = storage.operate('acme.tools', 'panel', {
+      op: 'set',
+      key: 'a',
+      value: -1,
+    });
+    const raced = await Promise.race([
+      excess,
+      new Promise<string>((resolve) => setTimeout(() => resolve('still-queued'), 500)),
+    ]);
+    expect(raced).toEqual({ ok: false, reason: 'rate-limited' });
+    release();
+    await blocker;
   });
 });
