@@ -785,3 +785,16 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   Still open: the DESIGN.md/ADR-0010 stale-line revision proposed
   above, and a real-machine fake-IP/split-DNS proxy check
   (manual-checklist v0.5.0 proxy/CA).
+- 2027-01-02 (v0.5.0 release prep): v0.5.0 is the cut line for the
+  half-finished items found in the 2027-01-02 GUI verification:
+  Issue #51 data-folder warning, live pack apply + replacement
+  ordering, unique area names, boundary-drag pointer shield, D5/D6/D10
+  decision changes, proxy/CA support, storage write-through, and the
+  Claude-review fixes M1-M4/R1/R3/R7. D1-D4 and D7-D9 stand as
+  implemented. Downgrading past grants v2 is unsupported (v0.4.0 resets
+  all consent). Proxy authentication and SOCKS remain unsupported;
+  real corporate proxy/CA verification is a manual-checklist item and
+  was not done before tagging. Remaining candidates stay for 0.6.0+:
+  folder writes/recursion, handle persistence, Basic/query/body secret
+  injection, grants hand-edit error isolation per pack, DESIGN.md /
+  ADR-0010 stale-line revision.
