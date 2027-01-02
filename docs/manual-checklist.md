@@ -250,8 +250,10 @@ done after the release （リリース後でよい）.
   cancel once and confirm `null` handling. Try choosing a drive root
   (`C:\`), the data directory, a folder containing the data directory,
   and — in the packaged build — the install directory (the folder
-  containing the executable) and a folder containing it: each must be
-  `path-denied`. Inside a chosen folder, confirm reading `.ssh/config`
+  containing the executable) and a folder containing it: each must show
+  the broad-folder warning dialog (D10; cancel is the default, ja/en);
+  declining is `path-denied`, allowing grants listing/reading for that
+  handle and launch only. Inside a chosen folder, confirm reading `.ssh/config`
   (or a `.env` file / `*.pem`) is `path-denied` while the parent
   listing still shows the entry, and that a symlink/junction inside the
   folder neither appears in the listing nor can be read or descended
@@ -260,10 +262,12 @@ done after the release （リリース後でよい）.
   with a handle held and confirm further list/read calls fail and the
   module stops; old handles stay invalid after restart. The e2e spec
   stubs the dialog, so this real-dialog pass is the only native-dialog
-  verification. Also confirm: choosing the home directory itself is
-  `path-denied` (choose a subfolder instead); choosing `~/.ssh`
-  directly is `path-denied`; an 8.3 short-name path and a UNC share
-  root are refused; and a folder under OneDrive (redirected Documents)
+  verification. Also confirm: choosing the home directory itself asks
+  for the same confirmation; choosing `~/.ssh` directly is
+  `path-denied` with no confirmation offered; an 8.3 short-name path
+  resolves before judging, a UNC share root asks for confirmation; a
+  `.env` / `*.pem` inside a confirmed broad folder is still
+  `path-denied`; and a folder under OneDrive (redirected Documents)
   lists and reads normally.
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
@@ -291,6 +295,23 @@ done after the release （リリース後でよい）.
 - [ ] **Unsafe input rejection.** Try an invalid archive/folder (path traversal, symlink/junction, encrypted
       or oversized entry, missing manifest/entry/asset, integrity mismatch): it is rejected with a localized error
       and no partial pack appears in `modulepacks`.
+- [ ] **Per-module permission caps (D6, v0.5.0必須).** With a consented
+      two-module pack (e.g. `commands` + `storage` + `network`), set one
+      module's cap to `storage` only and the other's to none (Settings
+      once integrated, or hand-edit `modulepack.grants.json` to grants
+      v2 with a `modules` map and restart): the capped module's storage
+      works while `network.fetch`/commands fail with `permission-denied`,
+      the empty-cap module still renders but every permission API is
+      denied, and the pack still shows 許可済み / Granted. Remove the cap
+      (or the `modules` entry) and confirm full pack permissions return
+      after reload/restart. Hand-edit a cap beyond the pack grant (or an
+      unknown permission): every pack shows consent required with one
+      warning and the raw file is kept as `modulepack.grants.bak.json`.
+      Start from a v1 grants file: consent survives, and after the next
+      grant change the file is written as `"version": 2`. Re-grant after
+      a version bump that drops a permission and confirm caps are kept,
+      pruned to the new grant. Check ja and en wording once the Settings
+      UI lands.
 ## Installer and uninstaller (packaged build)
 
 - [ ] **Localized installer text.** On an English and a Japanese Windows UI language, the Data
@@ -323,10 +344,42 @@ done after the release （リリース後でよい）.
       `メモ`, `メモ (2)`, `メモ (3)`; close the middle one and confirm renumbering
       with no gap. Switch language ja/en and confirm names follow; picker
       options keep plain module names.
+- [ ] **Plaintext-equivalent secrets + broken entry (D5, v0.5.0必須).** On a
+  Linux environment without a keyring (`basic_text` backend), Settings
+  shows the near-plaintext warning before saving, saving works, the
+  warning stays after saving, and injection/`secrets.has` work. Check
+  ja and en wording. Corrupt one stored entry by hand (or copy a
+  secrets file from another machine/user): Settings shows it as broken
+  and deleted (not set), `secrets.has` is `false`, and re-entering the
+  value works.
+- [ ] **Broad folder confirmation (D10, v0.5.0必須).** With a consented
+  `folders` pack on the real machine, choose a drive root, the home
+  directory, and the data directory: the native warning names the pack
+  and the chosen path, cancel is the default, declining is
+  `path-denied`, and allowing lists/reads inside for that launch only
+  (restart: the old handle is invalid and choosing again asks again).
+  Check ja and en. A credential directory (`~/.ssh`) and a `.env`
+  inside a confirmed folder stay `path-denied` with no way to confirm.
+- [ ] **Storage write-through (v0.5.0必須).** With a consented `storage`
+  pack, set a value and kill the app process immediately (no normal
+  quit): on relaunch the value is present. Fill the data volume (or
+  make the data folder read-only) and confirm `set` fails with
+  `write-failed` and the previous value is still read back.
 - [ ] **Boundary drag over pack iframe (v0.5.0必須).** With a running pack area
       beside a built-in area, drag their boundary fast left/right/up/down across
       the pack iframe: the preview follows the pointer for the whole drag and
       commits on release.
+- [ ] **Module-pack proxy/CA (v0.5.0必須).** On a machine with a system
+      (Windows) HTTP proxy configured, with Settings > Network proxy =
+      `system` (default), a consented `network` pack fetch to a declared
+      public host succeeds through the proxy (confirm in the proxy log if
+      observable); set proxy = `off` and confirm it goes direct (or fails
+      where direct egress is blocked); set an explicit
+      `http://host:port` proxy and confirm it is used; set a garbage value
+      and confirm fetches fail with `network-error` and no direct traffic.
+      With a corporate CA installed in the Windows certificate store and
+      CA = system, a declared host served with that CA verifies; with
+      CA = bundled it must fail. Record the Electron/Node versions.
 - [ ] **Uninstall keeps data.** Run the uninstaller, confirm the message says the data folder and
       `location.json` are kept, finish uninstalling, and verify the data folder still exists. A
       silent uninstall (`/S`) must not show the confirmation.

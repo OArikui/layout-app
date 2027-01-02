@@ -109,8 +109,10 @@ export interface ModuleNetworkFetchResponse {
 export interface ModuleNetworkApi {
   /**
    * HTTPS to a host granted at consent time, proxied by main (DNS checked,
-   * connection pinned to a validated public IP, certificate verified by
-   * host name; no cookies, no cache, no system proxy). Rejects with an
+   * direct connections pinned to a validated public IP, certificate
+   * verified by host name; no cookies, no cache; proxy/CA follow the app
+   * settings `network.proxy` / `network.ca`, and through a proxy the
+   * final IP is the proxy's choice). Rejects with an
    * Error carrying `code`: host-not-allowed / secret-unavailable /
    * network-error / timeout / permission-denied / rate-limited /
    * invalid-params / disposed. Requires the `network` permission
@@ -198,10 +200,11 @@ export interface ModuleFoldersApi {
   /**
    * Opens the native directory picker in main (read-only). Resolves to
    * `null` when the user cancels. A drive root, a protected directory
-   * (data dir, install dir, resources), any ancestor of one (including
-   * the home directory itself), and a credential directory (`.ssh`
-   * and similar) or a folder inside one are refused with
-   * `path-denied`. The dialog title is host-built from the
+   * (data dir, install dir, resources), any ancestor of one, or the
+   * home directory itself needs the user's explicit confirmation in a
+   * main-side native warning dialog; declining rejects with
+   * `path-denied`. A credential directory (`.ssh` and similar) or a
+   * folder inside one is always refused. The dialog title is host-built from the
    * pack name; a hidden module or unfocused window is refused with
    * `permission-denied`. Dialog budget is shared with `files`.
    * Requires the `folders` permission.
@@ -239,9 +242,9 @@ export interface ModuleFoldersApi {
 
 export interface ModuleSecretsApi {
   /**
-   * True when a value is stored for the declared secret id and OS
-   * encryption is usable (`false` does not distinguish unset from
-   * encryption unavailable). Undeclared ids reject with
+   * True when a usable value is stored for the declared secret id and
+   * encryption is usable (`false` does not distinguish unset, broken,
+   * and encryption unavailable). Undeclared ids reject with
    * `invalid-params`. There is deliberately no method that returns a
    * value; inject with network.fetch `auth` instead. Requires the
    * `secrets` permission, declared by this module too (M4b). Rate

@@ -82,10 +82,12 @@ describe('module pack secrets store (M4a-1)', () => {
     const { secrets, text } = makeStore();
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
-      secrets: [{ id: 'api_key', set: false }],
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: false, broken: false }],
     });
     await expect(secrets.set('acme.tools', 'api_key', 'sk-live-123')).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
     // Written immediately (no debounce) and never in plaintext.
     expect(text()).not.toBeNull();
@@ -94,9 +96,10 @@ describe('module pack secrets store (M4a-1)', () => {
     const status = await secrets.status('acme.tools', ['api_key', 'other_key']);
     expect(status).toEqual({
       ok: true,
+      protection: 'os-protected',
       secrets: [
-        { id: 'api_key', set: true },
-        { id: 'other_key', set: false },
+        { id: 'api_key', set: true, broken: false },
+        { id: 'other_key', set: false, broken: false },
       ],
     });
     expect(JSON.stringify(status)).not.toContain('sk-live-123');
@@ -104,15 +107,17 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.resolve('acme.tools', 'other_key')).resolves.toBeNull();
   });
 
-  it('decrypts on every resolve and never caches', async () => {
+  it('decrypts on every resolve and status check and never caches', async () => {
     const decryptString = vi.fn(fakeSafeStorage().decryptString);
     const { secrets } = makeStore(fakeSafeStorage({ decryptString }));
     await secrets.set('acme.tools', 'api_key', 'value-1');
+    // Status decrypts in main only, to surface broken entries (D5 follow-up);
+    // the value itself never leaves main.
     await secrets.status('acme.tools', ['api_key']);
-    expect(decryptString).not.toHaveBeenCalled();
+    expect(decryptString).toHaveBeenCalledTimes(1);
     await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('value-1');
     await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBe('value-1');
-    expect(decryptString).toHaveBeenCalledTimes(2);
+    expect(decryptString).toHaveBeenCalledTimes(3);
   });
 
   it('is unavailable before app ready and stores nothing (startup order)', async () => {
@@ -134,10 +139,11 @@ describe('module pack secrets store (M4a-1)', () => {
     setAppReady(true);
     await expect(secrets.set('acme.tools', 'api_key', 'value-1')).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
   });
 
-  it('is unavailable when encryption is unavailable or plaintext-equivalent on Linux', async () => {
+  it('allows plaintext-equivalent Linux backends with a warning state (D5)', async () => {
     const noEncryption = makeStore(fakeSafeStorage({ isEncryptionAvailable: () => false }));
     await expect(noEncryption.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: false,
@@ -150,15 +156,41 @@ describe('module pack secrets store (M4a-1)', () => {
         platform: 'linux',
       });
       await expect(linux.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
-        ok: false,
-        reason: 'unavailable',
+        ok: true,
+        protection: 'plaintext-equivalent',
       });
-      expect(linux.text()).toBeNull();
+      expect(linux.text()).not.toBeNull();
+      expect(linux.text()).not.toContain('"v"');
+      await expect(linux.secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
+        ok: true,
+        protection: 'plaintext-equivalent',
+        secrets: [{ id: 'api_key', set: true, broken: false }],
+      });
+      await expect(linux.secrets.has('acme.tools', 'api_key')).resolves.toBe(true);
+      await expect(linux.secrets.resolve('acme.tools', 'api_key')).resolves.toBe('v');
     }
+
+    // A Linux backend that cannot be identified at all stays unavailable:
+    // the protection level cannot even be reported to the user.
+    const full = fakeSafeStorage();
+    const linuxNoBackend = makeStore(
+      {
+        isEncryptionAvailable: full.isEncryptionAvailable,
+        encryptString: full.encryptString,
+        decryptString: full.decryptString,
+      },
+      { platform: 'linux' },
+    );
+    await expect(linuxNoBackend.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(linuxNoBackend.text()).toBeNull();
 
     const linuxOk = makeStore(fakeSafeStorage(), { platform: 'linux' });
     await expect(linuxOk.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
 
     // The Linux backend is not consulted on other platforms.
@@ -167,6 +199,7 @@ describe('module pack secrets store (M4a-1)', () => {
     });
     await expect(windows.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
   });
 
@@ -192,6 +225,7 @@ describe('module pack secrets store (M4a-1)', () => {
     expect(text()).toBeNull();
     await expect(secrets.set('acme.tools', 'api_key', 'x'.repeat(4096))).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
     expect(isValidSecretValue('a b')).toBe(true);
     expect(isValidSecretValue('~!@#$%^&*()_+-=[]{}|;:,.<>?/`')).toBe(true);
@@ -217,7 +251,8 @@ describe('module pack secrets store (M4a-1)', () => {
     files.set(modulePackSecretsName('acme.tools'), '{"version":1,"entries":{"api_key":42}}');
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
-      secrets: [{ id: 'api_key', set: false }],
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: false, broken: true }],
     });
     expect(text()).toBeNull();
 
@@ -234,14 +269,49 @@ describe('module pack secrets store (M4a-1)', () => {
     if (!parsed) throw new Error('expected stored secrets');
     parsed['api_key'] = Buffer.from('garbage').toString('base64');
     files.set(modulePackSecretsName('acme.tools'), serializeModulePackSecrets(parsed));
-    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    // Status surfaces the broken entry, deletes it, and reports unset;
+    // the healthy sibling entry is kept.
+    await expect(secrets.status('acme.tools', ['api_key', 'other_key'])).resolves.toEqual({
+      ok: true,
+      protection: 'os-protected',
+      secrets: [
+        { id: 'api_key', set: false, broken: true },
+        { id: 'other_key', set: true, broken: false },
+      ],
+    });
     const after = parseModulePackSecrets(text() as string);
     expect(after?.['api_key']).toBeUndefined();
     expect(after?.['other_key']).toBeDefined();
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);
+    await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
+    // A second status no longer reports it broken: it is simply unset.
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
-      secrets: [{ id: 'api_key', set: false }],
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: false, broken: false }],
     });
+  });
+
+  it('status and has delete entries whose decrypted value is invalid', async () => {
+    const { secrets, files, text } = makeStore();
+    const cipher = fakeSafeStorage().encryptString('caf\u00e9-key');
+    files.set(
+      modulePackSecretsName('acme.tools'),
+      serializeModulePackSecrets({ api_key: Buffer.from(cipher).toString('base64') }),
+    );
+    await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);
+    expect(text()).toBeNull();
+
+    files.set(
+      modulePackSecretsName('acme.tools'),
+      serializeModulePackSecrets({ api_key: Buffer.from(cipher).toString('base64') }),
+    );
+    await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
+      ok: true,
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: false, broken: true }],
+    });
+    expect(text()).toBeNull();
   });
 
   it('clears, prunes and deletes even while unavailable', async () => {
@@ -303,7 +373,8 @@ describe('module pack secrets store (M4a-1)', () => {
     await secrets.set('acme.tools', 'api_key', 'sk-has-123');
     await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(true);
     await expect(secrets.has('acme.tools', 'other_key')).resolves.toBe(false);
-    expect(decryptString).not.toHaveBeenCalled();
+    // has decrypts in main so a broken entry cannot read as present.
+    expect(decryptString).toHaveBeenCalledTimes(1);
     // Unavailable encryption reads as absent: injection would fail anyway.
     setAppReady(false);
     await expect(secrets.has('acme.tools', 'api_key')).resolves.toBe(false);

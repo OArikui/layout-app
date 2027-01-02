@@ -227,6 +227,7 @@ body.chrome-hidden .area.maximized { border-radius: 0; border: none; }
 .modulepack-secrets-title { font-weight: 600; font-size: 11px; color: var(--c-text-dim); padding-top: var(--sp-2); }
 .modulepack-secrets-note, .modulepack-secrets-protection { font-size: 11px; color: var(--c-warning); overflow-wrap: anywhere; }
 .modulepack-secrets-protection { color: var(--c-text-dim); }
+.modulepack-secrets-protection[data-secret-protection='plaintext-equivalent'] { color: var(--c-warning); }
 .modulepack-secret-row { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
 .modulepack-secret-label { color: var(--c-text); font-weight: 600; overflow-wrap: anywhere; }
 .modulepack-secret-hosts { color: var(--c-text-dim); overflow-wrap: anywhere; }

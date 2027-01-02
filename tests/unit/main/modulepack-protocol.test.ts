@@ -130,6 +130,79 @@ describe('lmpack protocol', () => {
     expect(registry.modulePermissions('acme.tools', 'quiet')).toBeNull();
   });
 
+  it('applies user per-module caps to the snapshot permissions (D6)', async () => {
+    await writePack('acme.tools');
+    const manifest = manifestFor('acme.tools');
+    manifest.permissions = ['commands', 'storage', 'network'];
+    manifest.network = { hosts: ['api.example.com'] };
+    manifest.modules.push(
+      {
+        id: 'quiet',
+        title: { ja: 'x', en: 'x' },
+        entry: 'modules/quiet.js',
+        permissions: ['storage', 'network'],
+      },
+      { id: 'muted', title: { ja: 'x', en: 'x' }, entry: 'modules/muted.js' },
+    );
+    const pack = loadResult('acme.tools', {
+      manifest,
+      permissions: ['commands', 'storage', 'network'],
+      // Caps as filled in by the state controller from the grants file.
+      moduleGrants: { quiet: ['storage'], muted: [] },
+    });
+    const registry = makeRegistry(pack);
+    // No cap: inherits the pack grant. Cap: declared ∩ grant ∩ cap.
+    expect(registry.modulePermissions('acme.tools', 'scratchpad')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+    expect(registry.modulePermissions('acme.tools', 'quiet')).toEqual(['storage']);
+    // Empty cap: the module still runs, with no permissions.
+    expect(registry.modulePermissions('acme.tools', 'muted')).toEqual([]);
+
+    // The grants map (when supplied) is authoritative for grant and caps.
+    const grant = {
+      permissions: ['commands', 'storage', 'network'] as const,
+      hosts: ['api.example.com'],
+      modules: { scratchpad: ['commands'] as const },
+      version: '1.0.0',
+      grantedAt: '2027-01-01T00:00:00.000Z',
+    };
+    const fromGrants = createModulePackRegistry(
+      [loadResult('acme.tools', { manifest, permissions: manifest.permissions })],
+      root,
+      {
+        'acme.tools': {
+          ...grant,
+          permissions: [...grant.permissions],
+          modules: { scratchpad: ['commands'] },
+        },
+      },
+      { token: () => TOKEN },
+    );
+    expect(fromGrants.modulePermissions('acme.tools', 'scratchpad')).toEqual(['commands']);
+    expect(fromGrants.modulePermissions('acme.tools', 'quiet')).toEqual(['storage', 'network']);
+
+    // Live add() with an explicit grant re-snapshots under the new caps.
+    const live = makeRegistry();
+    expect(
+      live.add(loadResult('acme.tools', { manifest, permissions: manifest.permissions }), {
+        permissions: ['commands', 'storage', 'network'],
+        hosts: ['api.example.com'],
+        modules: { quiet: [] },
+        version: '1.0.0',
+        grantedAt: '2027-01-01T00:00:00.000Z',
+      }),
+    ).toBe(true);
+    expect(live.modulePermissions('acme.tools', 'quiet')).toEqual([]);
+    expect(live.modulePermissions('acme.tools', 'scratchpad')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+  });
+
   it('serves the SDK shell with a per-response nonce CSP and pack token', async () => {
     await writePack('acme.tools');
     const registry = makeRegistry(loadResult('acme.tools'));

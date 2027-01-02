@@ -10,14 +10,17 @@ const FIXTURES = join(__dirname, '..', 'fixtures', 'modulepacks');
 /**
  * Replaces Electron safeStorage in main with a reversible fake cipher, so the
  * e2e does not depend on the host keyring (Linux CI may only have
- * basic_text, which the store correctly treats as unavailable). Main looks
- * the methods up on the Electron object at call time.
+ * basic_text). Main looks the methods up on the Electron object at call
+ * time. `backend` selects the reported Linux storage backend.
  */
-async function stubSafeStorage(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ safeStorage }) => {
+async function stubSafeStorage(
+  app: ElectronApplication,
+  backend = 'gnome_libsecret',
+): Promise<void> {
+  await app.evaluate(({ safeStorage }, arg) => {
     const target = safeStorage as unknown as Record<string, unknown>;
     target['isEncryptionAvailable'] = () => true;
-    target['getSelectedStorageBackend'] = () => 'gnome_libsecret';
+    target['getSelectedStorageBackend'] = () => arg;
     target['encryptString'] = (value: string) =>
       Buffer.from(`cipher:${Buffer.from(value).toString('base64')}`);
     target['decryptString'] = (encrypted: Buffer) => {
@@ -25,7 +28,7 @@ async function stubSafeStorage(app: ElectronApplication): Promise<void> {
       if (!text.startsWith('cipher:')) throw new Error('decrypt failed');
       return Buffer.from(text.slice('cipher:'.length), 'base64').toString('utf8');
     };
-  });
+  }, backend);
 }
 
 test('secret is set, cleared, and deleted on consent revoke (M4a-1)', async () => {
@@ -277,6 +280,47 @@ test('secret is injected into network.fetch only for its hosts (M4a-2)', async (
     await closeApp(app);
   } finally {
     await closeApp(launched.app);
+    removeDataDir(dataDir);
+  }
+});
+
+test('plaintext-equivalent backend warns but still stores the secret (D5)', async () => {
+  // The Linux storage backend is only consulted on Linux; on Windows
+  // DPAPI always counts as OS-protected.
+  test.skip(process.platform !== 'linux', 'Linux backend selection only');
+  const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-secrets-plain-'));
+  const packsDir = join(dataDir, 'modulepacks');
+  mkdirSync(packsDir, { recursive: true });
+  cpSync(join(FIXTURES, 'acme.secrets'), join(packsDir, 'acme.secrets'), { recursive: true });
+  const secretsFile = join(packsDir, 'modulepack.secrets.acme.secrets.json');
+
+  const launched = await launchApp({ dataDir });
+  const { app, page } = launched;
+  try {
+    await stubSafeStorage(app, 'basic_text');
+    await expect(page.locator('html')).toHaveAttribute('data-modulepacks-ok', '1');
+    const { row } = await openModulePacksSettings(page);
+    await row.locator('[data-modulepack-consent-grant="acme.secrets"]').click();
+    const confirm = page.locator('[data-modulepack-consent-confirm]');
+    await expect(confirm).toBeVisible();
+    await confirm.locator('[data-consent-confirm-submit]').click();
+    await expect(confirm).toHaveCount(0);
+
+    // The abstract risk warning is shown before saving, and saving works.
+    await expect(row).toContainText('平文に近い形');
+    const input = row.locator('[data-modulepack-secret-input="api_key"] input');
+    await expect(input).toBeEnabled();
+    await input.fill('sk-plain-e2e');
+    await row.locator('[data-modulepack-secret-save="api_key"]').click();
+    await expect(row.locator('[data-modulepack-secret-status="api_key"]')).toContainText(
+      '設定済み',
+    );
+    await expect(row).toContainText('平文に近い形');
+    expect(existsSync(secretsFile)).toBe(true);
+    expect(readFileSync(secretsFile, 'utf8')).not.toContain('sk-plain-e2e');
+    await closeApp(app);
+  } finally {
+    await closeApp(app);
     removeDataDir(dataDir);
   }
 });

@@ -180,6 +180,15 @@ const ja = {
   'settings.appearance.moduleGrouping.auto': '自動',
   'settings.appearance.moduleGrouping.flat': 'フラット',
   'settings.appearance.moduleGrouping.by-pack': 'パックごと',
+  'settings.network': 'ネットワーク',
+  'settings.network.proxy': 'モジュールパック用プロキシ',
+  'settings.network.proxyDesc':
+    'system = OS のプロキシ設定を使う (既定)。off = 常に直接接続。http://host:port 形式で明示指定も可 (認証付き・SOCKS は未対応)。不正な値は接続を失敗させます。',
+  'settings.network.ca': '証明書ストア',
+  'settings.network.caDesc':
+    'モジュールパックの HTTPS 検証に使う CA。システムは OS の証明書ストア (社内 CA を含む) と同梱ルートの和集合です。',
+  'settings.network.ca.system': 'システム (OS)',
+  'settings.network.ca.bundled': '同梱のみ',
   'settings.resources': 'リソース',
   'settings.resources.mode': 'モード',
   'settings.resources.modeDesc':
@@ -406,6 +415,11 @@ const ja = {
     'このPCのWindowsユーザーアカウントで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
   'settings.modulepacks.secretsUnavailable':
     'この環境ではOSによる暗号化が利用できないため、シークレットを保存できません。',
+  'settings.modulepacks.secretsPlaintextWarning':
+    '警告: この環境ではOSによる保護が使えないため、シークレットは平文に近い形で保存されます。保存先のファイルを読める人は、値を取り出せる可能性があります。',
+  'settings.modulepacks.secretsBroken': '壊れていたため削除しました（未設定）',
+  'settings.modulepacks.secretsSavedPlaintext':
+    'シークレットを保存しました（平文に近い形で保存されています）。',
   'settings.modulepacks.secretsConsentRequired':
     '実行を許可し、有効化するとシークレットを設定できます。',
   'settings.modulepacks.secretsSaved': 'シークレットを保存しました。',
@@ -471,6 +485,11 @@ const ja = {
   'settings.modulepacks.reason.write-failed': '状態ファイルを書き込めませんでした',
   'settings.modulepacks.reason.unsupported': 'この環境では切り替えできません',
   'settings.modulepacks.reason.changed': 'パックの内容が変わりました。もう一度確認してください',
+  'settings.modulepacks.reason.invalid-module-id': 'モジュール ID が不正です',
+  'settings.modulepacks.reason.unknown-module': 'モジュールが見つかりません',
+  'settings.modulepacks.reason.invalid-permission': '権限の指定が不正です',
+  'settings.modulepacks.reason.permission-not-granted': 'パックに許可されていない権限は設定できません',
+  'settings.modulepacks.reason.not-granted': '先にパックの実行を許可してください',
 } as const;
 
 export type Key = keyof typeof ja;
@@ -653,6 +672,15 @@ const en: Record<Key, string> = {
   'settings.appearance.moduleGrouping.auto': 'Auto',
   'settings.appearance.moduleGrouping.flat': 'Flat',
   'settings.appearance.moduleGrouping.by-pack': 'By pack',
+  'settings.network': 'Network',
+  'settings.network.proxy': 'Module-pack proxy',
+  'settings.network.proxyDesc':
+    'system = use the OS proxy configuration (default). off = always direct. Or an explicit http://host:port URL (proxy auth and SOCKS are unsupported). An invalid value fails fetches instead of rerouting.',
+  'settings.network.ca': 'Certificate store',
+  'settings.network.caDesc':
+    'CA roots verifying module-pack HTTPS. System is the OS certificate store (including corporate CAs) unioned with the bundled roots.',
+  'settings.network.ca.system': 'System (OS)',
+  'settings.network.ca.bundled': 'Bundled only',
   'settings.resources': 'Resources',
   'settings.resources.mode': 'Mode',
   'settings.resources.modeDesc':
@@ -878,6 +906,11 @@ const en: Record<Key, string> = {
     "Protected by this PC's Windows user account. Other programs running under the same account may be able to extract the values.",
   'settings.modulepacks.secretsUnavailable':
     'OS-backed encryption is unavailable in this environment, so secrets cannot be stored.',
+  'settings.modulepacks.secretsPlaintextWarning':
+    'Warning: OS-backed protection is unavailable in this environment, so secrets are stored in a near-plaintext form. Anyone who can read the stored file may be able to recover the values.',
+  'settings.modulepacks.secretsBroken': 'Was broken and has been deleted (not set)',
+  'settings.modulepacks.secretsSavedPlaintext':
+    'Secret saved (stored in a near-plaintext form).',
   'settings.modulepacks.secretsConsentRequired':
     'Allow execution and enable the pack to configure its secrets.',
   'settings.modulepacks.secretsSaved': 'Secret saved.',
@@ -944,6 +977,12 @@ const en: Record<Key, string> = {
   'settings.modulepacks.reason.write-failed': 'Could not write the state file',
   'settings.modulepacks.reason.unsupported': 'Not supported in this environment',
   'settings.modulepacks.reason.changed': 'The pack contents changed. Please review them again',
+  'settings.modulepacks.reason.invalid-module-id': 'Invalid module id',
+  'settings.modulepacks.reason.unknown-module': 'Module not found',
+  'settings.modulepacks.reason.invalid-permission': 'Invalid permission',
+  'settings.modulepacks.reason.permission-not-granted':
+    'Cannot set a permission the pack was not granted',
+  'settings.modulepacks.reason.not-granted': 'Allow the pack to run first',
 };
 
 export const dicts: Record<Lang, Record<Key, string>> = { ja, en };

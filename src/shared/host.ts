@@ -12,6 +12,7 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackSetEnabledResult,
   ModulePackUninstallResult,
   ModulePackConsentExpected,
@@ -30,6 +31,8 @@ import type {
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from './modulepack-loader';
+import type { NetworkSettingsValues } from './network-settings';
+import type { PackPermission } from './modulepack';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
   StorageApplyOptions,
@@ -82,6 +85,16 @@ export interface HostAPI {
     granted: boolean,
     expected?: ModulePackConsentExpected,
   ): Promise<ModulePackSetConsentResult>;
+  /**
+   * Sets one module's user permission cap (D6); null clears the cap so the
+   * module inherits the pack grant again. Main validates against its own
+   * scan and grant; a cap beyond the pack grant is refused, not truncated.
+   */
+  setModulePackModulePermissions(
+    packId: string,
+    moduleId: string,
+    permissions: readonly PackPermission[] | null,
+  ): Promise<ModulePackSetModulePermissionsResult>;
   /**
    * Runs when main stops a pack live (consent revoked, disabled,
    * uninstalled, or replaced). Every window receives it, including the one
@@ -196,6 +209,8 @@ export interface HostAPI {
 
   /** Tray + resource-saving policy (T16). Applied live where possible. */
   applyResources(policy: ResourcesRuntimePolicy): Promise<void>;
+  /** Module-pack network proxy/CA settings (v0.5.0). Applied live in main. */
+  applyNetworkSettings(settings: NetworkSettingsValues): Promise<void>;
   /** Sanitized app.getAppMetrics() snapshot for the resource monitor. */
   appMetrics(): Promise<AppMetrics>;
 

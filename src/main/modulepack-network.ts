@@ -5,9 +5,19 @@
  * verification stay bound to the host name. The renderer/iframe never opens
  * a socket, cookies are neither sent nor stored, and nothing is cached.
  *
- * Known limits of option A (accepted by the owner, 2027-01-01): the system
- * proxy and corporate CA stores are not consulted, so packs can only reach
- * public HTTPS APIs directly.
+ * Proxy/CA (v0.5.0, owner assumed a proxy environment 2027-01-02): the
+ * route follows the `network.proxy` setting — `system` (default) asks
+ * Chromium via `session.resolveProxy` per hop, `off` is always direct,
+ * an explicit http(s) URL is used as-is — and `network.ca` defaults to
+ * the OS certificate store unioned with the bundled roots, so corporate
+ * CAs verify. Through a proxy the connection is an HTTP CONNECT tunnel
+ * with end-to-end TLS to the origin: SNI/certificate verification stay
+ * bound to the host name, but the proxy resolves the name and picks the
+ * final IP, so the pinned-IP guarantee does not hold for the last hop.
+ * Main's own DNS lookup still requires every locally resolved address to
+ * be public before connecting (partial check: the proxy may resolve
+ * differently). SOCKS system proxies and proxy authentication are not
+ * supported and fail closed instead of silently going direct.
  *
  * Secret injection (M4a-2): with `auth`, main decrypts the declared secret
  * just before sending each hop and sets the requested header. Eligibility
@@ -24,7 +34,9 @@
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import type { RequestOptions } from 'node:https';
+import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import type { IncomingMessage } from 'node:http';
+import { connect as tlsConnect } from 'node:tls';
 import {
   NETWORK_MAX_BODY_BYTES,
   NETWORK_MAX_RESPONSE_BYTES,
@@ -37,7 +49,19 @@ import type {
   ModulePackNetworkFetchResult,
 } from '../shared/modulepack-loader';
 import type { ModulePackSecretGrant, PackPermission } from '../shared/modulepack';
+import {
+  NETWORK_DEFAULTS,
+  parseProxySetting,
+} from '../shared/network-settings';
+import type {
+  NetworkCaMode,
+  NetworkSettingsValues,
+  ProxyEndpoint,
+} from '../shared/network-settings';
 import { classifyAddress, isHostAllowed, normalizeNetworkUrl } from './network-policy';
+import { loadCaCertificates, openProxyTunnel, parseResolveProxyResult } from './network-route';
+
+export type { ProxyEndpoint };
 
 export const NETWORK_MAX_CONCURRENT_PER_PACK = 4;
 export const NETWORK_MAX_CONCURRENT_GLOBAL = 16;
@@ -70,6 +94,17 @@ export interface NetworkTransportRequest {
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
   readonly signal: AbortSignal;
+  /**
+   * CONNECT proxy for this hop, decided by the controller from the
+   * `network.proxy` setting. Absent means direct to the pinned `ip`;
+   * present means the proxy resolves `host` itself (no IP pinning).
+   */
+  readonly proxy?: ProxyEndpoint;
+  /**
+   * CA roots for origin (and https-proxy) verification from the
+   * `network.ca` setting. Absent means Node's bundled store.
+   */
+  readonly ca?: readonly string[];
 }
 
 export interface NetworkTransportResponse {
@@ -125,6 +160,21 @@ export interface ModulePackNetworkOptions {
    */
   readonly resolveSecret?: (packId: string, secretId: string) => Promise<string | null>;
   readonly appVersion: string;
+  /**
+   * Live `network.proxy` / `network.ca` settings (v0.5.0), read per hop
+   * so a settings change applies without restart. Defaults to
+   * system/system; without `resolveProxy` below, `system` means direct
+   * (unit tests, and any embedding without Chromium session access).
+   */
+  readonly networkSettings?: () => NetworkSettingsValues;
+  /**
+   * Chromium `session.resolveProxy` for `network.proxy: system`.
+   * Production injects the default session's; the result is parsed per
+   * hop and SOCKS/unparsable answers fail closed.
+   */
+  readonly resolveProxy?: (url: string) => Promise<string>;
+  /** CA roots per mode; defaults to `loadCaCertificates`. */
+  readonly caCertificates?: (mode: NetworkCaMode) => readonly string[] | undefined;
   readonly resolve?: NetworkResolve;
   readonly transport?: NetworkTransport;
   readonly now?: () => number;
@@ -188,37 +238,93 @@ export function createPinnedLookup(ip: string, family: number) {
 }
 
 /**
- * Production HTTPS transport. `ca` and `port` exist only so unit tests can
- * point it at a local self-signed server; they are deliberately not part of
- * the public `createModulePackNetwork` options, and production calls this
- * with no arguments (system CA store, port 443).
+ * Production HTTPS transport. `ca` and `port` overrides exist only so unit
+ * tests can point it at a local self-signed server; they are deliberately
+ * not part of the public `createModulePackNetwork` options, and production
+ * calls this with no arguments (port 443; CA roots arrive per request from
+ * the `network.ca` setting). Direct requests connect to the pinned IP;
+ * proxied requests open a CONNECT tunnel and layer origin TLS over it.
  */
 export function createHttpsTransport(
   overrides: { ca?: string; port?: number } = {},
 ): NetworkTransport {
-  return (transportRequest) =>
-    new Promise<NetworkTransportResponse>((resolve, reject) => {
-      const req = httpsRequest(
+  return async (transportRequest) => {
+    const port = overrides.port ?? 443;
+    const ca = overrides.ca ?? transportRequest.ca;
+    let proxyAgent: HttpAgent | undefined;
+    if (transportRequest.proxy !== undefined) {
+      const tunnel = await openProxyTunnel(
+        transportRequest.proxy,
+        transportRequest.host,
+        port,
+        transportRequest.signal,
+        ca,
+      );
+      // End-to-end TLS to the origin over the tunnel: the proxy only
+      // relays bytes, SNI/certificate stay bound to the host name.
+      const tlsSocket = tlsConnect({
+        socket: tunnel,
+        servername: transportRequest.host,
+        rejectUnauthorized: true,
+        ...(ca === undefined ? {} : { ca: ca as string | string[] }),
+      });
+      // Wait for the handshake before handing the socket to
+      // http.request: writing into a TLSSocket before secureConnect
+      // would put plaintext HTTP on the tunnel. Certificate failures
+      // reject here, before any header (or secret) is sent.
+      await new Promise<void>((resolveSecure, rejectSecure) => {
+        const onAbort = (): void => {
+          tlsSocket.destroy(new Error('request aborted'));
+        };
+        if (transportRequest.signal.aborted) onAbort();
+        else transportRequest.signal.addEventListener('abort', onAbort, { once: true });
+        tlsSocket.once('secureConnect', () => {
+          transportRequest.signal.removeEventListener('abort', onAbort);
+          resolveSecure();
+        });
+        tlsSocket.once('error', (error: Error) => {
+          transportRequest.signal.removeEventListener('abort', onAbort);
+          rejectSecure(error);
+        });
+      });
+      // http.request ignores a `createConnection` request option (and
+      // https.request would wrap TLS a second time); an Agent whose
+      // createConnection returns the established TLS socket is the
+      // supported seam (verified against Node 24).
+      proxyAgent = new HttpAgent();
+      proxyAgent.createConnection = (() => tlsSocket) as typeof proxyAgent.createConnection;
+    }
+    return new Promise<NetworkTransportResponse>((resolve, reject) => {
+      // Proxied: the tunnel socket is already origin TLS, so plain
+      // http.request rides it. Direct: https.request creates TLS to
+      // the pinned IP.
+      const send = proxyAgent === undefined ? httpsRequest : httpRequest;
+      const req = send(
         {
           host: transportRequest.host,
           servername: transportRequest.host,
-          port: overrides.port ?? 443,
+          port,
           path: transportRequest.path,
           method: transportRequest.method,
           headers: { ...transportRequest.headers },
-          agent: false,
+          agent: proxyAgent ?? false,
           // Certificate verification stays on, bound to `servername` above;
-          // only the socket destination is pinned to the validated IP.
+          // only the socket destination is pinned (direct) or tunneled.
           rejectUnauthorized: true,
-          ...(overrides.ca === undefined ? {} : { ca: overrides.ca }),
+          ...(ca === undefined ? {} : { ca }),
           signal: transportRequest.signal,
-          // One validated address per attempt; fallback across addresses is
-          // handled by the caller, not by happy-eyeballs racing.
-          autoSelectFamily: false,
-          lookup: createPinnedLookup(transportRequest.ip, transportRequest.family),
-          // `autoSelectFamily` is forwarded to net.connect at runtime but
-          // is not yet in the https RequestOptions type.
-        } as RequestOptions & { autoSelectFamily: boolean },
+          ...(proxyAgent === undefined
+            ? {
+                // One validated address per attempt; fallback across
+                // addresses is handled by the caller, not by
+                // happy-eyeballs racing. `autoSelectFamily` is forwarded
+                // to net.connect at runtime but is not yet in the https
+                // RequestOptions type.
+                autoSelectFamily: false,
+                lookup: createPinnedLookup(transportRequest.ip, transportRequest.family),
+              }
+            : {}),
+        } as RequestOptions & { autoSelectFamily?: boolean },
         (res: IncomingMessage) => {
           resolve({
             status: res.statusCode ?? 0,
@@ -235,6 +341,7 @@ export function createHttpsTransport(
       if (transportRequest.body !== undefined) req.write(transportRequest.body);
       req.end();
     });
+  };
 }
 
 const productionTransport: NetworkTransport = createHttpsTransport();
@@ -315,6 +422,65 @@ export function createModulePackNetwork(
       !(options.modulePermissions(packId, moduleId)?.includes('network') ?? false)
     ) {
       fail('permission-denied', 'network permission is not granted to this module');
+    }
+  }
+
+  interface RouteDecision {
+    readonly proxy?: ProxyEndpoint;
+    readonly ca?: readonly string[];
+  }
+
+  /**
+   * Route for one hop from the live settings. Decided before DNS and
+   * before any secret is decrypted, and re-decided on every redirect
+   * hop (the system proxy answer can differ per URL). An invalid
+   * setting, a resolver failure, or an unsupported (SOCKS) system proxy
+   * fails closed: never silently direct, never silently proxied.
+   */
+  async function decideRoute(entry: InFlight, url: string): Promise<RouteDecision> {
+    const settings = options.networkSettings?.() ?? NETWORK_DEFAULTS;
+    const ca = (options.caCertificates ?? loadCaCertificates)(settings.ca);
+    const parsed = parseProxySetting(settings.proxy);
+    switch (parsed.kind) {
+      case 'invalid':
+        fail(
+          'network-error',
+          'network proxy setting is invalid (use system, off, or an http(s) proxy URL)',
+        );
+        break;
+      case 'off':
+        return { ...(ca === undefined ? {} : { ca }) };
+      case 'explicit':
+        return {
+          proxy: { protocol: parsed.protocol, host: parsed.host, port: parsed.port },
+          ...(ca === undefined ? {} : { ca }),
+        };
+      case 'system': {
+        if (options.resolveProxy === undefined) {
+          return { ...(ca === undefined ? {} : { ca }) };
+        }
+        let answer: string;
+        try {
+          answer = await withAbort(entry, options.resolveProxy(url));
+        } catch (error) {
+          if (error instanceof NetworkFailure) throw error;
+          if (entry.disposed) fail('disposed', 'pack was unloaded');
+          if (entry.timedOut) fail('timeout', 'request timed out');
+          fail('network-error', 'system proxy resolution failed');
+        }
+        const resolved = parseResolveProxyResult(answer);
+        if (resolved.kind === 'direct') return { ...(ca === undefined ? {} : { ca }) };
+        if (resolved.kind === 'proxy') {
+          return {
+            proxy: { protocol: resolved.protocol, host: resolved.host, port: resolved.port },
+            ...(ca === undefined ? {} : { ca }),
+          };
+        }
+        fail(
+          'network-error',
+          `system proxy type is not supported: ${resolved.scheme || 'unknown'} (only HTTP(S) CONNECT proxies)`,
+        );
+      }
     }
   }
 
@@ -452,6 +618,11 @@ export function createModulePackNetwork(
           fail(check.reason, check.message);
         }
       }
+      // Route before DNS/secret handling; re-decided per hop. The DNS
+      // public-address check below runs on both routes: direct it pins
+      // the connection, proxied it is a partial pre-check (the proxy
+      // resolves again and picks the final IP — see file header).
+      const route = await decideRoute(entry, target.href);
       let addresses: readonly NetworkResolvedAddress[];
       try {
         addresses = await withAbort(entry, resolve(target.host));
@@ -534,7 +705,12 @@ export function createModulePackNetwork(
       // timeout covers all attempts.
       let response: NetworkTransportResponse | undefined;
       let lastError: unknown;
-      const attempts = addresses.slice(0, NETWORK_MAX_ADDRESS_ATTEMPTS);
+      // Proxied: the validated addresses do not choose the connection
+      // (the proxy resolves), so there is nothing to fall back across.
+      const attempts =
+        route.proxy === undefined
+          ? addresses.slice(0, NETWORK_MAX_ADDRESS_ATTEMPTS)
+          : addresses.slice(0, 1);
       for (let index = 0; index < attempts.length; index += 1) {
         const pinned = attempts[index] as NetworkResolvedAddress;
         try {
@@ -549,6 +725,8 @@ export function createModulePackNetwork(
               headers: sendHeaders,
               ...(body === undefined ? {} : { body }),
               signal: entry.controller.signal,
+              ...(route.proxy === undefined ? {} : { proxy: route.proxy }),
+              ...(route.ca === undefined ? {} : { ca: route.ca }),
             }),
           );
           break;

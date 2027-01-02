@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Per-module permission caps (D6): consent can now be narrowed per
+  module. A grant (grants file v2; v1 migrates on read) may carry
+  `modules: { <moduleId>: [...] }` caps — the most that module may use.
+  No entry inherits the pack grant, `[]` runs the module with no
+  permissions, and pack consent display is unchanged. Effective
+  permissions are declared ∩ pack grant ∩ cap, enforced in main's
+  registry snapshot. Caps survive re-grant/replacement (pruned to the
+  new pack grant) and `modulepack.grants.json` is documented as a
+  hand-editable host config (see `docs/module-api.md`); a cap beyond
+  the pack grant is rejected, never truncated.
+- Module-pack network proxy/CA support: `network.fetch` now follows the
+  new Settings > Network options. `network.proxy` defaults to `system`
+  (OS/Chromium proxy configuration including PAC, resolved per hop via
+  `session.resolveProxy`), can be `off` (always direct), or an explicit
+  `http://host:port` / `https://host:port` CONNECT proxy. `network.ca`
+  defaults to `system` (OS certificate store, including corporate CAs,
+  unioned with the bundled roots) or `bundled`. Through a proxy, TLS is
+  end-to-end to the origin with SNI/certificate verification by host
+  name, but the proxy resolves the name and picks the final IP, so the
+  pinned-IP guarantee does not hold for the last hop (main's public-
+  address DNS check still runs). SOCKS proxies, proxy authentication,
+  and invalid proxy settings fail closed instead of silently going
+  direct.
+
 - Unique area names in headers: the module name, with duplicates in one
   workspace numbered `メモ`, `メモ (2)`, `メモ (3)`... Closing an area
   renumbers the rest with no gaps; names follow the display language and
@@ -44,6 +68,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PRN`, `COM1`, ... with or without an extension) with `path-denied` in
   main, matching the existing suggested-name validation. The native save
   dialog lets `CON.txt` through on current Windows (observed 2027-01-02).
+
+### Changed
+
+- Secrets on plaintext-equivalent storage (D5): when only
+  plaintext-equivalent encryption is available (Linux `basic_text` /
+  `unknown` backend), secrets can now be stored, resolved and checked
+  with an abstract risk warning in Settings (shown before and after
+  saving, ja/en) instead of being refused. Environments with no usable
+  encryption at all still refuse. Broken stored entries (decrypt
+  failure or an invalid value) are now detected by the Settings status
+  check and by `api.secrets.has`, deleted, and shown as
+  "was broken and has been deleted (not set)" instead of reading as set
+  until injection fails.
+- Broad folder choices (D10): choosing a drive root, the home directory
+  itself, a protected directory (data/install/resources/userData), a
+  folder inside one, or an ancestor of one in `api.folders.open` now
+  asks for explicit confirmation in a main-side native warning dialog
+  (abstract risk text, cancel is the default, ja/en) instead of being
+  refused outright. Declining keeps the `path-denied` refusal. The
+  allowance is per handle and per launch; the credential denylist
+  (`.ssh`, `.env*`, `*.pem`, ...) and the symlink/junction rules are
+  unchanged and cannot be confirmed away. `files` keeps refusing
+  protected paths.
+- Module pack private storage is write-through: `storage.set`/`remove`
+  resolve only after the atomic write has landed, so an acknowledged
+  write cannot be lost in a debounce window by a crash or kill. A
+  failed write rejects with `write-failed` and rolls the in-memory
+  change back. Quotas and the quit flush gate are unchanged.
 
 ## [0.4.0] - 2027-01-02
 

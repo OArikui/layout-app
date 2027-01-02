@@ -61,6 +61,22 @@ async function stubOpenDialog(
   }, queue);
 }
 
+/**
+ * Replaces the native broad-folder confirmation (D10) in main with a
+ * queue of answers: 0 = cancel (the default), 1 = allow.
+ */
+async function stubConfirmDialog(app: ElectronApplication, queue: number[]): Promise<void> {
+  await app.evaluate(({ dialog }, arg) => {
+    const state = globalThis as unknown as Record<string, unknown>;
+    state['__foldersConfirmQueue'] = [...arg];
+    const target = dialog as unknown as Record<string, unknown>;
+    target['showMessageBox'] = async () => {
+      const confirmQueue = state['__foldersConfirmQueue'] as number[];
+      return { response: confirmQueue.shift() ?? 0, checkboxChecked: false };
+    };
+  }, queue);
+}
+
 async function selectModule(page: Page, areaId: string, title: string): Promise<void> {
   const trigger = page.locator(`#screen .area[data-area-id="${areaId}"] .editor-select`);
   await trigger.click();
@@ -70,7 +86,7 @@ async function selectModule(page: Page, areaId: string, title: string): Promise<
   await expect(popup).toHaveCount(0);
 }
 
-test('folders open/list/readText, protected ancestor and missing permission (M4c)', async () => {
+test('folders open/list/readText, broad-folder confirmation and missing permission (M4c/D10)', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-folders-data-'));
   const workDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-folders-work-'));
   installFixtures(dataDir);
@@ -98,13 +114,25 @@ test('folders open/list/readText, protected ancestor and missing permission (M4c
       `open=name=${basename(workDir)} entries=notes.txt:file,sub:dir text=hello from folder`,
     );
 
-    // (b) Choosing an ancestor of the data directory is path-denied:
-    // the protected root would be reachable through relative paths.
+    // (b) Choosing an ancestor of the data directory asks for broad
+    // folder confirmation (D10); declining keeps it path-denied.
     await stubOpenDialog(app, [dirname(dataDir)]);
+    await stubConfirmDialog(app, [0]);
     await frame.locator('#fixture-folders-open').click();
     await expect(frame.locator('#fixture-folders-result')).toHaveText(
       'open=error code=path-denied',
     );
+
+    // (b2) Confirming allows the protected data directory itself: the
+    // fixture lists it and reads notes.txt placed at its root.
+    writeFileSync(join(dataDir, 'notes.txt'), 'inside data dir\n', 'utf8');
+    await stubOpenDialog(app, [dataDir]);
+    await stubConfirmDialog(app, [1]);
+    await frame.locator('#fixture-folders-open').click();
+    await expect(frame.locator('#fixture-folders-result')).toContainText(
+      `open=name=${basename(dataDir)}`,
+    );
+    await expect(frame.locator('#fixture-folders-result')).toContainText('text=inside data dir');
 
     // (c) A pack without the folders permission is denied by the bridge.
     await selectModule(page, areaId, '制限パネル');

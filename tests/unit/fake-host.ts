@@ -38,6 +38,7 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     listModulePacks: async () => ({ packs: [], warnings: [] }),
     setModulePackEnabled: async () => ({ ok: true }),
     setModulePackConsent: async () => ({ ok: true }),
+    setModulePackModulePermissions: async () => ({ ok: true }),
     prepareModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
     confirmModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
     cancelModulePackImport: async () => ({ ok: false, reason: 'unsupported' }),
@@ -95,6 +96,7 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     listWindows: async () => [],
     openWindow: async () => undefined,
     applyResources: async () => undefined,
+    applyNetworkSettings: async () => undefined,
     appMetrics: async () => ({
       available: false,
       at: 0,

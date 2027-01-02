@@ -233,7 +233,7 @@ export function sanitizeWindowGeometry(
 export const DEFAULT_QUIT_FLUSH_TIMEOUT_MS = 2500;
 
 export interface QuitFlushGateOptions<THandle = unknown> {
-  /** True while debounced work has not reached disk yet. */
+  /** True while pending work has not reached disk yet. */
   hasPending(): boolean;
   /** Flushes pending work; may reject (logged, quit proceeds). */
   flush(): Promise<void>;

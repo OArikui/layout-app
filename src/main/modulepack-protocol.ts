@@ -12,9 +12,9 @@ import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import {
   declaredSecretGrants,
+  effectiveModulePermissions,
   isValidModuleId,
   isValidPackId,
-  moduleDeclaredPermissions,
   modulePackAssetMimeType,
 } from '../shared/modulepack';
 import type {
@@ -58,11 +58,13 @@ export interface ModulePackRegistryPack {
    */
   readonly secrets: readonly ModulePackSecretGrant[];
   /**
-   * Declared permissions per module id (M4b), resolved at snapshot time:
-   * the module's own `permissions`, or the pack declaration when omitted.
-   * Main checks every capability call against this snapshot, never against
-   * renderer-supplied permission data, so a hand-edited manifest cannot
-   * widen a module mid-launch.
+   * Effective permissions per module id, resolved at snapshot time:
+   * declared (module `permissions`, or the pack declaration when omitted,
+   * M4b) intersected with the pack grant and the user's per-module cap
+   * (D6). Main checks every capability call against this snapshot, never
+   * against renderer-supplied permission data, so a hand-edited manifest
+   * or grants file cannot widen a module mid-launch; a changed cap
+   * applies when the pack is re-snapshotted (live reconcile / restart).
    */
   readonly modulePermissions: ReadonlyMap<string, readonly PackPermission[]>;
 }
@@ -74,9 +76,10 @@ export interface ModulePackRegistry {
   /** Declared secrets of the served snapshot; empty when not served. */
   declaredSecrets(packId: string): readonly ModulePackSecretGrant[];
   /**
-   * Declared permissions of one module in the served snapshot (M4b), or
-   * null when the pack is not served or the module id is unknown. Callers
-   * treat null as permission-denied.
+   * Effective permissions of one module in the served snapshot (M4b+D6),
+   * or null when the pack is not served or the module id is unknown.
+   * Callers treat null as permission-denied. An empty array is a served
+   * module capped to no permissions; it still runs.
    */
   modulePermissions(packId: string, moduleId: string): readonly PackPermission[] | null;
   /**
@@ -86,11 +89,15 @@ export interface ModulePackRegistry {
   revoke(packId: string): boolean;
   /**
    * Starts (or restarts) serving a pack live after grant/enable/import/
-   * replace (v0.5.0). Only valid+enabled+consented packs are added; the
-   * snapshot and token are always fresh, so a previous instance's token
-   * stops working. Returns true when the pack is now served.
+   * replace or a per-module cap change (v0.5.0). Only
+   * valid+enabled+consented packs are added; the snapshot and token are
+   * always fresh, so a previous instance's token stops working. When
+   * `grant` is supplied it is authoritative for eligibility, granted
+   * permissions and caps; otherwise the pack result's consent metadata
+   * and `moduleGrants` (filled by the state controller's list) are used.
+   * Returns true when the pack is now served.
    */
-  add(pack: ModulePackLoadResult): boolean;
+  add(pack: ModulePackLoadResult, grant?: ModulePackGrant): boolean;
 }
 
 function addFile(
@@ -120,14 +127,20 @@ export function createModulePackRegistry(
 ): ModulePackRegistry {
   const registry = new Map<string, ModulePackRegistryPack>();
   const tokenFactory = options.token ?? (() => randomBytes(16).toString('hex'));
-  const snapshot = (pack: ModulePackLoadResult): boolean => {
+  const snapshot = (pack: ModulePackLoadResult, grantOverride?: ModulePackGrant): boolean => {
     const manifest: ModulePackManifest | undefined = pack.manifest;
     if (manifest === undefined) return false;
+    const grant = grantOverride ?? grants?.[manifest.id];
     const eligible =
-      grants !== undefined
-        ? isModulePackExecutable(pack, grants[manifest.id])
+      grantOverride !== undefined || grants !== undefined
+        ? isModulePackExecutable(pack, grant)
         : pack.status === 'ok' && pack.enabled && pack.consent === 'granted';
     if (!eligible) return false;
+    // Without an explicit grant, a consented pack's declaration stands in
+    // for the grant (consent means the grant covers the declaration) and
+    // caps come from the controller-filled `moduleGrants`.
+    const grantedPermissions = grant?.permissions ?? pack.permissions;
+    const caps = grant?.modules ?? pack.moduleGrants;
     const files = new Map<string, ModulePackRegistryFile>();
     for (const asset of manifest.assets ?? []) {
       addFile(files, asset);
@@ -135,7 +148,10 @@ export function createModulePackRegistry(
     const modules = new Map<string, ModulePackRegistryFile>();
     const modulePermissions = new Map<string, readonly PackPermission[]>();
     for (const module of manifest.modules) {
-      modulePermissions.set(module.id, moduleDeclaredPermissions(manifest, module));
+      modulePermissions.set(
+        module.id,
+        effectiveModulePermissions(manifest, module, grantedPermissions, caps?.[module.id]),
+      );
       const entry = addFile(files, module.entry);
       if (entry === null) continue;
       modules.set(module.id, entry);
@@ -163,7 +179,7 @@ export function createModulePackRegistry(
     modulePermissions: (packId, moduleId) =>
       registry.get(packId)?.modulePermissions.get(moduleId) ?? null,
     revoke: (packId) => registry.delete(packId),
-    add: (pack) => snapshot(pack),
+    add: (pack, grant) => snapshot(pack, grant),
   };
 }
 

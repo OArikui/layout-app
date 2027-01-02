@@ -677,3 +677,92 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   hand-placed pack folders are only picked up by the Settings reload
   list, not live-registered; a pack whose apply fails mid-reconcile keeps
   the restart placeholder until the next change or launch.
+
+- 2027-01-02 (v0.5.0 stage 3, D6 change + D7): Tsugumi decided D6 is
+  changed — consent/permissions are per-module, settable from the host
+  config — and D7 is settled: a module that omits `permissions` inherits
+  every pack permission, with the existing module × permission table
+  footnote as the warning. Implemented as the core only (Settings GUI /
+  IPC integration follows separately): grants file v2 with optional
+  per-module caps `modules: { [moduleId]: PackPermission[] }` (no entry
+  = inherit the pack grant, `[]` = runs with no permissions), v1 files
+  migrate on read and are written back as v2, strict validation kept
+  (any malformed `modules` corrupts the whole file). Effective
+  permissions are declared ∩ pack grant ∩ cap in the registry snapshot
+  and in `effectiveModulePermissions` (new optional cap argument).
+  `modulepack.grants.json` is documented in `docs/module-api.md` as a
+  hand-editable host config; hand edits apply on the next list/restart.
+  Assumptions where the design was open: a cap beyond the pack grant is
+  rejected (`permission-not-granted`), never truncated, so the stored
+  cap always matches the request and stale UI/hand-edit mistakes surface
+  instead of silently changing meaning — the same rule makes such a
+  hand-edited file corrupt; caps live inside the pack grant, so setting
+  one before consent is `not-granted` (clearing is idempotent); caps
+  survive re-grant/replacement pruned to the new pack grant, keeping
+  entries that prune to `[]` so a restriction never silently becomes
+  inheritance; unknown module ids in the file are kept but inert, while
+  the controller API rejects them (`unknown-module`, verified by scan);
+  pack consent display (`modulePackConsentFor`) is unchanged. Still
+  open: the Settings GUI/IPC for caps (including live reconcile of
+  running instances after a cap change and the renderer boot passing
+  `moduleGrants` into `effectiveModulePermissions`), per-module
+  network/secrets host scopes, and whether caps should be settable
+  before pack consent (e.g. inside the consent dialog flow).
+- 2027-01-02 (v0.5.0 stage 3, D5/D10/storage/secret status): owner
+  decisions applied — D5 plaintext-equivalent secret storage is allowed
+  with an abstract risk warning in Settings (was refused), D10 broad
+  folder choices (drive root, home itself, protected root / inside /
+  ancestor) are allowed after a main-side native warning + explicit
+  confirmation (was refused; declining keeps `path-denied`), D9
+  denylist and D8 read-only folders unchanged. Secret status and
+  `secrets.has` now decrypt in main to detect broken entries, delete
+  them, and report unset (`broken: true` in status, shown in Settings);
+  private storage is write-through (`set`/`remove` resolve after the
+  atomic write, `write-failed` + in-memory rollback on failure; quit
+  flush gate kept). Assumptions: `unknown` Linux backend counts as
+  plaintext-equivalent like `basic_text`, but a backend that cannot be
+  identified at all (no `getSelectedStorageBackend`) and
+  `isEncryptionAvailable() === false` stay `unavailable`; a wholly
+  corrupt secrets file marks every declared secret `broken` (which
+  entries existed is unknowable); the broad-folder allowance is per
+  handle/per launch and also lifts the protected-root check for targets
+  through that handle (denylist/symlink rules still apply), while
+  `files` still refuses protected paths outright; home is judged by
+  equality with `app.getPath('home')` (ancestors of home are covered
+  only via protected-root overlap); the confirmation dialog language
+  follows startup settings like the tray/placement warning, so a
+  language change applies after restart. Still open: write-through
+  makes every `set` rewrite the whole pack file (up to 5 MiB) — a
+  journal or size-based coalescing may be needed if packs write
+  frequently; the atomic write has no fsync, so power loss (not just
+  process crash/kill) can still lose the last write; whether a
+  confirmed broad folder should be remembered across launches;
+  `docs/DESIGN.md` and ADR-0010 still describe the v0.4.0 refusals and
+  500 ms debounce and need a follow-up revision (not edited here per
+  AGENTS.md).
+- 2027-01-02 (v0.5.0 stage 3, proxy/corporate CA): owner confirmed
+  D1-D4 and D7-D9 stay as currently decided, and that a proxy
+  environment is assumed; `network.fetch` now follows
+  `network.proxy` (default `system` via Electron
+  `session.resolveProxy` per hop, `off`, or explicit http(s) CONNECT
+  proxy URL) and `network.ca` (default `system`: OS store via Node
+  `tls.getCACertificates('system')` unioned with bundled roots, or
+  `bundled`), with a Settings > Network section. Defense change,
+  recorded deliberately: through a proxy the final DNS resolution and
+  IP choice are the proxy's, so the pinned-validated-IP guarantee does
+  not hold for the last hop; main still requires every locally resolved
+  address to be public (partial check only), TLS stays end-to-end with
+  SNI/certificate by host name, and grant/redirect/secret revalidation
+  is unchanged per hop. Assumptions: SOCKS system proxies, proxy
+  authentication (Basic/Negotiate; credentials in the setting URL are
+  refused because settings.json is plaintext), and invalid proxy
+  settings fail closed with `network-error` rather than silently going
+  direct; only Chromium's first `resolveProxy` entry is used (no
+  fallback walk); a host only resolvable through the proxy (split DNS)
+  still fails main's local DNS check; the system CA union is cached per
+  process (OS-store additions need a restart); https proxies verify
+  against the same CA setting. Still open: SOCKS/proxy-auth support,
+  split-DNS hosts, real-machine system-proxy + corporate-CA check
+  (manual-checklist v0.5.0 proxy/CA), and updating the now-stale
+  "no system proxy / internal CA" lines in `docs/DESIGN.md` and
+  ADR-0010 (owner/Claude edit per AGENTS.md, proposed here).

@@ -136,7 +136,7 @@ test('storage persists across restart, is denied without permission, and uninsta
   }
 });
 
-test('quitting inside the debounce window still flushes storage (M3c-2 review)', async () => {
+test('quitting immediately after a set keeps the write (write-through storage)', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'layout-app-e2e-modulepack-storage-quit-'));
   installFixtures(dataDir);
   let launched = await launchApp({ dataDir });
@@ -153,8 +153,8 @@ test('quitting inside the debounce window still flushes storage (M3c-2 review)',
     await expect(frame.locator('#fixture-storage-result')).toHaveText(
       'count=1 keys=big,count big=ok',
     );
-    // Close immediately, well inside the 500 ms debounce window: the quit
-    // gate must hold exit until the debounced write reaches disk.
+    // Close immediately after the set resolved: write-through storage
+    // has already persisted it, with no debounce window to lose it in.
     await closeApp(app);
     expect(findDataFile(dataDir)).not.toBeNull();
 

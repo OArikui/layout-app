@@ -8,6 +8,8 @@ import {
   RESOURCE_DEFAULTS,
   runtimePolicyFromValues,
 } from '../shared/resources';
+import { readNetworkSettings } from '../shared/network-settings';
+import type { NetworkSettingsValues } from '../shared/network-settings';
 import { STORAGE_CATEGORIES } from '../shared/storage';
 import type { StorageCategory } from '../shared/storage';
 import {
@@ -39,7 +41,7 @@ import type {
 } from './modulepack-network';
 import { createModulePackFiles } from './modulepack-files';
 import type { ModulePackFilesController } from './modulepack-files';
-import { createModulePackFolders } from './modulepack-folders';
+import { broadFolderConfirmText, createModulePackFolders } from './modulepack-folders';
 import type { ModulePackFoldersController } from './modulepack-folders';
 import { createModulePackDialogGuard } from './modulepack-dialog-guard';
 import { createModulePackStorage } from './modulepack-storage';
@@ -125,6 +127,12 @@ const startupResources = readResourceValues(
   (key) => (startupSettings.app as Record<string, unknown>)[key],
 );
 const startupPolicy = runtimePolicyFromValues(startupResources, trayCloseToTray);
+// Module-pack network proxy/CA settings (v0.5.0): seeded from settings.json
+// so fetches before the renderer applies live values already respect them;
+// the renderer stays the writer and pushes changes over IPC.
+let networkSettings: NetworkSettingsValues = readNetworkSettings(
+  (key) => (startupSettings.app as Record<string, unknown>)[key],
+);
 
 // A second instance must not start a second app: it brings the hidden windows back.
 const primaryInstance = app.requestSingleInstanceLock();
@@ -273,7 +281,8 @@ if (!primaryInstance) {
         console.error('modulepacks: live reconcile failed', packId, error);
       }
     };
-    // Secret store (M4a-1): OS-backed encryption only. The adapter looks
+    // Secret store (M4a-1, D5): OS-backed or warned plaintext-equivalent.
+    // The adapter looks
     // methods up on the Electron object at call time (like the files
     // dialog), and availability is gated on app-ready inside the store;
     // this wiring runs after whenReady, but the gate keeps the ordering
@@ -328,6 +337,10 @@ if (!primaryInstance) {
       declaredSecrets: (packId) => modulePackRegistry?.declaredSecrets(packId) ?? [],
       resolveSecret: (packId, secretId) => modulePackSecrets.resolve(packId, secretId),
       appVersion: app.getVersion(),
+      // Proxy/CA (v0.5.0): live settings plus Chromium's system proxy
+      // resolution (PAC/system config) per hop.
+      networkSettings: () => networkSettings,
+      resolveProxy: (url: string) => session.defaultSession.resolveProxy(url),
       ...(e2eMode
         ? {
             resolve: (host: string) => e2eNetworkStub?.resolve?.(host) ?? resolveNetworkHost(host),
@@ -362,8 +375,10 @@ if (!primaryInstance) {
     };
     // Packs may never read or write inside the data directory (their
     // own storage, grants, other packs), the app install, or the
-    // bundled resources, even if the user picks a file/folder there;
-    // a folder containing one of these may not be chosen either (M4c).
+    // bundled resources through `files`, even if the user picks a file
+    // there. For `folders`, choosing such a folder (or an ancestor, a
+    // drive root, or the home directory itself) needs the user's
+    // explicit confirmation in a native warning dialog first (D10).
     const modulePackProtectedRoots = [
       runtime.base,
       ...Object.values(categoryDirs),
@@ -400,6 +415,29 @@ if (!primaryInstance) {
       showOpenDialog: showModulePackOpenDialog,
       dialogGuard: modulePackDialogGuard,
       protectedRoots: modulePackProtectedRoots,
+      homeDir: app.getPath('home'),
+      // Main-side native confirmation for broad folders (D10): the pack
+      // cannot supply or bypass the answer, and the safe choice
+      // (cancel) is the default. Language follows the startup settings,
+      // like the tray and the data-placement warning.
+      confirmBroadFolder: async (info, parent) => {
+        const text = broadFolderConfirmText(startupSettings.lang, info);
+        const options = {
+          type: 'warning' as const,
+          title: text.title,
+          message: text.message,
+          detail: text.detail,
+          buttons: [text.cancel, text.allow],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        };
+        const result =
+          parent instanceof BrowserWindow
+            ? await dialog.showMessageBox(parent, options)
+            : await dialog.showMessageBox(options);
+        return result.response === 1;
+      },
     });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,
@@ -604,6 +642,9 @@ if (!primaryInstance) {
         trayCloseToTray = closeToTrayFromEnv(process.env, policy.closeToTray);
         resources?.update(policy);
       },
+      applyNetworkSettings: (settings) => {
+        networkSettings = settings;
+      },
       listModulePacks: async () => {
         const scan = await modulePacks.list();
         for (const warning of scan.warnings) console.warn('modulepacks:', warning);
@@ -632,6 +673,12 @@ if (!primaryInstance) {
       },
       setModulePackConsent: async (packId, granted, expected) => {
         const result = await modulePacks.setConsent(packId, granted, expected);
+        if (result.ok) await modulePackQueue(() => reconcileModulePack(packId));
+        return result;
+      },
+      setModulePackModulePermissions: async (packId, moduleId, permissions) => {
+        const result = await modulePacks.setModulePermissions(packId, moduleId, permissions);
+        // Re-snapshot so running instances get the new cap live (D6).
         if (result.ok) await modulePackQueue(() => reconcileModulePack(packId));
         return result;
       },

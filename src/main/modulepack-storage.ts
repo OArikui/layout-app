@@ -8,10 +8,16 @@
  * always a valid data name (<= 120 chars, no `..`, no reserved base).
  *
  * Every operation runs on the shared module-pack queue, so storage can never
- * race import/uninstall/toggle/consent changes. Writes are debounced
- * (500 ms) and flushed on quit; the data store writes atomically
- * (temp + rename). A corrupt file is backed up to `<name>.bak.json`, treated
- * as empty, and warned about once, mirroring `modulepack.state`.
+ * race import/uninstall/toggle/consent changes. Writes are write-through:
+ * a `set`/`remove` resolves only after the data store's atomic write
+ * (temp + rename) has landed, so there is no debounce window in which a
+ * crash or kill loses an acknowledged write (v0.5.0; v0.4.0 debounced
+ * 500 ms and flushed on quit). A failed write reports `write-failed` and
+ * rolls the in-memory change back, so memory and disk never disagree
+ * about what was acknowledged. `flush`/`hasPendingFlush` remain for the
+ * quit gate, which now simply finds nothing pending. A corrupt file is
+ * backed up to `<name>.bak.json`, treated as empty, and warned about
+ * once, mirroring `modulepack.state`.
  *
  * Permission is checked here, never trusted from the renderer: the caller
  * supplies `canAccess`, which main wires to the live registry (served this
@@ -35,7 +41,6 @@ import type { DataStore } from './data';
 import type { ModulePackQueue } from './modulepack-state';
 
 export const MODULEPACK_DATA_VERSION = 1;
-export const MODULEPACK_STORAGE_DEBOUNCE_MS = 500;
 
 export function modulePackDataName(packId: string): string {
   return `modulepack.data.${packId}`;
@@ -138,9 +143,6 @@ export interface ModulePackStorageOptions {
    * the operation wins.
    */
   readonly canAccess: (packId: string, moduleId: string) => boolean;
-  readonly debounceMs?: number;
-  readonly setTimer?: (fn: () => void, ms: number) => unknown;
-  readonly clearTimer?: (handle: unknown) => void;
   readonly warn?: (message: string) => void;
 }
 
@@ -167,9 +169,12 @@ export interface ModulePackStorage {
     packId: string,
     text: string | null,
   ): Promise<ModulePackDeleteDataResult>;
-  /** Writes every debounced pack now (quit path). */
+  /**
+   * Quit path: waits for queued operations to settle. Writes are
+   * write-through, so there is normally nothing left to flush.
+   */
   flush(): Promise<void>;
-  /** True while a debounced write has not reached disk yet (quit gate). */
+  /** True while a write has not reached disk yet (quit gate). */
   hasPendingFlush(): boolean;
 }
 
@@ -182,19 +187,11 @@ interface PackCacheEntry {
    */
   totalBytes: number;
   keyBytes: Map<string, Map<string, number>>;
-  dirty: boolean;
-  timer: unknown;
   warnedCorrupt: boolean;
 }
 
 export function createModulePackStorage(options: ModulePackStorageOptions): ModulePackStorage {
   const { store, queue } = options;
-  const debounceMs = options.debounceMs ?? MODULEPACK_STORAGE_DEBOUNCE_MS;
-  const setTimer =
-    options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const clearTimer =
-    options.clearTimer ??
-    ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   const warn = options.warn ?? ((message: string) => console.warn(message));
   const cache = new Map<string, PackCacheEntry>();
 
@@ -227,8 +224,6 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
       data: { version: MODULEPACK_DATA_VERSION, modules: {} },
       totalBytes: 0,
       keyBytes: new Map(),
-      dirty: false,
-      timer: null,
       warnedCorrupt: false,
     };
     if (text !== null) {
@@ -261,30 +256,24 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
       );
       return false;
     }
-    entry.dirty = false;
     return true;
   }
 
-  function scheduleWrite(packId: string, entry: PackCacheEntry): void {
-    entry.dirty = true;
-    if (entry.timer !== null) clearTimer(entry.timer);
-    entry.timer = setTimer(() => {
-      entry.timer = null;
-      void queue(async () => {
-        // The entry may have been dropped by a data deletion meanwhile;
-        // writing it back would resurrect deleted data.
-        if (entry.dirty && cache.get(packId) === entry) await writePack(packId, entry);
-      }).catch(() => undefined);
-    }, debounceMs);
-  }
-
-  async function flushPack(packId: string, entry: PackCacheEntry): Promise<boolean> {
-    if (entry.timer !== null) {
-      clearTimer(entry.timer);
-      entry.timer = null;
-    }
-    if (!entry.dirty) return true;
-    return writePack(packId, entry);
+  /**
+   * Write-through mutation: apply, persist, and roll back on failure so
+   * an acknowledged write is always on disk and a failed one changes
+   * nothing in memory either.
+   */
+  async function mutateAndPersist(
+    packId: string,
+    entry: PackCacheEntry,
+    apply: () => void,
+    rollback: () => void,
+  ): Promise<boolean> {
+    apply();
+    if (await writePack(packId, entry)) return true;
+    rollback();
+    return false;
   }
 
   function fail(
@@ -324,42 +313,82 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
       }
       case 'remove': {
         if (!isValidStorageKey(request.key)) return fail('invalid-params');
-        if (Object.hasOwn(moduleData, request.key)) {
-          delete moduleData[request.key];
-          const moduleKeyBytes = entry.keyBytes.get(moduleId);
-          entry.totalBytes -= moduleKeyBytes?.get(request.key) ?? 0;
-          moduleKeyBytes?.delete(request.key);
-          if (Object.keys(moduleData).length === 0) {
-            delete modules[moduleId];
-            entry.keyBytes.delete(moduleId);
-          }
-          scheduleWrite(packId, entry);
-        }
-        return { ok: true, value: null };
+        if (!Object.hasOwn(moduleData, request.key)) return { ok: true, value: null };
+        const previousValue = moduleData[request.key];
+        const previousBytes = entry.keyBytes.get(moduleId)?.get(request.key) ?? 0;
+        const previousTotal = entry.totalBytes;
+        const persisted = await mutateAndPersist(
+          packId,
+          entry,
+          () => {
+            delete moduleData[request.key];
+            const moduleKeyBytes = entry.keyBytes.get(moduleId);
+            entry.totalBytes -= previousBytes;
+            moduleKeyBytes?.delete(request.key);
+            if (Object.keys(moduleData).length === 0) {
+              delete modules[moduleId];
+              entry.keyBytes.delete(moduleId);
+            }
+          },
+          () => {
+            defineValue(moduleData, request.key, previousValue);
+            if (!Object.hasOwn(modules, moduleId)) defineValue(modules, moduleId, moduleData);
+            let moduleKeyBytes = entry.keyBytes.get(moduleId);
+            if (moduleKeyBytes === undefined) {
+              moduleKeyBytes = new Map();
+              entry.keyBytes.set(moduleId, moduleKeyBytes);
+            }
+            moduleKeyBytes.set(request.key, previousBytes);
+            entry.totalBytes = previousTotal;
+          },
+        );
+        return persisted ? { ok: true, value: null } : fail('write-failed');
       }
       case 'set': {
         if (!isValidStorageKey(request.key)) return fail('invalid-params');
         const valueBytes = storageValueBytes(request.value);
         if (valueBytes === null) return fail('invalid-params');
         if (valueBytes > STORAGE_MAX_VALUE_BYTES) return fail('quota-exceeded');
+        const moduleExisted = Object.hasOwn(modules, moduleId);
         const isNewKey = !Object.hasOwn(moduleData, request.key);
         if (isNewKey && Object.keys(moduleData).length >= STORAGE_MAX_KEYS_PER_MODULE) {
           return fail('quota-exceeded');
         }
+        const previousValue = moduleData[request.key];
         const previousBytes = entry.keyBytes.get(moduleId)?.get(request.key) ?? 0;
+        const previousTotal = entry.totalBytes;
         const nextTotal = entry.totalBytes - previousBytes + valueBytes;
         if (nextTotal > STORAGE_MAX_PACK_BYTES) return fail('quota-exceeded');
-        defineValue(moduleData, request.key, structuredClone(request.value));
-        if (!Object.hasOwn(modules, moduleId)) defineValue(modules, moduleId, moduleData);
-        let moduleKeyBytes = entry.keyBytes.get(moduleId);
-        if (moduleKeyBytes === undefined) {
-          moduleKeyBytes = new Map();
-          entry.keyBytes.set(moduleId, moduleKeyBytes);
-        }
-        moduleKeyBytes.set(request.key, valueBytes);
-        entry.totalBytes = nextTotal;
-        scheduleWrite(packId, entry);
-        return { ok: true, value: null };
+        const persisted = await mutateAndPersist(
+          packId,
+          entry,
+          () => {
+            defineValue(moduleData, request.key, structuredClone(request.value));
+            if (!moduleExisted) defineValue(modules, moduleId, moduleData);
+            let moduleKeyBytes = entry.keyBytes.get(moduleId);
+            if (moduleKeyBytes === undefined) {
+              moduleKeyBytes = new Map();
+              entry.keyBytes.set(moduleId, moduleKeyBytes);
+            }
+            moduleKeyBytes.set(request.key, valueBytes);
+            entry.totalBytes = nextTotal;
+          },
+          () => {
+            if (isNewKey) {
+              delete moduleData[request.key];
+              entry.keyBytes.get(moduleId)?.delete(request.key);
+            } else {
+              defineValue(moduleData, request.key, previousValue);
+              entry.keyBytes.get(moduleId)?.set(request.key, previousBytes);
+            }
+            if (!moduleExisted) {
+              delete modules[moduleId];
+              entry.keyBytes.delete(moduleId);
+            }
+            entry.totalBytes = previousTotal;
+          },
+        );
+        return persisted ? { ok: true, value: null } : fail('write-failed');
       }
       default:
         return fail('invalid-params');
@@ -369,11 +398,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
   async function deleteUnlocked(packId: string): Promise<ModulePackDeleteDataResult> {
     if (packId === 'builtin') return { ok: false, reason: 'builtin' };
     if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
-    const entry = cache.get(packId);
-    if (entry !== undefined) {
-      if (entry.timer !== null) clearTimer(entry.timer);
-      cache.delete(packId);
-    }
+    cache.delete(packId);
     try {
       await store.remove(modulePackDataName(packId));
       await store.remove(modulePackDataBackupName(packId));
@@ -392,8 +417,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
         try {
           const entry = await loadPack(packId);
           // Same basis as the pack quota (serialized value bytes), so the
-          // settings pane can show "usage / 5 MiB" honestly. Pending
-          // debounced writes are already reflected in the running total.
+          // settings pane can show "usage / 5 MiB" honestly.
           return entry.totalBytes;
         } catch {
           // Unreadable file: report 0 rather than failing the whole pack
@@ -404,8 +428,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     deletePackData: (packId) => queue(() => deleteUnlocked(packId)),
     snapshotPackDataWithinExclusive: async (packId) => {
       if (!isValidPackId(packId)) return null;
-      const cached = cache.get(packId);
-      if (cached !== undefined) await flushPack(packId, cached);
+      // Write-through: the file already holds every acknowledged write.
       try {
         return await store.load(modulePackDataName(packId));
       } catch {
@@ -416,11 +439,7 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
     restorePackDataWithinExclusive: async (packId, text) => {
       if (packId === 'builtin') return { ok: false, reason: 'builtin' };
       if (!isValidPackId(packId)) return { ok: false, reason: 'invalid-pack-id' };
-      const entry = cache.get(packId);
-      if (entry !== undefined) {
-        if (entry.timer !== null) clearTimer(entry.timer);
-        cache.delete(packId);
-      }
+      cache.delete(packId);
       try {
         if (text === null) {
           await store.remove(modulePackDataName(packId));
@@ -432,18 +451,10 @@ export function createModulePackStorage(options: ModulePackStorageOptions): Modu
       }
       return { ok: true };
     },
-    flush: () =>
-      queue(async () => {
-        for (const [packId, entry] of cache) {
-          await flushPack(packId, entry);
-        }
-      }),
-    hasPendingFlush: () => {
-      for (const entry of cache.values()) {
-        if (entry.dirty) return true;
-      }
-      return false;
-    },
+    // Write-through writes leave nothing pending; flush only waits for
+    // operations already on the shared queue (quit gate contract).
+    flush: () => queue(async () => undefined),
+    hasPendingFlush: () => false,
   };
 }
 

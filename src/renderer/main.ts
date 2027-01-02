@@ -13,6 +13,7 @@ import { Keymap } from './keymap';
 import { Store } from './layout/store';
 import { Screen } from './screen';
 import { mountTopbar } from './topbar';
+import { readNetworkSettings } from '../shared/network-settings';
 import {
   readResourceValues,
   runtimePolicyFromValues,
@@ -83,6 +84,12 @@ async function boot(): Promise<void> {
       .catch((err: unknown) => console.warn('resource policy failed', err));
   };
   applyResourcePolicy();
+  const applyNetworkSettings = (): void => {
+    void host
+      .applyNetworkSettings(readNetworkSettings((key) => settings.get(key)))
+      .catch((err: unknown) => console.warn('network settings failed', err));
+  };
+  applyNetworkSettings();
   const openSettings = (): void => {
     void showSettingsDialog(host, { settings, layoutStore: store, keymap });
   };
@@ -101,6 +108,10 @@ async function boot(): Promise<void> {
     if (change.scope !== 'app') return;
     if (change.key === 'closeToTray' || change.key.startsWith('resources.')) {
       applyResourcePolicy();
+      return;
+    }
+    if (change.key.startsWith('network.')) {
+      applyNetworkSettings();
       return;
     }
     if (change.key === 'theme') {

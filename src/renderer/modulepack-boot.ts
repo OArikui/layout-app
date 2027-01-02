@@ -126,7 +126,12 @@ export function registerExecutablePack(
         // executable pack's declaration is fully granted, so the declared
         // pack permissions stand in for the grant here; main re-checks the
         // live grant and the module declaration on every capability call.
-        permissions: effectiveModulePermissions(manifest, mod, result.permissions),
+        permissions: effectiveModulePermissions(
+          manifest,
+          mod,
+          result.permissions,
+          result.moduleGrants?.[mod.id],
+        ),
         storage: (request) => host.modulePackStorage(manifest.id, mod.id, request),
         networkFetch: (request) => host.modulePackNetworkFetch(manifest.id, mod.id, request),
         files: (request) => host.modulePackFiles(manifest.id, mod.id, request),

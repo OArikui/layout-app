@@ -4,6 +4,7 @@
 import { dicts } from '../i18n';
 import type { Key } from '../i18n';
 import type { Lang } from '../layout/types';
+import { NETWORK_DEFAULTS, NETWORK_KEYS } from '../../shared/network-settings';
 import { RESOURCE_DEFAULTS, RESOURCE_KEYS } from '../../shared/resources';
 import { MODULE_GROUPING_KEY } from './module-grouping';
 import type { SettingField, SettingOption, SettingSection } from './schema';
@@ -200,6 +201,30 @@ export function buildAppSections(themeNames: ReadonlyArray<string>): SettingSect
           description: text('settings.appearance.moduleGroupingDesc'),
           default: 'auto',
           options: moduleGroupingOptions,
+        },
+      ],
+    },
+    {
+      id: 'network',
+      title: text('settings.network'),
+      fields: [
+        {
+          key: NETWORK_KEYS.proxy,
+          type: 'string',
+          label: text('settings.network.proxy'),
+          description: text('settings.network.proxyDesc'),
+          default: NETWORK_DEFAULTS.proxy,
+        },
+        {
+          key: NETWORK_KEYS.ca,
+          type: 'enum',
+          label: text('settings.network.ca'),
+          description: text('settings.network.caDesc'),
+          default: NETWORK_DEFAULTS.ca,
+          options: [
+            { value: 'system', label: text('settings.network.ca.system') },
+            { value: 'bundled', label: text('settings.network.ca.bundled') },
+          ],
         },
       ],
     },

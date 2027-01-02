@@ -270,7 +270,7 @@ describe('createModulePackController', () => {
       >;
     };
     expect(saved).toEqual({
-      version: 1,
+      version: 2,
       grants: {
         'acme.tools': {
           permissions: ['commands', 'settings'],
@@ -288,7 +288,7 @@ describe('createModulePackController', () => {
     now += 1000;
     await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
     expect(JSON.parse(await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8'))).toEqual({
-      version: 1,
+      version: 2,
       grants: {},
     });
     listed = await controller.list();
@@ -346,7 +346,7 @@ describe('createModulePackController', () => {
     await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
     expect(
       JSON.parse(await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8')),
-    ).toMatchObject({ version: 1 });
+    ).toMatchObject({ version: 2 });
     expect(
       await readFile(join(root, `${MODULEPACK_GRANTS_BACKUP_DATA_NAME}.json`), 'utf8'),
     ).toBe(raw);
@@ -806,7 +806,12 @@ describe('createModulePackController', () => {
   function fakeSecrets(deletePackSecrets: ModulePackSecrets['deletePackSecretsWithinExclusive']) {
     const secrets: ModulePackSecrets = {
       isAvailable: () => true,
-      statusWithinExclusive: async () => ({ ok: true, secrets: [] }),
+      protection: () => 'os-protected',
+      statusWithinExclusive: async () => ({
+        ok: true,
+        protection: 'os-protected',
+        secrets: [],
+      }),
       setWithinExclusive: async () => ({ ok: true }),
       clearWithinExclusive: async () => ({ ok: true }),
       deletePackSecretsWithinExclusive: deletePackSecrets,
@@ -1061,13 +1066,18 @@ describe('createModulePackController', () => {
     });
     await expect(controller.secretSet('acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
     // Main rejects control characters even if a renderer sends them.
     await expect(
       controller.secretSet('acme.tools', 'api_key', 'sk-\u0001x'),
     ).resolves.toEqual({ ok: false, reason: 'invalid-params' });
     const status = await controller.secretStatus('acme.tools');
-    expect(status).toEqual({ ok: true, secrets: [{ id: 'api_key', set: true }] });
+    expect(status).toEqual({
+      ok: true,
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: true, broken: false }],
+    });
     expect(JSON.stringify(status)).not.toContain('sk-1');
     // Disabled packs cannot read status or set values, but deletion of a
     // stored secret stays possible.
@@ -1086,7 +1096,8 @@ describe('createModulePackController', () => {
     await controller.setEnabled('acme.tools', true);
     await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
       ok: true,
-      secrets: [{ id: 'api_key', set: false }],
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: false, broken: false }],
     });
     await expect(controller.secretStatus('missing.pack')).resolves.toEqual({
       ok: false,
@@ -1151,5 +1162,255 @@ describe('createModulePackController', () => {
     await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
     await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
     await expect(secrets.snapshotWithinExclusive('acme.tools')).resolves.toBeNull();
+  });
+});
+
+describe('per-module grant caps (D6, grants v2)', () => {
+  async function writeTwoModulePack(
+    permissions: PackPermission[] = ['commands', 'storage', 'network'],
+    version = '1.0.0',
+  ): Promise<void> {
+    const dir = join(root, 'acme.tools');
+    await mkdir(join(dir, 'modules'), { recursive: true });
+    const manifest = {
+      id: 'acme.tools',
+      name: { ja: 'x', en: 'x' },
+      version,
+      apiVersion: 1,
+      permissions,
+      ...(permissions.includes('network') ? { network: { hosts: ['api.example.com'] } } : {}),
+      modules: [
+        { id: 'panel', title: { ja: 'x', en: 'x' }, entry: 'modules/panel.js' },
+        {
+          id: 'quiet',
+          title: { ja: 'x', en: 'x' },
+          entry: 'modules/quiet.js',
+          permissions: permissions.filter((permission) => permission !== 'commands'),
+        },
+      ],
+    };
+    await writeFile(join(dir, 'modulepack.json'), JSON.stringify(manifest), 'utf8');
+    await writeFile(join(dir, 'modules', 'panel.js'), ENTRY, 'utf8');
+    await writeFile(join(dir, 'modules', 'quiet.js'), ENTRY, 'utf8');
+  }
+
+  async function grantsFile(): Promise<{
+    version: number;
+    grants: Record<string, Record<string, unknown>>;
+  }> {
+    return JSON.parse(
+      await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8'),
+    ) as { version: number; grants: Record<string, Record<string, unknown>> };
+  }
+
+  it('migrates a v1 grants file to v2 in memory and writes v2', async () => {
+    await writeTwoModulePack();
+    await writeFile(
+      join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`),
+      JSON.stringify({
+        version: 1,
+        grants: {
+          'acme.tools': {
+            permissions: ['commands', 'storage', 'network'],
+            hosts: ['api.example.com'],
+            version: '1.0.0',
+            grantedAt: '2027-01-01T00:00:00.000Z',
+          },
+        },
+      }),
+      'utf8',
+    );
+    const parsed = parseModulePackGrants(
+      await readFile(join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`), 'utf8'),
+    );
+    expect(parsed.corrupt).toBe(false);
+    expect(parsed.state.version).toBe(2);
+    expect(parsed.state.grants['acme.tools']?.modules).toBeUndefined();
+
+    const controller = createModulePackController({ store, packsDir: root });
+    const listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(listed.packs[0]?.moduleGrants).toBeUndefined();
+    // No cap: the module ceiling is the whole pack grant.
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'panel')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+
+    await expect(
+      controller.setModulePermissions('acme.tools', 'quiet', ['storage']),
+    ).resolves.toEqual({ ok: true });
+    const saved = await grantsFile();
+    expect(saved.version).toBe(2);
+    expect(saved.grants['acme.tools']?.['modules']).toEqual({ quiet: ['storage'] });
+  });
+
+  it('sets, reads and clears caps; empty means none, null restores inheritance', async () => {
+    await writeTwoModulePack();
+    const controller = createModulePackController({ store, packsDir: root });
+    await grant(controller, 'acme.tools');
+
+    await expect(
+      controller.setModulePermissions('acme.tools', 'panel', ['network', 'storage']),
+    ).resolves.toEqual({ ok: true });
+    // Stored in canonical permission order.
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'panel')).toEqual([
+      'storage',
+      'network',
+    ]);
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'quiet')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+    let listed = await controller.list();
+    expect(listed.packs[0]?.moduleGrants).toEqual({ panel: ['storage', 'network'] });
+    // Pack consent display is unchanged by caps.
+    expect(listed.packs[0]?.consent).toBe('granted');
+
+    await expect(controller.setModulePermissions('acme.tools', 'panel', [])).resolves.toEqual({
+      ok: true,
+    });
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'panel')).toEqual([]);
+    listed = await controller.list();
+    expect(listed.packs[0]?.moduleGrants).toEqual({ panel: [] });
+    expect(listed.packs[0]?.consent).toBe('granted');
+
+    await expect(controller.setModulePermissions('acme.tools', 'panel', null)).resolves.toEqual({
+      ok: true,
+    });
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'panel')).toEqual([
+      'commands',
+      'storage',
+      'network',
+    ]);
+    listed = await controller.list();
+    expect(listed.packs[0]?.moduleGrants).toBeUndefined();
+    expect((await grantsFile()).grants['acme.tools']).not.toHaveProperty('modules');
+  });
+
+  it('rejects unknown modules, ungranted permissions and missing grants', async () => {
+    await writeTwoModulePack(['commands', 'storage']);
+    const controller = createModulePackController({ store, packsDir: root });
+
+    // No grant yet: a cap cannot be recorded without pack consent.
+    await expect(
+      controller.setModulePermissions('acme.tools', 'panel', ['storage']),
+    ).resolves.toEqual({ ok: false, reason: 'not-granted' });
+    // Clearing is idempotent without a grant.
+    await expect(controller.setModulePermissions('acme.tools', 'panel', null)).resolves.toEqual({
+      ok: true,
+    });
+
+    await grant(controller, 'acme.tools');
+    await expect(
+      controller.setModulePermissions('acme.tools', 'nope', ['storage']),
+    ).resolves.toEqual({ ok: false, reason: 'unknown-module' });
+    await expect(
+      controller.setModulePermissions('acme.tools', 'Bad Id', ['storage']),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-module-id' });
+    // Beyond the pack grant: rejected, never silently truncated.
+    await expect(
+      controller.setModulePermissions('acme.tools', 'panel', ['storage', 'network']),
+    ).resolves.toEqual({ ok: false, reason: 'permission-not-granted' });
+    await expect(
+      controller.setModulePermissions('acme.tools', 'panel', ['storage', 'storage']),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-permission' });
+    await expect(controller.setModulePermissions('builtin', 'panel', ['storage'])).resolves.toEqual(
+      { ok: false, reason: 'builtin' },
+    );
+    await expect(
+      controller.setModulePermissions('missing.pack', 'panel', ['storage']),
+    ).resolves.toEqual({ ok: false, reason: 'unknown-pack' });
+    // Nothing was recorded by the rejected calls.
+    expect((await grantsFile()).grants['acme.tools']).not.toHaveProperty('modules');
+    expect(controller.currentModuleGrantedPermissions('../escape', 'panel')).toEqual([]);
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'Bad Id')).toEqual([]);
+  });
+
+  it('reflects hand-edited caps on the next list', async () => {
+    await writeTwoModulePack();
+    const controller = createModulePackController({ store, packsDir: root });
+    await grant(controller, 'acme.tools');
+    const saved = await grantsFile();
+    const grantEntry = saved.grants['acme.tools'] as Record<string, unknown>;
+    grantEntry['modules'] = { panel: [], quiet: ['network'] };
+    await writeFile(
+      join(root, `${MODULEPACK_GRANTS_DATA_NAME}.json`),
+      JSON.stringify(saved),
+      'utf8',
+    );
+    const listed = await controller.list();
+    expect(listed.warnings).toEqual([]);
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(listed.packs[0]?.moduleGrants).toEqual({ panel: [], quiet: ['network'] });
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'panel')).toEqual([]);
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'quiet')).toEqual(['network']);
+  });
+
+  it('treats malformed modules as corrupting the whole grants file', () => {
+    const base = {
+      permissions: ['commands', 'storage'],
+      version: '1.0.0',
+      grantedAt: '2027-01-01T00:00:00.000Z',
+    };
+    const file = (version: number, modules: unknown): string =>
+      JSON.stringify({
+        version,
+        grants: { 'acme.tools': { ...base, modules } },
+      });
+    expect(parseModulePackGrants(file(2, { panel: ['storage'] })).corrupt).toBe(false);
+    expect(parseModulePackGrants(file(2, { panel: [] })).corrupt).toBe(false);
+    for (const [version, modules] of [
+      [1, { panel: ['storage'] }], // modules is a v2 field
+      [2, {}], // empty: omit the field instead
+      [2, []], // not an object
+      [2, { 'Bad Id': ['storage'] }], // invalid module id
+      [2, { panel: 'storage' }], // not an array
+      [2, { panel: ['root-shell'] }], // unknown permission
+      [2, { panel: ['storage', 'storage'] }], // duplicate
+      [2, { panel: ['network'] }], // beyond the pack grant
+    ] as Array<[number, unknown]>) {
+      expect(parseModulePackGrants(file(version, modules)).corrupt).toBe(true);
+    }
+  });
+
+  it('keeps caps across re-grant, pruned to the new pack grant', async () => {
+    await writeTwoModulePack();
+    const controller = createModulePackController({ store, packsDir: root });
+    await grant(controller, 'acme.tools');
+    await controller.setModulePermissions('acme.tools', 'panel', ['storage', 'network']);
+    await controller.setModulePermissions('acme.tools', 'quiet', ['network']);
+
+    // New version drops network; re-consent keeps the restriction intent.
+    await writeTwoModulePack(['commands', 'storage'], '1.1.0');
+    await expect(grant(controller, 'acme.tools')).resolves.toEqual({ ok: true });
+    const listed = await controller.list();
+    expect(listed.packs[0]?.consent).toBe('granted');
+    expect(listed.packs[0]?.moduleGrants).toEqual({ panel: ['storage'], quiet: [] });
+    expect(parseModulePackGrants(JSON.stringify(await grantsFile())).corrupt).toBe(false);
+
+    // Revoke removes the whole grant including caps.
+    await expect(controller.setConsent('acme.tools', false)).resolves.toEqual({ ok: true });
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'panel')).toEqual([]);
+    expect((await grantsFile()).grants).toEqual({});
+  });
+
+  it('snapshots and restores caps exactly for installer rollback', async () => {
+    await writeTwoModulePack();
+    const controller = createModulePackController({ store, packsDir: root });
+    await grant(controller, 'acme.tools');
+    await controller.setModulePermissions('acme.tools', 'quiet', []);
+    const snapshot = await controller.snapshotGrantWithinExclusive('acme.tools');
+    expect(snapshot?.modules).toEqual({ quiet: [] });
+
+    await controller.clearGrantWithinExclusive('acme.tools');
+    await expect(controller.restoreGrantWithinExclusive('acme.tools', snapshot)).resolves.toEqual({
+      ok: true,
+    });
+    const listed = await controller.list();
+    expect(listed.packs[0]?.moduleGrants).toEqual({ quiet: [] });
+    expect(controller.currentModuleGrantedPermissions('acme.tools', 'quiet')).toEqual([]);
   });
 });

@@ -17,9 +17,10 @@
  * `SECRET_HAS_RATE_PER_MINUTE` inside a trailing minute, then
  * `rate-limited`. Refused calls do not consume the budget.
  *
- * The boolean deliberately does not distinguish "not set" from "OS
- * encryption unavailable" (both read as false; see the threat-model note in
- * ADR-0010 / docs/module-api.md).
+ * The boolean deliberately does not distinguish "not set" from
+ * "encryption unavailable" or "stored entry was broken" (all read as
+ * false; the store deletes a broken entry so Settings status and `has`
+ * agree). See the threat-model note in ADR-0010 / docs/module-api.md.
  */
 import type { ModulePackSecretGrant, PackPermission } from '../shared/modulepack';
 import type { ModulePackSecretHasResult } from '../shared/modulepack-loader';
@@ -43,7 +44,7 @@ export interface ModulePackSecretHasDeps {
     packId: string,
     moduleId: string,
   ) => readonly PackPermission[] | null;
-  /** Presence from the secret store; never decrypts, never returns a value. */
+  /** Presence from the secret store; decrypts in main only, never returns a value. */
   readonly has: (packId: string, secretId: string) => Promise<boolean>;
   /** Injectable clock for deterministic rate-limit tests. */
   readonly now?: () => number;

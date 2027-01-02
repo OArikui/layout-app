@@ -13,6 +13,7 @@ import type {
   ModulePackImportPrepareResult,
   ModulePackScanResult,
   ModulePackSetConsentResult,
+  ModulePackSetModulePermissionsResult,
   ModulePackSetEnabledResult,
   ModulePackConsentExpected,
   ModulePackDeleteDataResult,
@@ -41,6 +42,8 @@ import {
 import { isValidNetworkHost } from '../shared/network-host';
 import { isValidSecretId, normalizeSecretGrants, PACK_PERMISSIONS } from '../shared/modulepack';
 import type { PackPermission } from '../shared/modulepack';
+import type { NetworkSettingsValues } from '../shared/network-settings';
+import { isNetworkSettingsValues } from '../shared/network-settings';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
@@ -120,6 +123,7 @@ export interface IpcDependencies {
   readonly listWindows: () => Promise<string[]>;
   readonly openWindow: (label: string, title: string) => void;
   readonly applyResources: (policy: ResourcesRuntimePolicy) => void;
+  readonly applyNetworkSettings: (settings: NetworkSettingsValues) => void;
   readonly listModulePacks: () => Promise<ModulePackScanResult>;
   readonly setModulePackEnabled: (
     packId: string,
@@ -130,6 +134,11 @@ export interface IpcDependencies {
     granted: boolean,
     expected?: ModulePackConsentExpected,
   ) => Promise<ModulePackSetConsentResult>;
+  readonly setModulePackModulePermissions: (
+    packId: string,
+    moduleId: string,
+    permissions: readonly PackPermission[] | null,
+  ) => Promise<ModulePackSetModulePermissionsResult>;
   readonly prepareModulePackImport?: (sourcePath: string) => Promise<ModulePackImportPrepareResult>;
   readonly confirmModulePackImport?: (token: string) => Promise<ModulePackImportConfirmResult>;
   readonly cancelModulePackImport?: (token: string) => Promise<ModulePackImportCancelResult>;
@@ -266,6 +275,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     deps.applyResources(policy);
   });
 
+  handle(IPC_CHANNELS.applyNetworkSettings, (_event, settings) => {
+    if (!isNetworkSettingsValues(settings)) {
+      throw new TypeError('network settings are invalid');
+    }
+    deps.applyNetworkSettings(settings);
+  });
+
   handle(IPC_CHANNELS.listModulePacks, (_event, ...args) => {
     if (args.length > 0) throw new TypeError('listModulePacks takes no arguments');
     return deps.listModulePacks();
@@ -337,6 +353,29 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     }
     return deps.setModulePackConsent(id, true, requireConsentExpected(expected));
   });
+
+  handle(
+    IPC_CHANNELS.setModulePackModulePermissions,
+    (_event, packId, moduleId, permissions, ...extra) => {
+      if (extra.length > 0) {
+        throw new TypeError('setModulePackModulePermissions takes three arguments');
+      }
+      const id = requireString(packId, 'packId');
+      const mod = requireString(moduleId, 'moduleId');
+      if (permissions === null) return deps.setModulePackModulePermissions(id, mod, null);
+      if (
+        !Array.isArray(permissions) ||
+        permissions.length > PACK_PERMISSIONS.length ||
+        !permissions.every(
+          (item) =>
+            typeof item === 'string' && (PACK_PERMISSIONS as readonly string[]).includes(item),
+        )
+      ) {
+        throw new TypeError('permissions must be null or an array of pack permissions');
+      }
+      return deps.setModulePackModulePermissions(id, mod, permissions as PackPermission[]);
+    },
+  );
 
   function requireImportKind(value: unknown): 'archive' | 'folder' {
     if (value !== 'archive' && value !== 'folder') {
