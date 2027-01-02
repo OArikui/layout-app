@@ -289,7 +289,7 @@ test('a re-granted pack runs again live in every window (v0.5.0)', async () => {
     await expect(confirm).toBeVisible();
     await confirm.locator('[data-consent-confirm-submit="true"]').click();
     await expect(confirm).toHaveCount(0);
-    expect(await shellStatus(app)).toBe(200);
+    await expect.poll(() => shellStatus(app)).toBe(200);
     await page.keyboard.press('Escape');
     // The area runs the pack again without a restart.
     await expect(
