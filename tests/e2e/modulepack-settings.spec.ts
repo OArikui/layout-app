@@ -163,6 +163,10 @@ test('disables a real pack via settings, keeps the saved layout through restart,
     await expect(restoredToggle).toHaveAttribute('aria-checked', 'true');
     await expect(dialog.locator('[data-modulepacks-restart]')).toHaveText('');
     await expect.poll(() => readState(dataDir)).toEqual({ version: 1, disabled: [] });
+    // Wait for the live-apply remount so it cannot steal focus afterwards.
+    await expect(
+      restoredArea.locator('.ed-declarative-pack[data-module-id="acme.tools/scratchpad"]'),
+    ).toBeVisible();
     await restoredToggle.focus();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
