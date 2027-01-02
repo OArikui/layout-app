@@ -109,8 +109,10 @@ export interface ModuleNetworkFetchResponse {
 export interface ModuleNetworkApi {
   /**
    * HTTPS to a host granted at consent time, proxied by main (DNS checked,
-   * connection pinned to a validated public IP, certificate verified by
-   * host name; no cookies, no cache, no system proxy). Rejects with an
+   * direct connections pinned to a validated public IP, certificate
+   * verified by host name; no cookies, no cache; proxy/CA follow the app
+   * settings `network.proxy` / `network.ca`, and through a proxy the
+   * final IP is the proxy's choice). Rejects with an
    * Error carrying `code`: host-not-allowed / secret-unavailable /
    * network-error / timeout / permission-denied / rate-limited /
    * invalid-params / disposed. Requires the `network` permission

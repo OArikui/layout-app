@@ -30,6 +30,7 @@ import type {
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from './modulepack-loader';
+import type { NetworkSettingsValues } from './network-settings';
 import type { AppMetrics, ResourcesRuntimePolicy } from './resources';
 import type {
   StorageApplyOptions,
@@ -196,6 +197,8 @@ export interface HostAPI {
 
   /** Tray + resource-saving policy (T16). Applied live where possible. */
   applyResources(policy: ResourcesRuntimePolicy): Promise<void>;
+  /** Module-pack network proxy/CA settings (v0.5.0). Applied live in main. */
+  applyNetworkSettings(settings: NetworkSettingsValues): Promise<void>;
   /** Sanitized app.getAppMetrics() snapshot for the resource monitor. */
   appMetrics(): Promise<AppMetrics>;
 

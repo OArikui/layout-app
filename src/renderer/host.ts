@@ -31,6 +31,7 @@ import type {
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
+import type { NetworkSettingsValues } from '../shared/network-settings';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageApplyOptions,
@@ -289,6 +290,10 @@ export class BrowserHost implements HostAPI {
 
   async applyResources(_policy: ResourcesRuntimePolicy): Promise<void> {
     /* A browser tab has no main process to save resources in. */
+  }
+
+  async applyNetworkSettings(_settings: NetworkSettingsValues): Promise<void> {
+    /* A browser tab has no main process doing module-pack network fetches. */
   }
 
   async appMetrics(): Promise<AppMetrics> {

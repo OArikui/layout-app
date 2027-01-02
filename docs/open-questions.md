@@ -740,3 +740,29 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   `docs/DESIGN.md` and ADR-0010 still describe the v0.4.0 refusals and
   500 ms debounce and need a follow-up revision (not edited here per
   AGENTS.md).
+- 2027-01-02 (v0.5.0 stage 3, proxy/corporate CA): owner confirmed
+  D1-D4 and D7-D9 stay as currently decided, and that a proxy
+  environment is assumed; `network.fetch` now follows
+  `network.proxy` (default `system` via Electron
+  `session.resolveProxy` per hop, `off`, or explicit http(s) CONNECT
+  proxy URL) and `network.ca` (default `system`: OS store via Node
+  `tls.getCACertificates('system')` unioned with bundled roots, or
+  `bundled`), with a Settings > Network section. Defense change,
+  recorded deliberately: through a proxy the final DNS resolution and
+  IP choice are the proxy's, so the pinned-validated-IP guarantee does
+  not hold for the last hop; main still requires every locally resolved
+  address to be public (partial check only), TLS stays end-to-end with
+  SNI/certificate by host name, and grant/redirect/secret revalidation
+  is unchanged per hop. Assumptions: SOCKS system proxies, proxy
+  authentication (Basic/Negotiate; credentials in the setting URL are
+  refused because settings.json is plaintext), and invalid proxy
+  settings fail closed with `network-error` rather than silently going
+  direct; only Chromium's first `resolveProxy` entry is used (no
+  fallback walk); a host only resolvable through the proxy (split DNS)
+  still fails main's local DNS check; the system CA union is cached per
+  process (OS-store additions need a restart); https proxies verify
+  against the same CA setting. Still open: SOCKS/proxy-auth support,
+  split-DNS hosts, real-machine system-proxy + corporate-CA check
+  (manual-checklist v0.5.0 proxy/CA), and updating the now-stale
+  "no system proxy / internal CA" lines in `docs/DESIGN.md` and
+  ADR-0010 (owner/Claude edit per AGENTS.md, proposed here).

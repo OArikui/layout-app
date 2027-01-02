@@ -14,6 +14,7 @@ export const IPC_CHANNELS = {
   listWindows: 'host:windows-list',
   openWindow: 'host:window-open',
   applyResources: 'host:resources-apply',
+  applyNetworkSettings: 'host:network-settings-apply',
   appMetrics: 'host:resources-metrics',
   listModulePacks: 'host:modulepacks-list',
   setModulePackEnabled: 'host:modulepacks-set-enabled',

@@ -77,6 +77,7 @@ const deps: IpcDependencies = {
   listWindows: async () => [],
   openWindow: () => undefined,
   applyResources: () => undefined,
+  applyNetworkSettings: () => undefined,
   listModulePacks: async () => ({ packs: [], warnings: [] }),
   setModulePackEnabled: async () => ({ ok: true }),
   setModulePackConsent: async () => ({ ok: true }),

@@ -21,6 +21,7 @@ import type {
   ModulePackSecretStatusResult,
   ModulePackSecretWriteResult,
 } from '../shared/modulepack-loader';
+import type { NetworkSettingsValues } from '../shared/network-settings';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import type {
   StorageChangeResult,
@@ -264,6 +265,9 @@ const host: HostAPI = {
 
   applyResources: (policy: ResourcesRuntimePolicy) =>
     ipcRenderer.invoke(IPC_CHANNELS.applyResources, policy) as Promise<void>,
+
+  applyNetworkSettings: (settings: NetworkSettingsValues) =>
+    ipcRenderer.invoke(IPC_CHANNELS.applyNetworkSettings, settings) as Promise<void>,
 
   appMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.appMetrics) as Promise<AppMetrics>,
 

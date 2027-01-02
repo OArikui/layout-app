@@ -41,6 +41,8 @@ import {
 import { isValidNetworkHost } from '../shared/network-host';
 import { isValidSecretId, normalizeSecretGrants, PACK_PERMISSIONS } from '../shared/modulepack';
 import type { PackPermission } from '../shared/modulepack';
+import type { NetworkSettingsValues } from '../shared/network-settings';
+import { isNetworkSettingsValues } from '../shared/network-settings';
 import type { AppMetrics, ResourcesRuntimePolicy } from '../shared/resources';
 import { isResourcesRuntimePolicy } from '../shared/resources';
 import type { StorageApplyOptions, StorageChangeRequest } from '../shared/storage';
@@ -120,6 +122,7 @@ export interface IpcDependencies {
   readonly listWindows: () => Promise<string[]>;
   readonly openWindow: (label: string, title: string) => void;
   readonly applyResources: (policy: ResourcesRuntimePolicy) => void;
+  readonly applyNetworkSettings: (settings: NetworkSettingsValues) => void;
   readonly listModulePacks: () => Promise<ModulePackScanResult>;
   readonly setModulePackEnabled: (
     packId: string,
@@ -264,6 +267,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   handle(IPC_CHANNELS.applyResources, (_event, policy) => {
     if (!isResourcesRuntimePolicy(policy)) throw new TypeError('resource policy is invalid');
     deps.applyResources(policy);
+  });
+
+  handle(IPC_CHANNELS.applyNetworkSettings, (_event, settings) => {
+    if (!isNetworkSettingsValues(settings)) {
+      throw new TypeError('network settings are invalid');
+    }
+    deps.applyNetworkSettings(settings);
   });
 
   handle(IPC_CHANNELS.listModulePacks, (_event, ...args) => {

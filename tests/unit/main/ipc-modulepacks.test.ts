@@ -97,6 +97,7 @@ describe('IPC listModulePacks handler', () => {
     listWindows: async () => [],
     openWindow: () => undefined,
     applyResources: () => undefined,
+  applyNetworkSettings: () => undefined,
     listModulePacks,
     setModulePackEnabled,
     setModulePackConsent,

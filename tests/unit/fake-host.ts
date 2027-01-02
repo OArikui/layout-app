@@ -95,6 +95,7 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
     listWindows: async () => [],
     openWindow: async () => undefined,
     applyResources: async () => undefined,
+    applyNetworkSettings: async () => undefined,
     appMetrics: async () => ({
       available: false,
       at: 0,

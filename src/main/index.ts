@@ -8,6 +8,8 @@ import {
   RESOURCE_DEFAULTS,
   runtimePolicyFromValues,
 } from '../shared/resources';
+import { readNetworkSettings } from '../shared/network-settings';
+import type { NetworkSettingsValues } from '../shared/network-settings';
 import { STORAGE_CATEGORIES } from '../shared/storage';
 import type { StorageCategory } from '../shared/storage';
 import {
@@ -125,6 +127,12 @@ const startupResources = readResourceValues(
   (key) => (startupSettings.app as Record<string, unknown>)[key],
 );
 const startupPolicy = runtimePolicyFromValues(startupResources, trayCloseToTray);
+// Module-pack network proxy/CA settings (v0.5.0): seeded from settings.json
+// so fetches before the renderer applies live values already respect them;
+// the renderer stays the writer and pushes changes over IPC.
+let networkSettings: NetworkSettingsValues = readNetworkSettings(
+  (key) => (startupSettings.app as Record<string, unknown>)[key],
+);
 
 // A second instance must not start a second app: it brings the hidden windows back.
 const primaryInstance = app.requestSingleInstanceLock();
@@ -329,6 +337,10 @@ if (!primaryInstance) {
       declaredSecrets: (packId) => modulePackRegistry?.declaredSecrets(packId) ?? [],
       resolveSecret: (packId, secretId) => modulePackSecrets.resolve(packId, secretId),
       appVersion: app.getVersion(),
+      // Proxy/CA (v0.5.0): live settings plus Chromium's system proxy
+      // resolution (PAC/system config) per hop.
+      networkSettings: () => networkSettings,
+      resolveProxy: (url: string) => session.defaultSession.resolveProxy(url),
       ...(e2eMode
         ? {
             resolve: (host: string) => e2eNetworkStub?.resolve?.(host) ?? resolveNetworkHost(host),
@@ -629,6 +641,9 @@ if (!primaryInstance) {
         // the stored setting, which must not re-enable tray hiding in tests.
         trayCloseToTray = closeToTrayFromEnv(process.env, policy.closeToTray);
         resources?.update(policy);
+      },
+      applyNetworkSettings: (settings) => {
+        networkSettings = settings;
       },
       listModulePacks: async () => {
         const scan = await modulePacks.list();

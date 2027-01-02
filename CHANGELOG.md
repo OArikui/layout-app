@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new pack grant) and `modulepack.grants.json` is documented as a
   hand-editable host config (see `docs/module-api.md`); a cap beyond
   the pack grant is rejected, never truncated.
+- Module-pack network proxy/CA support: `network.fetch` now follows the
+  new Settings > Network options. `network.proxy` defaults to `system`
+  (OS/Chromium proxy configuration including PAC, resolved per hop via
+  `session.resolveProxy`), can be `off` (always direct), or an explicit
+  `http://host:port` / `https://host:port` CONNECT proxy. `network.ca`
+  defaults to `system` (OS certificate store, including corporate CAs,
+  unioned with the bundled roots) or `bundled`. Through a proxy, TLS is
+  end-to-end to the origin with SNI/certificate verification by host
+  name, but the proxy resolves the name and picks the final IP, so the
+  pinned-IP guarantee does not hold for the last hop (main's public-
+  address DNS check still runs). SOCKS proxies, proxy authentication,
+  and invalid proxy settings fail closed instead of silently going
+  direct.
+
 - Unique area names in headers: the module name, with duplicates in one
   workspace numbered `メモ`, `メモ (2)`, `メモ (3)`... Closing an area
   renumbers the rest with no gaps; names follow the display language and

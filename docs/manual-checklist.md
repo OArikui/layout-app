@@ -369,6 +369,17 @@ done after the release （リリース後でよい）.
       beside a built-in area, drag their boundary fast left/right/up/down across
       the pack iframe: the preview follows the pointer for the whole drag and
       commits on release.
+- [ ] **Module-pack proxy/CA (v0.5.0必須).** On a machine with a system
+      (Windows) HTTP proxy configured, with Settings > Network proxy =
+      `system` (default), a consented `network` pack fetch to a declared
+      public host succeeds through the proxy (confirm in the proxy log if
+      observable); set proxy = `off` and confirm it goes direct (or fails
+      where direct egress is blocked); set an explicit
+      `http://host:port` proxy and confirm it is used; set a garbage value
+      and confirm fetches fail with `network-error` and no direct traffic.
+      With a corporate CA installed in the Windows certificate store and
+      CA = system, a declared host served with that CA verifies; with
+      CA = bundled it must fail. Record the Electron/Node versions.
 - [ ] **Uninstall keeps data.** Run the uninstaller, confirm the message says the data folder and
       `location.json` are kept, finish uninstalling, and verify the data folder still exists. A
       silent uninstall (`/S`) must not show the confirmation.
