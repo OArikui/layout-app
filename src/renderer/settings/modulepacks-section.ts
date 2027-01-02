@@ -103,7 +103,10 @@ interface SecretSectionState {
   /** Valid pack declaring the secret: deletion allowed even when not eligible. */
   clearable: boolean;
   unavailable: boolean;
+  /** Plaintext-equivalent storage (D5): allowed, but warned about. */
+  plaintext: boolean;
   note: HTMLElement;
+  protectionNote: HTMLElement;
   rows: Map<string, SecretRowControls>;
 }
 
@@ -451,11 +454,26 @@ export function createModulePacksSection(
     }
   }
 
-  function setSecretStatus(row: SecretRowControls, set: boolean): void {
-    row.status.textContent = set
-      ? t('settings.modulepacks.secretsSet')
-      : t('settings.modulepacks.secretsUnset');
+  function setSecretStatus(row: SecretRowControls, set: boolean, broken = false): void {
+    row.status.textContent = broken
+      ? t('settings.modulepacks.secretsBroken')
+      : set
+        ? t('settings.modulepacks.secretsSet')
+        : t('settings.modulepacks.secretsUnset');
     row.status.dataset.secretSet = String(set);
+    row.status.dataset.secretBroken = String(broken);
+  }
+
+  /** Shows the abstract risk warning while plaintext-equivalent (D5). */
+  function setSecretProtection(
+    section: SecretSectionState,
+    protection: string | undefined,
+  ): void {
+    section.plaintext = protection === 'plaintext-equivalent';
+    section.protectionNote.textContent = section.plaintext
+      ? t('settings.modulepacks.secretsPlaintextWarning')
+      : t('settings.modulepacks.secretsProtection');
+    section.protectionNote.dataset.secretProtection = protection ?? 'os-protected';
   }
 
   async function loadSecretStatus(
@@ -471,9 +489,10 @@ export function createModulePacksSection(
     }
     if (disposed || generation !== renderGeneration) return;
     if (result.ok) {
+      setSecretProtection(section, result.protection);
       for (const entry of result.secrets) {
         const row = section.rows.get(entry.id);
-        if (row) setSecretStatus(row, entry.set);
+        if (row) setSecretStatus(row, entry.set, entry.broken === true);
       }
       return;
     }
@@ -518,8 +537,16 @@ export function createModulePacksSection(
     }
     if (disposed) return;
     if (result.ok) {
+      if (result.protection !== undefined) setSecretProtection(section, result.protection);
       setSecretStatus(row, true);
-      showMessage(t('settings.modulepacks.secretsSaved'), false);
+      showMessage(
+        t(
+          section.plaintext
+            ? 'settings.modulepacks.secretsSavedPlaintext'
+            : 'settings.modulepacks.secretsSaved',
+        ),
+        false,
+      );
     } else if (result.reason === 'unavailable') {
       section.unavailable = true;
       section.note.textContent = t('settings.modulepacks.secretsUnavailable');
@@ -865,7 +892,8 @@ export function createModulePacksSection(
     // presence status and write-only password input. Shown whenever the
     // manifest declares secrets; inputs stay disabled until the pack is
     // enabled and fully consented (main enforces the same rule), and when
-    // OS-backed encryption is unavailable. The clear button only needs a
+    // encryption is unavailable at all. Plaintext-equivalent storage is
+    // allowed with a warning (D5). The clear button only needs a
     // valid pack declaring the secret, so deletion works while disabled
     // or unconsented.
     let secretsEl: HTMLElement | null = null;
@@ -886,11 +914,19 @@ export function createModulePacksSection(
         note.hidden = true;
       }
       secretsEl.append(note);
+      const protectionNote = h(
+        'div',
+        'modulepack-secrets-protection',
+        t('settings.modulepacks.secretsProtection'),
+      );
+      protectionNote.dataset.modulepackSecretsProtection = id;
       const section: SecretSectionState = {
         eligible,
         clearable: pack.status === 'ok',
         unavailable: false,
+        plaintext: false,
         note,
+        protectionNote,
         rows: new Map(),
       };
       secretSections.set(id, section);
@@ -945,9 +981,7 @@ export function createModulePacksSection(
         secretRow.append(label, hosts, status, controlsRow);
         secretsEl.append(secretRow);
       }
-      secretsEl.append(
-        h('div', 'modulepack-secrets-protection', t('settings.modulepacks.secretsProtection')),
-      );
+      secretsEl.append(protectionNote);
       if (eligible) {
         void loadSecretStatus(id, section, renderGeneration);
       }

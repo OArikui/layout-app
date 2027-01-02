@@ -6,6 +6,7 @@ import { createModulePackFiles } from '../../../src/main/modulepack-files';
 import type { ModulePackFilesFs } from '../../../src/main/modulepack-files';
 import { createModulePackFolders } from '../../../src/main/modulepack-folders';
 import type {
+  ModulePackBroadFolderConfirmInfo,
   ModulePackFoldersFs,
   ModulePackFoldersLogEntry,
 } from '../../../src/main/modulepack-folders';
@@ -180,6 +181,9 @@ interface Harness {
   served: Set<string>;
   grants: Map<string, PackPermission[]>;
   protectedRoots: string[];
+  /** Queued answers for the broad-folder confirmation; default refuse. */
+  confirmAnswers: boolean[];
+  confirmInfos: ModulePackBroadFolderConfirmInfo[];
   advance(ms: number): void;
   operate(packId: string, moduleId: string, request: unknown): Promise<ModulePackFoldersResult>;
   abortPack(packId: string): void;
@@ -188,7 +192,13 @@ interface Harness {
 }
 
 function makeHarness(
-  overrides: { platform?: NodeJS.Platform; protectedRoots?: string[] } = {},
+  overrides: {
+    platform?: NodeJS.Platform;
+    protectedRoots?: string[];
+    homeDir?: string;
+    /** When false, no confirmation callback is wired (fail closed). */
+    withConfirm?: boolean;
+  } = {},
 ): Harness {
   const platform = overrides.platform;
   const fs = new FakeFs(platform === 'win32' || platform === 'darwin');
@@ -201,6 +211,8 @@ function makeHarness(
     ['acme.other', ['folders']],
   ]);
   const protectedRoots = overrides.protectedRoots ?? ['/data', '/app'];
+  const confirmAnswers: boolean[] = [];
+  const confirmInfos: ModulePackBroadFolderConfirmInfo[] = [];
   let clock = 1_000_000;
   let counter = 0;
   const controller = createModulePackFolders({
@@ -215,6 +227,15 @@ function makeHarness(
     },
     fs,
     protectedRoots,
+    ...(overrides.homeDir === undefined ? {} : { homeDir: overrides.homeDir }),
+    ...(overrides.withConfirm === false
+      ? {}
+      : {
+          confirmBroadFolder: async (info: ModulePackBroadFolderConfirmInfo) => {
+            confirmInfos.push(info);
+            return confirmAnswers.shift() ?? false;
+          },
+        }),
     now: () => clock,
     randomBytes: (size) => {
       counter += 1;
@@ -235,6 +256,8 @@ function makeHarness(
     served,
     grants,
     protectedRoots,
+    confirmAnswers,
+    confirmInfos,
     advance: (ms) => {
       clock += ms;
     },
@@ -457,6 +480,107 @@ describe('modulepack folders (M4c)', () => {
     expect(reasonOf(await ancestor.open())).toBe('path-denied');
     ancestor.queue.push({ canceled: false, filePaths: ['/work/sub'] });
     await expect(ancestor.open()).resolves.toMatchObject({ ok: true });
+  });
+
+  it('allows a broad folder only after user confirmation (D10)', async () => {
+    const h = makeHarness({ homeDir: '/home/user' });
+    h.fs.addDir('/data/sub');
+    h.fs.addFile('/data/notes.txt', 'protected notes\n');
+    h.fs.addDir('/home');
+    h.fs.addDir('/home/user');
+    h.fs.addFile('/home/user/notes.txt', 'home notes\n');
+    h.fs.addFile('/notes.txt', 'root notes\n');
+
+    // Declining the confirmation keeps the old refusal.
+    h.queue.push({ canceled: false, filePaths: ['/data'] });
+    h.confirmAnswers.push(false);
+    expect(reasonOf(await h.open())).toBe('path-denied');
+    expect(h.confirmInfos.at(-1)).toMatchObject({ reason: 'protected' });
+    h.advance(7_000);
+
+    // Confirming a protected root grants a handle that can list/read
+    // inside it (the confirmation is the user's, in main, not the pack's).
+    h.queue.push({ canceled: false, filePaths: ['/data'] });
+    h.confirmAnswers.push(true);
+    const dataHandle = valueOf(await h.open()) as { handle: string };
+    expect(
+      valueOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle: dataHandle.handle,
+          path: 'notes.txt',
+        }),
+      ),
+    ).toEqual({ text: 'protected notes\n', size: 16 });
+    h.advance(7_000);
+
+    // The home directory itself needs confirmation even though it is
+    // not itself a protected root here.
+    h.queue.push({ canceled: false, filePaths: ['/home/user'] });
+    h.confirmAnswers.push(true);
+    const homeHandle = valueOf(await h.open()) as { handle: string };
+    expect(h.confirmInfos.at(-1)).toMatchObject({ reason: 'home' });
+    expect(
+      valueOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle: homeHandle.handle,
+          path: 'notes.txt',
+        }),
+      ),
+    ).toEqual({ text: 'home notes\n', size: 11 });
+    h.advance(7_000);
+
+    // A drive root needs confirmation too.
+    h.queue.push({ canceled: false, filePaths: ['/'] });
+    h.confirmAnswers.push(true);
+    const rootHandle = valueOf(await h.open()) as { handle: string };
+    expect(h.confirmInfos.at(-1)).toMatchObject({ reason: 'drive-root' });
+    expect(
+      valueOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle: rootHandle.handle,
+          path: 'notes.txt',
+        }),
+      ),
+    ).toEqual({ text: 'root notes\n', size: 11 });
+    // The denylist still applies inside a confirmed broad folder.
+    h.fs.addFile('/.env', 'SECRET=<redacted>');
+    expect(
+      reasonOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle: rootHandle.handle,
+          path: '.env',
+        }),
+      ),
+    ).toBe('path-denied');
+    expect(
+      reasonOf(
+        await h.operate('acme.folders', 'panel', {
+          op: 'readText',
+          handle: rootHandle.handle,
+          path: 'data/.env',
+        }),
+      ),
+    ).toBe('path-denied');
+  });
+
+  it('fails closed for broad folders when no confirmation is wired (D10)', async () => {
+    const h = makeHarness({ withConfirm: false });
+    h.queue.push({ canceled: false, filePaths: ['/data'] });
+    expect(reasonOf(await h.open())).toBe('path-denied');
+  });
+
+  it('never asks to confirm a credential directory (D9 denylist stays)', async () => {
+    const h = makeHarness();
+    h.fs.addDir('/home');
+    h.fs.addDir('/home/.ssh');
+    h.queue.push({ canceled: false, filePaths: ['/home/.ssh'] });
+    h.confirmAnswers.push(true);
+    expect(reasonOf(await h.open())).toBe('path-denied');
+    expect(h.confirmInfos).toHaveLength(0);
   });
 
   it('refuses symlink/junction routes and a swapped root, allows choosing a link', async () => {

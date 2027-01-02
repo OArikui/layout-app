@@ -436,9 +436,15 @@ export type ModulePackFoldersResult =
 /**
  * Host-renderer-only secret management (M4a-1). Values are write-only over
  * IPC: status reports presence only and no result ever carries a value.
- * `unavailable` means OS-backed encryption is not usable (for example a
- * plaintext-equivalent Linux backend); nothing is stored in that state.
+ * `unavailable` means encryption cannot be used at all (app not ready, or
+ * `safeStorage` reports no encryption); nothing is stored in that state.
+ * A plaintext-equivalent backend (Linux `basic_text`/`unknown`, D5) is
+ * allowed with a warning in Settings instead of refused.
  */
+export type ModulePackSecretProtection =
+  | 'os-protected'
+  | 'plaintext-equivalent'
+  | 'unavailable';
 export type ModulePackSecretErrorReason =
   | 'invalid-pack-id'
   | 'builtin'
@@ -453,19 +459,33 @@ export type ModulePackSecretErrorReason =
 export interface ModulePackSecretStatusEntry {
   id: string;
   set: boolean;
+  /**
+   * True when an entry was stored but could not be decrypted (or no
+   * longer validates): main deleted it during the status check, so it
+   * reads as unset and the user is told it was broken. Absent/false for
+   * a healthy or simply unset entry.
+   */
+  broken?: boolean;
 }
 
 export type ModulePackSecretStatusResult =
-  | { ok: true; secrets: ModulePackSecretStatusEntry[] }
+  | {
+      ok: true;
+      /** Protection level in effect; Settings warns on plaintext-equivalent. */
+      protection?: ModulePackSecretProtection;
+      secrets: ModulePackSecretStatusEntry[];
+    }
   | { ok: false; reason: ModulePackSecretErrorReason };
 
 export type ModulePackSecretWriteResult =
-  { ok: true } | { ok: false; reason: ModulePackSecretErrorReason };
+  | { ok: true; protection?: ModulePackSecretProtection }
+  | { ok: false; reason: ModulePackSecretErrorReason };
 
 /**
  * Pack-facing presence check (M4a-2, bridge `secrets.has`). `value` is true
- * only when a value is stored and OS encryption is usable, so an injection
- * would not fail as `secret-unavailable` for storage reasons. An id the
+ * only when a usable value is stored and encryption is usable (a broken
+ * entry is deleted by main and reads as absent), so an injection would not
+ * fail as `secret-unavailable` for storage reasons. An id the
  * pack does not declare is `invalid-params`; a module that does not declare
  * `secrets` (M4b) is `permission-denied`; authorized calls are rate limited
  * per pack (120/minute, `rate-limited`). No value is ever returned.

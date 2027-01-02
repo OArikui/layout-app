@@ -1004,6 +1004,62 @@ describe('module packs settings section', () => {
     section.dispose();
   });
 
+  it('warns on plaintext-equivalent storage and shows broken secrets (D5)', async () => {
+    let isSet = false;
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: [...SECRET_PACK.permissions],
+            networkHosts: SECRET_PACK.networkHosts,
+            secrets: SECRET_PACK.secrets,
+            consent: 'granted',
+          }),
+        ],
+        warnings: [],
+      }),
+      modulePackSecretStatus: async () => ({
+        ok: true as const,
+        protection: 'plaintext-equivalent' as const,
+        secrets: [{ id: 'api_key', set: false, broken: true }],
+      }),
+      modulePackSecretSet: async () => {
+        isSet = true;
+        return { ok: true as const, protection: 'plaintext-equivalent' as const };
+      },
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    const packRow = row('acme.tools');
+    // Abstract risk warning is visible before saving, and the broken
+    // entry reads as removed/unset rather than set.
+    expect(packRow.textContent).toContain('平文に近い形');
+    expect(
+      packRow.querySelector('[data-modulepack-secret-status="api_key"]')?.textContent,
+    ).toContain('壊れていたため削除しました');
+    const input = packRow.querySelector<HTMLInputElement>(
+      '[data-modulepack-secret-input="api_key"] input',
+    );
+    expect(input?.disabled).toBe(false);
+    if (!input) throw new Error('missing secret input');
+    input.value = 'sk-plain-123';
+    packRow.querySelector<HTMLButtonElement>('[data-modulepack-secret-save="api_key"]')?.click();
+    await flush();
+    await flush();
+    expect(isSet).toBe(true);
+    expect(
+      packRow.querySelector('[data-modulepack-secret-status="api_key"]')?.textContent,
+    ).toContain('設定済み');
+    // The warning stays visible after saving.
+    expect(packRow.textContent).toContain('平文に近い形');
+    section.dispose();
+  });
+
   it('disables secret input until consent and lists secrets in the consent dialog (M4a-1)', async () => {
     const setModulePackConsent = vi.fn(async () => ({ ok: true as const }));
     const host = createFakeHost({

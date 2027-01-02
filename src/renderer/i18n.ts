@@ -406,6 +406,11 @@ const ja = {
     'このPCのWindowsユーザーアカウントで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
   'settings.modulepacks.secretsUnavailable':
     'この環境ではOSによる暗号化が利用できないため、シークレットを保存できません。',
+  'settings.modulepacks.secretsPlaintextWarning':
+    '警告: この環境ではOSによる保護が使えないため、シークレットは平文に近い形で保存されます。保存先のファイルを読める人は、値を取り出せる可能性があります。',
+  'settings.modulepacks.secretsBroken': '壊れていたため削除しました（未設定）',
+  'settings.modulepacks.secretsSavedPlaintext':
+    'シークレットを保存しました（平文に近い形で保存されています）。',
   'settings.modulepacks.secretsConsentRequired':
     '実行を許可し、有効化するとシークレットを設定できます。',
   'settings.modulepacks.secretsSaved': 'シークレットを保存しました。',
@@ -878,6 +883,11 @@ const en: Record<Key, string> = {
     "Protected by this PC's Windows user account. Other programs running under the same account may be able to extract the values.",
   'settings.modulepacks.secretsUnavailable':
     'OS-backed encryption is unavailable in this environment, so secrets cannot be stored.',
+  'settings.modulepacks.secretsPlaintextWarning':
+    'Warning: OS-backed protection is unavailable in this environment, so secrets are stored in a near-plaintext form. Anyone who can read the stored file may be able to recover the values.',
+  'settings.modulepacks.secretsBroken': 'Was broken and has been deleted (not set)',
+  'settings.modulepacks.secretsSavedPlaintext':
+    'Secret saved (stored in a near-plaintext form).',
   'settings.modulepacks.secretsConsentRequired':
     'Allow execution and enable the pack to configure its secrets.',
   'settings.modulepacks.secretsSaved': 'Secret saved.',

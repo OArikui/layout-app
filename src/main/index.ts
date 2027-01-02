@@ -39,7 +39,7 @@ import type {
 } from './modulepack-network';
 import { createModulePackFiles } from './modulepack-files';
 import type { ModulePackFilesController } from './modulepack-files';
-import { createModulePackFolders } from './modulepack-folders';
+import { broadFolderConfirmText, createModulePackFolders } from './modulepack-folders';
 import type { ModulePackFoldersController } from './modulepack-folders';
 import { createModulePackDialogGuard } from './modulepack-dialog-guard';
 import { createModulePackStorage } from './modulepack-storage';
@@ -273,7 +273,8 @@ if (!primaryInstance) {
         console.error('modulepacks: live reconcile failed', packId, error);
       }
     };
-    // Secret store (M4a-1): OS-backed encryption only. The adapter looks
+    // Secret store (M4a-1, D5): OS-backed or warned plaintext-equivalent.
+    // The adapter looks
     // methods up on the Electron object at call time (like the files
     // dialog), and availability is gated on app-ready inside the store;
     // this wiring runs after whenReady, but the gate keeps the ordering
@@ -362,8 +363,10 @@ if (!primaryInstance) {
     };
     // Packs may never read or write inside the data directory (their
     // own storage, grants, other packs), the app install, or the
-    // bundled resources, even if the user picks a file/folder there;
-    // a folder containing one of these may not be chosen either (M4c).
+    // bundled resources through `files`, even if the user picks a file
+    // there. For `folders`, choosing such a folder (or an ancestor, a
+    // drive root, or the home directory itself) needs the user's
+    // explicit confirmation in a native warning dialog first (D10).
     const modulePackProtectedRoots = [
       runtime.base,
       ...Object.values(categoryDirs),
@@ -400,6 +403,29 @@ if (!primaryInstance) {
       showOpenDialog: showModulePackOpenDialog,
       dialogGuard: modulePackDialogGuard,
       protectedRoots: modulePackProtectedRoots,
+      homeDir: app.getPath('home'),
+      // Main-side native confirmation for broad folders (D10): the pack
+      // cannot supply or bypass the answer, and the safe choice
+      // (cancel) is the default. Language follows the startup settings,
+      // like the tray and the data-placement warning.
+      confirmBroadFolder: async (info, parent) => {
+        const text = broadFolderConfirmText(startupSettings.lang, info);
+        const options = {
+          type: 'warning' as const,
+          title: text.title,
+          message: text.message,
+          detail: text.detail,
+          buttons: [text.cancel, text.allow],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        };
+        const result =
+          parent instanceof BrowserWindow
+            ? await dialog.showMessageBox(parent, options)
+            : await dialog.showMessageBox(options);
+        return result.response === 1;
+      },
     });
     const modulePackInstaller = createModulePackInstaller({
       packsDir: categoryDirs.modulepacks,

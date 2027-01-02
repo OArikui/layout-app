@@ -9,9 +9,15 @@
  * declared permissions (M4b), that `realpath(join(root, rel))` still
  * equals the lexical join (no symlink/junction anywhere in the route,
  * including a swapped root), that the target stays inside the chosen
- * root and outside every protected root, and — for `readText` — that no
- * path segment hits the credential denylist. Errors and logs never
- * carry a path or a file name.
+ * root, and — for `readText` — that no path segment hits the credential
+ * denylist. Choosing a broad folder (drive root, the home directory
+ * itself, a protected root or an ancestor of one) is allowed only after
+ * a main-side native warning + user confirmation (D10, 2027-01-02;
+ * v0.4.0 refused outright); declining, or no confirmation being wired,
+ * keeps the refusal. The confirmation is per handle and per launch, is
+ * never supplied by pack code, and does not lift the denylist or the
+ * symlink rules. Errors and logs never carry a path or a file name
+ * (the confirmation dialog itself shows the user their chosen path).
  *
  * Dialogs and the filesystem are injected so unit tests use neither
  * real dialogs nor real files; production wires Electron's `dialog`
@@ -109,17 +115,85 @@ export interface ModulePackFoldersOptions {
    */
   readonly dialogGuard?: ModulePackDialogGuard;
   /**
-   * Roots a pack may never list or read inside, and may not choose a
-   * folder that contains: the data directory, the app install and
-   * executable directories, `process.resourcesPath` and Electron
-   * `userData` (wired in index.ts, same list as `files`).
+   * Protected roots: the data directory, the app install and executable
+   * directories, `process.resourcesPath` and Electron `userData`
+   * (wired in index.ts, same list as `files`). Choosing one, a folder
+   * inside one, or an ancestor of one needs user confirmation (D10);
+   * without it the pack may not list or read inside them.
    */
   readonly protectedRoots: readonly string[];
+  /** Home directory; choosing it itself needs confirmation (D10). */
+  readonly homeDir?: string;
+  /**
+   * Native warning + confirmation for a broad folder choice (D10),
+   * shown by main only. Resolves true only when the user explicitly
+   * allows it. Absent means broad folders stay refused (fail closed).
+   * `parent` is the IPC sender's window, as with `showOpenDialog`.
+   */
+  readonly confirmBroadFolder?: (
+    info: ModulePackBroadFolderConfirmInfo,
+    parent?: unknown,
+  ) => Promise<boolean>;
   readonly now?: () => number;
   readonly randomBytes?: (size: number) => Uint8Array;
   readonly log?: (entry: ModulePackFoldersLogEntry) => void;
   /** Injectable for Windows-path and case-insensitive comparison tests. */
   readonly platform?: NodeJS.Platform;
+}
+
+/** Why a chosen folder counts as broad and needs confirmation (D10). */
+export type ModulePackBroadFolderReason = 'drive-root' | 'protected' | 'home';
+
+export interface ModulePackBroadFolderConfirmInfo {
+  readonly packId: string;
+  readonly reason: ModulePackBroadFolderReason;
+  /** The user's chosen real path; shown only in the native dialog. */
+  readonly path: string;
+}
+
+/**
+ * Abstract-risk warning text for the native confirmation. The risk is
+ * stated generally (a wide folder can contain many kinds of data), not
+ * as an exhaustive list, matching the data-placement warning style.
+ */
+export function broadFolderConfirmText(
+  lang: 'ja' | 'en',
+  info: ModulePackBroadFolderConfirmInfo,
+): { title: string; message: string; detail: string; cancel: string; allow: string } {
+  if (lang === 'ja') {
+    return {
+      title: '広い範囲のフォルダへのアクセス',
+      message: 'このフォルダへのアクセスを許可しますか？',
+      detail:
+        `モジュールパック「${info.packId}」が、次のフォルダ内の一覧表示とテキスト読み取りを` +
+        `行えるようになります。
+
+${info.path}
+
+` +
+        'このフォルダは範囲が広く、アプリのデータや個人的なファイルなど、' +
+        'さまざまな情報が含まれる可能性があります。許可はこの起動中のみ有効です。' +
+        '心当たりがない場合はキャンセルしてください。',
+      cancel: 'キャンセル',
+      allow: '許可する',
+    };
+  }
+  return {
+    title: 'Access to a broad folder',
+    message: 'Allow access to this folder?',
+    detail:
+      `The module pack "${info.packId}" will be able to list and read text inside ` +
+      `this folder:
+
+${info.path}
+
+` +
+      'This folder covers a wide area and may contain many kinds of information, ' +
+      'including app data and personal files. The allowance lasts only for this ' +
+      'launch. Cancel if you did not expect this.',
+    cancel: 'Cancel',
+    allow: 'Allow',
+  };
 }
 
 export interface ModulePackFoldersController {
@@ -203,6 +277,12 @@ interface HandleRecord {
   rootRealPath: string;
   name: string;
   lastUsedAt: number;
+  /**
+   * The user confirmed a broad folder for this handle (D10), so targets
+   * inside protected roots are allowed through it. The denylist and
+   * symlink rules still apply.
+   */
+  allowProtected: boolean;
 }
 
 export function createModulePackFolders(
@@ -248,12 +328,20 @@ export function createModulePackFolders(
     moduleId: string,
     rootRealPath: string,
     name: string,
+    allowProtected: boolean,
   ): string {
     let id: string;
     do {
       id = `fd_${Buffer.from(randomBytes(16)).toString('base64url')}`;
     } while (handles.has(id));
-    handles.set(id, { packId, moduleId, rootRealPath, name, lastUsedAt: now() });
+    handles.set(id, {
+      packId,
+      moduleId,
+      rootRealPath,
+      name,
+      lastUsedAt: now(),
+      allowProtected,
+    });
     // Per-pack cap: evict the least recently used handles of this pack.
     const own = [...handles.entries()].filter(([, record]) => record.packId === packId);
     if (own.length > FOLDERS_MAX_HANDLES_PER_PACK) {
@@ -296,9 +384,9 @@ export function createModulePackFolders(
   }
 
   /**
-   * A drive/filesystem root may not be chosen: it would put the whole
-   * volume in scope. Covers POSIX `/`, Windows `C:\` (any drive) and a
-   * UNC share root (`\\server\share`).
+   * A drive/filesystem root is broad: it would put the whole volume in
+   * scope. Covers POSIX `/`, Windows `C:\` (any drive) and a UNC share
+   * root (`\\server\share`).
    */
   function isDriveRoot(realPath: string): boolean {
     const resolved = pathImpl.resolve(realPath);
@@ -312,28 +400,42 @@ export function createModulePackFolders(
     return resolveProtectedRoots(options.protectedRoots, fs.realpath, comparator);
   }
 
-  /**
-   * The chosen folder must neither sit inside a protected root nor
-   * contain one: choosing an ancestor of the data directory would
-   * otherwise expose it through relative paths.
-   */
-  async function requireChoosableRoot(realPath: string): Promise<void> {
-    if (isDriveRoot(realPath)) {
-      fail('path-denied', 'a drive root cannot be chosen');
-    }
+  function requireNotCredentialDirectory(realPath: string): void {
     // Choosing a credential directory itself (or a folder inside one)
     // would leave no denylisted segment in the relative path, so the
     // root's own segments are checked too — only the directory names,
-    // not extensions or `.env*`, which would false-positive on ancestors.
+    // not extensions or `.env*`, which would false-positive on
+    // ancestors. This refusal is never confirmable (D9 denylist).
     const segments = realPath.split(/[\\/]+/);
     if (segments.some((segment) => DENYLISTED_SEGMENTS.has(segment.toLowerCase()))) {
       fail('path-denied', 'folder is inside a credential directory');
     }
+  }
+
+  /**
+   * Why the chosen folder is broad (D10), or null for an ordinary one:
+   * a drive root, a protected root or an ancestor of one (choosing an
+   * ancestor of the data directory would otherwise expose it through
+   * relative paths), or the home directory itself. Broad is not
+   * refused outright any more: it needs the user's confirmation.
+   */
+  async function broadFolderReason(realPath: string): Promise<ModulePackBroadFolderReason | null> {
+    if (isDriveRoot(realPath)) return 'drive-root';
     for (const root of await protectedRoots()) {
       if (comparator.isInside(realPath, root) || comparator.isInside(root, realPath)) {
-        fail('path-denied', 'folder contains or is inside a protected directory');
+        return 'protected';
       }
     }
+    if (options.homeDir !== undefined && options.homeDir.length > 0) {
+      let homeReal: string;
+      try {
+        homeReal = await fs.realpath(options.homeDir);
+      } catch {
+        homeReal = pathImpl.resolve(options.homeDir);
+      }
+      if (comparator.samePath(realPath, homeReal)) return 'home';
+    }
+    return null;
   }
 
   async function requireNotProtected(realPath: string): Promise<void> {
@@ -369,7 +471,10 @@ export function createModulePackFolders(
     if (!comparator.isInside(realPath, record.rootRealPath)) {
       fail('path-denied', 'path resolves outside the chosen folder');
     }
-    await requireNotProtected(realPath);
+    // A user-confirmed broad folder (D10) may reach protected roots
+    // through this handle; every other handle stays outside them,
+    // including roots that became protected after the choice.
+    if (!record.allowProtected) await requireNotProtected(realPath);
     return { realPath, segments };
   }
 
@@ -426,9 +531,44 @@ export function createModulePackFolders(
     if (stat.isSymbolicLink() || !stat.isDirectory()) {
       fail('path-denied', 'path is not a directory');
     }
-    await requireChoosableRoot(realPath);
-    const name = pathImpl.basename(realPath);
-    const handle = createHandle(packId, moduleId, realPath, name);
+    requireNotCredentialDirectory(realPath);
+    const broadReason = await broadFolderReason(realPath);
+    let allowProtected = false;
+    if (broadReason !== null) {
+      // Broad folder (D10): only the user's explicit confirmation in a
+      // main-side native dialog allows it. The pack cannot supply or
+      // bypass the answer; declining (or no confirmation wired) keeps
+      // the v0.4.0 refusal. The dialog spends the shared dialog budget
+      // and a revoke/unload while it is up discards the choice.
+      const confirm = options.confirmBroadFolder;
+      if (confirm === undefined) {
+        fail('path-denied', 'folder contains or is inside a protected directory');
+      }
+      const confirmed = await runDialog(
+        packId,
+        moduleId,
+        () => confirm({ packId, reason: broadReason, path: realPath }, parent),
+        (answer) => !answer,
+      );
+      if (!confirmed) {
+        fail('path-denied', 'folder access was not confirmed');
+      }
+      // The folder may have been swapped while the dialog was up:
+      // re-verify identity and the non-confirmable rules before issuing
+      // the handle.
+      const rechecked = await realpathOrFileError(realPath);
+      if (!comparator.samePath(rechecked, realPath)) {
+        fail('path-denied', 'path resolves outside the chosen folder');
+      }
+      const recheckedStat = await lstatOrFileError(rechecked);
+      if (recheckedStat.isSymbolicLink() || !recheckedStat.isDirectory()) {
+        fail('path-denied', 'path is not a directory');
+      }
+      requireNotCredentialDirectory(rechecked);
+      allowProtected = true;
+    }
+    const name = pathImpl.basename(realPath) || realPath;
+    const handle = createHandle(packId, moduleId, realPath, name, allowProtected);
     report(handle, 0);
     return { handle, name };
   }

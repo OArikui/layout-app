@@ -9,12 +9,20 @@
  * pack code. Writes go through the data store (temp file + rename) and are
  * immediate, never debounced, so a reported save is on disk.
  *
- * Encryption must be OS-backed: when `safeStorage` is unavailable, the app
- * is not ready yet, or the Linux backend is plaintext-equivalent
- * (`basic_text` / `unknown`), storing and resolving refuse with
- * `unavailable` and nothing is written. Deletion deliberately does not
- * require encryption, so revoke/uninstall/data-deletion can always remove
- * stored ciphertext even if the backend later becomes unavailable.
+ * Protection is reported in three states (D5, 2027-01-02): OS-backed,
+ * plaintext-equivalent (Linux `basic_text` / `unknown` backend — allowed
+ * with an abstract risk warning in Settings, where v0.4.0 refused), and
+ * unavailable (app not ready, `safeStorage` reports no encryption, or the
+ * Linux backend cannot be identified at all). Only the unavailable state
+ * refuses storing/resolving with `unavailable` and writes nothing.
+ * Deletion deliberately does not require encryption, so
+ * revoke/uninstall/data-deletion can always remove stored ciphertext even
+ * if the backend later becomes unavailable.
+ *
+ * Status and `has` decrypt in main (transiently, values never returned)
+ * so a broken entry — decrypt failure or a value that no longer
+ * validates — is deleted and reported as unset (`broken: true` in
+ * status) instead of reading as present until injection fails.
  *
  * Authorization (live grant, declared ids) is the caller's job: the state
  * controller checks its own scan and grant inside the shared queue before
@@ -22,8 +30,11 @@
  * information is never accepted.
  */
 import { isValidPackId, isValidSecretId, MAX_PACK_SECRETS } from '../shared/modulepack';
+import type { ModulePackSecretProtection } from '../shared/modulepack-loader';
 import type { DataStore } from './data';
 import type { ModulePackQueue } from './modulepack-state';
+
+export type { ModulePackSecretProtection };
 
 export const MODULEPACK_SECRETS_VERSION = 1;
 export const MAX_SECRET_VALUE_LENGTH = 4096;
@@ -44,10 +55,15 @@ export interface SafeStorageLike {
 }
 
 export type ModulePackSecretStoreResult =
-  { ok: true } | { ok: false; reason: 'invalid-params' | 'unavailable' | 'write-failed' };
+  | { ok: true; protection?: ModulePackSecretProtection }
+  | { ok: false; reason: 'invalid-params' | 'unavailable' | 'write-failed' };
 
 export type ModulePackSecretStoreStatusResult =
-  | { ok: true; secrets: Array<{ id: string; set: boolean }> }
+  | {
+      ok: true;
+      protection: ModulePackSecretProtection;
+      secrets: Array<{ id: string; set: boolean; broken: boolean }>;
+    }
   | { ok: false; reason: 'invalid-params' | 'unavailable' | 'write-failed' };
 
 /**
@@ -141,9 +157,14 @@ export interface ModulePackSecretsOptions {
 }
 
 export interface ModulePackSecrets {
-  /** True when OS-backed encryption is usable right now. */
+  /** True when secrets can be stored/resolved right now (D5 states). */
   isAvailable(): boolean;
-  /** Presence only for the declared ids; never decrypts, never returns values. */
+  /** Current protection state; Settings warns on plaintext-equivalent. */
+  protection(): ModulePackSecretProtection;
+  /**
+   * Presence for the declared ids; decrypts in main only to detect and
+   * delete broken entries, never returns values.
+   */
   statusWithinExclusive(
     packId: string,
     declaredIds: readonly string[],
@@ -176,10 +197,11 @@ export interface ModulePackSecrets {
    */
   resolve(packId: string, secretId: string): Promise<string | null>;
   /**
-   * Presence for the pack-facing `secrets.has` (M4a-2): true only when an
-   * entry is stored and encryption is usable right now. Never decrypts.
-   * Authorization (live grant, declared id) is the caller's job, as with
-   * `resolve`.
+   * Presence for the pack-facing `secrets.has` (M4a-2): true only when a
+   * usable entry is stored and encryption is usable right now. A broken
+   * entry is deleted and reads as absent, matching `status`. Decryption
+   * happens in main only; no value is returned. Authorization (live
+   * grant, declared id) is the caller's job, as with `resolve`.
    */
   has(packId: string, secretId: string): Promise<boolean>;
 }
@@ -190,17 +212,32 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
   const warn = options.warn ?? ((message: string) => console.warn(message));
   const warnedCorrupt = new Set<string>();
 
-  function isAvailable(): boolean {
+  function protection(): ModulePackSecretProtection {
     try {
-      if (!options.isAppReady()) return false;
-      if (!safeStorage.isEncryptionAvailable()) return false;
+      // safeStorage must not be touched before app-ready (see options).
+      if (!options.isAppReady()) return 'unavailable';
+      if (!safeStorage.isEncryptionAvailable()) return 'unavailable';
       if (platform === 'linux') {
         const backend = safeStorage.getSelectedStorageBackend?.();
-        if (backend === undefined || backend === 'basic_text' || backend === 'unknown') {
-          return false;
+        if (backend === undefined) return 'unavailable';
+        if (backend === 'basic_text' || backend === 'unknown') {
+          return 'plaintext-equivalent';
         }
       }
-      return true;
+      return 'os-protected';
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  function isAvailable(): boolean {
+    return protection() !== 'unavailable';
+  }
+
+  /** True when the stored entry decrypts to a currently valid value. */
+  function entryIsUsable(encoded: string): boolean {
+    try {
+      return isValidSecretValue(safeStorage.decryptString(Buffer.from(encoded, 'base64')));
     } catch {
       return false;
     }
@@ -285,33 +322,50 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
 
   return {
     isAvailable,
+    protection,
 
     statusWithinExclusive: async (packId, declaredIds) => {
       if (!isValidPackId(packId) || !declaredIds.every((id) => isValidSecretId(id))) {
         return { ok: false, reason: 'invalid-params' };
       }
-      if (!isAvailable()) return { ok: false, reason: 'unavailable' };
+      const level = protection();
+      if (level === 'unavailable') return { ok: false, reason: 'unavailable' };
       const loaded = await loadEntries(packId);
       if (loaded.kind === 'error') return { ok: false, reason: 'write-failed' };
       if (loaded.kind === 'corrupt') {
         const removed = await deleteAll(packId);
         if (!removed.ok) return removed;
-        return { ok: true, secrets: declaredIds.map((id) => ({ id, set: false })) };
+        // The whole file was unreadable: every declared secret is unset
+        // now, and broken says so instead of a plain "not set".
+        return {
+          ok: true,
+          protection: level,
+          secrets: declaredIds.map((id) => ({ id, set: false, broken: true })),
+        };
       }
-      return {
-        ok: true,
-        secrets: declaredIds.map((id) => ({
-          id,
-          set: Object.hasOwn(loaded.entries, id),
-        })),
-      };
+      const entries = { ...loaded.entries };
+      let removedBroken = false;
+      const secrets = declaredIds.map((id) => {
+        const encoded = entries[id];
+        if (encoded === undefined) return { id, set: false, broken: false };
+        if (entryIsUsable(encoded)) return { id, set: true, broken: false };
+        delete entries[id];
+        removedBroken = true;
+        return { id, set: false, broken: true };
+      });
+      if (removedBroken) {
+        const written = await writeEntries(packId, entries);
+        if (!written.ok) return written;
+      }
+      return { ok: true, protection: level, secrets };
     },
 
     setWithinExclusive: async (packId, secretId, value) => {
       if (!isValidPackId(packId) || !isValidSecretId(secretId) || !isValidSecretValue(value)) {
         return { ok: false, reason: 'invalid-params' };
       }
-      if (!isAvailable()) return { ok: false, reason: 'unavailable' };
+      const level = protection();
+      if (level === 'unavailable') return { ok: false, reason: 'unavailable' };
       const loaded = await loadEntries(packId);
       if (loaded.kind === 'error') return { ok: false, reason: 'write-failed' };
       const entries = loaded.kind === 'corrupt' ? {} : { ...loaded.entries };
@@ -330,7 +384,8 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
         configurable: true,
         writable: true,
       });
-      return writeEntries(packId, entries);
+      const written = await writeEntries(packId, entries);
+      return written.ok ? { ok: true, protection: level } : written;
     },
 
     clearWithinExclusive: async (packId, secretId) => {
@@ -410,7 +465,13 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
           await deleteAll(packId);
           return false;
         }
-        return Object.hasOwn(loaded.entries, secretId);
+        const encoded = loaded.entries[secretId];
+        if (encoded === undefined) return false;
+        if (entryIsUsable(encoded)) return true;
+        const entries = { ...loaded.entries };
+        delete entries[secretId];
+        await writeEntries(packId, entries);
+        return false;
       }),
   };
 }

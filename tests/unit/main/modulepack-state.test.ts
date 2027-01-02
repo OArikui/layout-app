@@ -806,7 +806,12 @@ describe('createModulePackController', () => {
   function fakeSecrets(deletePackSecrets: ModulePackSecrets['deletePackSecretsWithinExclusive']) {
     const secrets: ModulePackSecrets = {
       isAvailable: () => true,
-      statusWithinExclusive: async () => ({ ok: true, secrets: [] }),
+      protection: () => 'os-protected',
+      statusWithinExclusive: async () => ({
+        ok: true,
+        protection: 'os-protected',
+        secrets: [],
+      }),
       setWithinExclusive: async () => ({ ok: true }),
       clearWithinExclusive: async () => ({ ok: true }),
       deletePackSecretsWithinExclusive: deletePackSecrets,
@@ -1061,13 +1066,18 @@ describe('createModulePackController', () => {
     });
     await expect(controller.secretSet('acme.tools', 'api_key', 'sk-1')).resolves.toEqual({
       ok: true,
+      protection: 'os-protected',
     });
     // Main rejects control characters even if a renderer sends them.
     await expect(
       controller.secretSet('acme.tools', 'api_key', 'sk-\u0001x'),
     ).resolves.toEqual({ ok: false, reason: 'invalid-params' });
     const status = await controller.secretStatus('acme.tools');
-    expect(status).toEqual({ ok: true, secrets: [{ id: 'api_key', set: true }] });
+    expect(status).toEqual({
+      ok: true,
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: true, broken: false }],
+    });
     expect(JSON.stringify(status)).not.toContain('sk-1');
     // Disabled packs cannot read status or set values, but deletion of a
     // stored secret stays possible.
@@ -1086,7 +1096,8 @@ describe('createModulePackController', () => {
     await controller.setEnabled('acme.tools', true);
     await expect(controller.secretStatus('acme.tools')).resolves.toEqual({
       ok: true,
-      secrets: [{ id: 'api_key', set: false }],
+      protection: 'os-protected',
+      secrets: [{ id: 'api_key', set: false, broken: false }],
     });
     await expect(controller.secretStatus('missing.pack')).resolves.toEqual({
       ok: false,

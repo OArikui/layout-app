@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDataStore } from '../../../src/main/data';
 import {
   createModulePackStorage,
@@ -20,7 +20,6 @@ import {
 let root: string;
 let store: ReturnType<typeof createDataStore>;
 let allowed: boolean;
-let timers: Array<() => void>;
 let warnings: string[];
 
 function makeStorage() {
@@ -28,11 +27,6 @@ function makeStorage() {
     store,
     queue: createModulePackQueue(),
     canAccess: () => allowed,
-    setTimer: (fn) => {
-      timers.push(fn);
-      return timers.length;
-    },
-    clearTimer: () => undefined,
     warn: (message) => warnings.push(message),
   });
 }
@@ -41,7 +35,6 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'layout-app-modulepack-storage-'));
   store = createDataStore(root);
   allowed = true;
-  timers = [];
   warnings = [];
 });
 
@@ -76,9 +69,9 @@ describe('module pack private storage (M3c-2)', () => {
       storage.operate('acme.tools', 'other', { op: 'get', key: 'count' }),
     ).resolves.toEqual({ ok: true, value: 9 });
 
-    // Debounced: nothing on disk until the timer fires or flush() runs.
-    expect(await store.load(modulePackDataName('acme.tools'))).toBeNull();
-    await storage.flush();
+    // Write-through: a completed set is already on disk, with no flush
+    // or debounce window in which a crash could lose it.
+    expect(storage.hasPendingFlush()).toBe(false);
     const text = await store.load(modulePackDataName('acme.tools'));
     expect(text).not.toBeNull();
     expect(parseModulePackData(text ?? '')?.modules['panel']?.['count']).toBe(3);
@@ -90,16 +83,59 @@ describe('module pack private storage (M3c-2)', () => {
     ).resolves.toEqual({ ok: true, value: null });
   });
 
-  it('debounces writes through the timer', async () => {
+  it('persists set and remove before they resolve (no debounce window)', async () => {
     const storage = makeStorage();
     await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 1 });
+    expect(await store.load(modulePackDataName('acme.tools'))).toContain('"a": 1');
     await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 2 });
-    expect(timers.length).toBeGreaterThan(0);
-    for (const fire of timers.splice(0)) fire();
-    // The timer enqueues the write on the shared queue; let it settle.
-    await vi.waitFor(async () => {
-      expect(await store.load(modulePackDataName('acme.tools'))).toContain('"a": 2');
+    expect(await store.load(modulePackDataName('acme.tools'))).toContain('"a": 2');
+    await storage.operate('acme.tools', 'panel', { op: 'remove', key: 'a' });
+    expect(await store.load(modulePackDataName('acme.tools'))).not.toContain('"a"');
+    expect(storage.hasPendingFlush()).toBe(false);
+  });
+
+  it('reports write-failed and rolls back when persistence fails', async () => {
+    let failSave = false;
+    const flakyStore = {
+      load: (name: string) => store.load(name),
+      save: async (name: string, text: string) => {
+        if (failSave) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        return store.save(name, text);
+      },
+      remove: (name: string) => store.remove(name),
+    };
+    const storage = createModulePackStorage({
+      store: flakyStore,
+      queue: createModulePackQueue(),
+      canAccess: () => true,
+      warn: (message) => warnings.push(message),
     });
+    await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 1 });
+    failSave = true;
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 2 }),
+    ).resolves.toEqual({ ok: false, reason: 'write-failed' });
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'b', value: 3 }),
+    ).resolves.toEqual({ ok: false, reason: 'write-failed' });
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'remove', key: 'a' }),
+    ).resolves.toEqual({ ok: false, reason: 'write-failed' });
+    // Memory and disk agree on the last persisted state.
+    await expect(storage.operate('acme.tools', 'panel', { op: 'get', key: 'a' })).resolves.toEqual(
+      { ok: true, value: 1 },
+    );
+    await expect(storage.operate('acme.tools', 'panel', { op: 'keys' })).resolves.toEqual({
+      ok: true,
+      value: ['a'],
+    });
+    expect(await store.load(modulePackDataName('acme.tools'))).toContain('"a": 1');
+    expect(storage.hasPendingFlush()).toBe(false);
+    failSave = false;
+    await expect(
+      storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 2 }),
+    ).resolves.toEqual({ ok: true, value: null });
+    expect(await store.load(modulePackDataName('acme.tools'))).toContain('"a": 2');
   });
 
   it('denies operations without access, including right after revoke', async () => {
@@ -132,11 +168,6 @@ describe('module pack private storage (M3c-2)', () => {
         seen.push([packId, moduleId]);
         return moduleId !== 'quiet';
       },
-      setTimer: (fn) => {
-        timers.push(fn);
-        return timers.length;
-      },
-      clearTimer: () => undefined,
       warn: (message) => warnings.push(message),
     });
     await expect(
@@ -294,12 +325,11 @@ describe('module pack private storage (M3c-2)', () => {
     ).resolves.toEqual({ ok: true, value: [] });
   });
 
-  it('a debounced write does not resurrect deleted data', async () => {
+  it('deleted data stays deleted', async () => {
     const storage = makeStorage();
     await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 1 });
     await storage.deletePackData('acme.tools');
-    for (const fire of timers.splice(0)) fire();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await storage.flush();
     expect(await store.load(modulePackDataName('acme.tools'))).toBeNull();
   });
 
@@ -367,11 +397,6 @@ describe('module pack private storage (M3c-2)', () => {
       store: flakyStore,
       queue: createModulePackQueue(),
       canAccess: () => true,
-      setTimer: (fn) => {
-        timers.push(fn);
-        return timers.length;
-      },
-      clearTimer: () => undefined,
       warn: (message) => warnings.push(message),
     });
     await expect(
@@ -384,11 +409,11 @@ describe('module pack private storage (M3c-2)', () => {
     ).resolves.toEqual({ ok: true, value: 'keep' });
   });
 
-  it('hasPendingFlush tracks debounced writes for the quit gate', async () => {
+  it('hasPendingFlush stays false with write-through storage (quit gate)', async () => {
     const storage = makeStorage();
     expect(storage.hasPendingFlush()).toBe(false);
     await storage.operate('acme.tools', 'panel', { op: 'set', key: 'a', value: 1 });
-    expect(storage.hasPendingFlush()).toBe(true);
+    expect(storage.hasPendingFlush()).toBe(false);
     await storage.flush();
     expect(storage.hasPendingFlush()).toBe(false);
   });

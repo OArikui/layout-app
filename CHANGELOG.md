@@ -55,6 +55,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   main, matching the existing suggested-name validation. The native save
   dialog lets `CON.txt` through on current Windows (observed 2027-01-02).
 
+### Changed
+
+- Secrets on plaintext-equivalent storage (D5): when only
+  plaintext-equivalent encryption is available (Linux `basic_text` /
+  `unknown` backend), secrets can now be stored, resolved and checked
+  with an abstract risk warning in Settings (shown before and after
+  saving, ja/en) instead of being refused. Environments with no usable
+  encryption at all still refuse. Broken stored entries (decrypt
+  failure or an invalid value) are now detected by the Settings status
+  check and by `api.secrets.has`, deleted, and shown as
+  "was broken and has been deleted (not set)" instead of reading as set
+  until injection fails.
+- Broad folder choices (D10): choosing a drive root, the home directory
+  itself, a protected directory (data/install/resources/userData), a
+  folder inside one, or an ancestor of one in `api.folders.open` now
+  asks for explicit confirmation in a main-side native warning dialog
+  (abstract risk text, cancel is the default, ja/en) instead of being
+  refused outright. Declining keeps the `path-denied` refusal. The
+  allowance is per handle and per launch; the credential denylist
+  (`.ssh`, `.env*`, `*.pem`, ...) and the symlink/junction rules are
+  unchanged and cannot be confirmed away. `files` keeps refusing
+  protected paths.
+- Module pack private storage is write-through: `storage.set`/`remove`
+  resolve only after the atomic write has landed, so an acknowledged
+  write cannot be lost in a debounce window by a crash or kill. A
+  failed write rejects with `write-failed` and rolls the in-memory
+  change back. Quotas and the quit flush gate are unchanged.
+
 ## [0.4.0] - 2027-01-02
 
 ### Added

@@ -250,8 +250,10 @@ done after the release （リリース後でよい）.
   cancel once and confirm `null` handling. Try choosing a drive root
   (`C:\`), the data directory, a folder containing the data directory,
   and — in the packaged build — the install directory (the folder
-  containing the executable) and a folder containing it: each must be
-  `path-denied`. Inside a chosen folder, confirm reading `.ssh/config`
+  containing the executable) and a folder containing it: each must show
+  the broad-folder warning dialog (D10; cancel is the default, ja/en);
+  declining is `path-denied`, allowing grants listing/reading for that
+  handle and launch only. Inside a chosen folder, confirm reading `.ssh/config`
   (or a `.env` file / `*.pem`) is `path-denied` while the parent
   listing still shows the entry, and that a symlink/junction inside the
   folder neither appears in the listing nor can be read or descended
@@ -260,10 +262,12 @@ done after the release （リリース後でよい）.
   with a handle held and confirm further list/read calls fail and the
   module stops; old handles stay invalid after restart. The e2e spec
   stubs the dialog, so this real-dialog pass is the only native-dialog
-  verification. Also confirm: choosing the home directory itself is
-  `path-denied` (choose a subfolder instead); choosing `~/.ssh`
-  directly is `path-denied`; an 8.3 short-name path and a UNC share
-  root are refused; and a folder under OneDrive (redirected Documents)
+  verification. Also confirm: choosing the home directory itself asks
+  for the same confirmation; choosing `~/.ssh` directly is
+  `path-denied` with no confirmation offered; an 8.3 short-name path
+  resolves before judging, a UNC share root asks for confirmation; a
+  `.env` / `*.pem` inside a confirmed broad folder is still
+  `path-denied`; and a folder under OneDrive (redirected Documents)
   lists and reads normally.
 - [ ] **Storage quota (v0.3.0必須).** With a consented `storage` pack, write values up to
       the per-value (256 KiB), key-count (512/module) and per-pack (5 MiB) limits:
@@ -340,6 +344,27 @@ done after the release （リリース後でよい）.
       `メモ`, `メモ (2)`, `メモ (3)`; close the middle one and confirm renumbering
       with no gap. Switch language ja/en and confirm names follow; picker
       options keep plain module names.
+- [ ] **Plaintext-equivalent secrets + broken entry (D5, v0.5.0必須).** On a
+  Linux environment without a keyring (`basic_text` backend), Settings
+  shows the near-plaintext warning before saving, saving works, the
+  warning stays after saving, and injection/`secrets.has` work. Check
+  ja and en wording. Corrupt one stored entry by hand (or copy a
+  secrets file from another machine/user): Settings shows it as broken
+  and deleted (not set), `secrets.has` is `false`, and re-entering the
+  value works.
+- [ ] **Broad folder confirmation (D10, v0.5.0必須).** With a consented
+  `folders` pack on the real machine, choose a drive root, the home
+  directory, and the data directory: the native warning names the pack
+  and the chosen path, cancel is the default, declining is
+  `path-denied`, and allowing lists/reads inside for that launch only
+  (restart: the old handle is invalid and choosing again asks again).
+  Check ja and en. A credential directory (`~/.ssh`) and a `.env`
+  inside a confirmed folder stay `path-denied` with no way to confirm.
+- [ ] **Storage write-through (v0.5.0必須).** With a consented `storage`
+  pack, set a value and kill the app process immediately (no normal
+  quit): on relaunch the value is present. Fill the data volume (or
+  make the data folder read-only) and confirm `set` fails with
+  `write-failed` and the previous value is still read back.
 - [ ] **Boundary drag over pack iframe (v0.5.0必須).** With a running pack area
       beside a built-in area, drag their boundary fast left/right/up/down across
       the pack iframe: the preview follows the pointer for the whole drag and

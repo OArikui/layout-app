@@ -708,3 +708,35 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
   `moduleGrants` into `effectiveModulePermissions`), per-module
   network/secrets host scopes, and whether caps should be settable
   before pack consent (e.g. inside the consent dialog flow).
+- 2027-01-02 (v0.5.0 stage 3, D5/D10/storage/secret status): owner
+  decisions applied — D5 plaintext-equivalent secret storage is allowed
+  with an abstract risk warning in Settings (was refused), D10 broad
+  folder choices (drive root, home itself, protected root / inside /
+  ancestor) are allowed after a main-side native warning + explicit
+  confirmation (was refused; declining keeps `path-denied`), D9
+  denylist and D8 read-only folders unchanged. Secret status and
+  `secrets.has` now decrypt in main to detect broken entries, delete
+  them, and report unset (`broken: true` in status, shown in Settings);
+  private storage is write-through (`set`/`remove` resolve after the
+  atomic write, `write-failed` + in-memory rollback on failure; quit
+  flush gate kept). Assumptions: `unknown` Linux backend counts as
+  plaintext-equivalent like `basic_text`, but a backend that cannot be
+  identified at all (no `getSelectedStorageBackend`) and
+  `isEncryptionAvailable() === false` stay `unavailable`; a wholly
+  corrupt secrets file marks every declared secret `broken` (which
+  entries existed is unknowable); the broad-folder allowance is per
+  handle/per launch and also lifts the protected-root check for targets
+  through that handle (denylist/symlink rules still apply), while
+  `files` still refuses protected paths outright; home is judged by
+  equality with `app.getPath('home')` (ancestors of home are covered
+  only via protected-root overlap); the confirmation dialog language
+  follows startup settings like the tray/placement warning, so a
+  language change applies after restart. Still open: write-through
+  makes every `set` rewrite the whole pack file (up to 5 MiB) — a
+  journal or size-based coalescing may be needed if packs write
+  frequently; the atomic write has no fsync, so power loss (not just
+  process crash/kill) can still lose the last write; whether a
+  confirmed broad folder should be remembered across launches;
+  `docs/DESIGN.md` and ADR-0010 still describe the v0.4.0 refusals and
+  500 ms debounce and need a follow-up revision (not edited here per
+  AGENTS.md).
