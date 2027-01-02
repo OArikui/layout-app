@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Data-folder placement warning (Issue #51): when the configured data
+  location overlaps the installed application folder (inside it, equal to
+  it, or containing it), startup and Settings now warn with an abstract
+  risk explanation and offer "Resolve (recommended)" / "Keep using it".
+  Keeping the placement records an acknowledgement in `location.json`
+  (`riskAcknowledgedFor`) so the warning does not repeat until the
+  placement changes. The installer warns the same way on the Data folder
+  page and checks free disk space before writing (silent installs stop
+  with an error level instead of leaving a partial install).
+- `files` save now refuses Windows reserved device names (`CON.txt`,
+  `PRN`, `COM1`, ... with or without an extension) with `path-denied` in
+  main, matching the existing suggested-name validation. The native save
+  dialog lets `CON.txt` through on current Windows (observed 2027-01-02).
+
 ## [0.4.0] - 2027-01-02
 
 ### Added

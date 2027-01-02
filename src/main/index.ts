@@ -57,6 +57,7 @@ import type { ResourceManager } from './resources';
 import { createSenderPolicy } from './sender';
 import { readStartupSettings, startupBoolean } from './startup-settings';
 import { createStorageController } from './storage';
+import { handleStoragePlacementWarning } from './storage-placement-warning';
 import { createTray } from './tray';
 import { createQuitFlushGate, createQuitMachine } from './window-logic';
 import { createWindowManager } from './windows';
@@ -167,6 +168,51 @@ if (!primaryInstance) {
           ? dirname(app.getPath('exe'))
           : undefined,
     });
+    // Existing risky placement (Issue #51): warn before any window or data
+    // store touches it. Resolve moves everything to the default location
+    // and relaunches; keep records the acknowledgement for this placement.
+    const placementOutcome = await handleStoragePlacementWarning({
+      risk: storage.getInfo().placementRisk,
+      lang: startupSettings.lang,
+      choose: async (text) => {
+        const result = await dialog.showMessageBox({
+          type: 'warning',
+          title: text.title,
+          message: text.message,
+          detail: text.detail,
+          buttons: [text.resolve, text.keep],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        });
+        return result.response;
+      },
+      acknowledge: async () => {
+        await storage.acknowledgePlacementRisk();
+      },
+      resolve: async () => {
+        const overrides = Object.fromEntries(
+          STORAGE_CATEGORIES.map((category) => [category, null]),
+        ) as Record<StorageCategory, null>;
+        const result = await storage.setStorage({ base: null, overrides }, { move: 'move' });
+        return result.ok;
+      },
+      showResolveFailed: async (text) => {
+        await dialog.showMessageBox({
+          type: 'error',
+          title: text.resolveFailedTitle,
+          message: text.resolveFailedTitle,
+          detail: text.resolveFailed,
+          buttons: ['OK'],
+          noLink: true,
+        });
+      },
+    });
+    if (placementOutcome === 'resolved') {
+      app.relaunch();
+      app.quit();
+      return;
+    }
     const runtime = storage.getRuntime();
     const categoryDirs = {} as Record<StorageCategory, string>;
     for (const category of STORAGE_CATEGORIES) {
@@ -234,15 +280,13 @@ if (!primaryInstance) {
       canAccess: (packId, moduleId) =>
         modulePackRegistry?.has(packId) === true &&
         modulePacks.currentGrantedPermissions(packId).includes('storage') &&
-        (modulePackRegistry?.modulePermissions(packId, moduleId)?.includes('storage') ??
-          false),
+        (modulePackRegistry?.modulePermissions(packId, moduleId)?.includes('storage') ?? false),
     });
     // E2E-only network stub seam (M4a-2): with LAYOUTAPP_E2E set, tests may
     // replace DNS/transport through the __layoutAppE2E global below (main
     // process only, unreachable from renderer or pack code) so injection
     // can be observed without real traffic. Production uses the defaults.
-    let e2eNetworkStub: { resolve?: NetworkResolve; transport?: NetworkTransport } | null =
-      null;
+    let e2eNetworkStub: { resolve?: NetworkResolve; transport?: NetworkTransport } | null = null;
     modulePackNetwork = createModulePackNetwork({
       isServed: (packId) => modulePackRegistry?.has(packId) === true,
       grantedPermissions: (packId) => modulePacks.currentGrantedPermissions(packId),
@@ -259,8 +303,7 @@ if (!primaryInstance) {
       appVersion: app.getVersion(),
       ...(e2eMode
         ? {
-            resolve: (host: string) =>
-              e2eNetworkStub?.resolve?.(host) ?? resolveNetworkHost(host),
+            resolve: (host: string) => e2eNetworkStub?.resolve?.(host) ?? resolveNetworkHost(host),
             transport: (request: Parameters<NetworkTransport>[0]) =>
               e2eNetworkStub?.transport?.(request) ?? createHttpsTransport()(request),
           }
@@ -313,9 +356,7 @@ if (!primaryInstance) {
       showSaveDialog: (options, parent) => {
         const electronOptions: SaveDialogOptions = {
           ...(options.title === undefined ? {} : { title: options.title }),
-          ...(options.defaultPath === undefined
-            ? {}
-            : { defaultPath: options.defaultPath }),
+          ...(options.defaultPath === undefined ? {} : { defaultPath: options.defaultPath }),
           ...(options.filters === undefined ? {} : { filters: options.filters }),
         };
         return parent instanceof BrowserWindow
@@ -337,8 +378,7 @@ if (!primaryInstance) {
       packsDir: categoryDirs.modulepacks,
       runExclusive: modulePackQueue,
       onUnload: unloadModulePack,
-      snapshotPackData: (packId) =>
-        modulePackStorage.snapshotPackDataWithinExclusive(packId),
+      snapshotPackData: (packId) => modulePackStorage.snapshotPackDataWithinExclusive(packId),
       deletePackData: (packId) => modulePackStorage.deletePackDataWithinExclusive(packId),
       restorePackData: (packId, text) =>
         modulePackStorage.restorePackDataWithinExclusive(packId, text),
@@ -351,8 +391,7 @@ if (!primaryInstance) {
       restoreSecrets: (packId, text) => modulePackSecrets.restoreWithinExclusive(packId, text),
       clearGrant: (packId) => modulePacks.clearGrantWithinExclusive(packId),
       snapshotGrant: (packId) => modulePacks.snapshotGrantWithinExclusive(packId),
-      restoreGrant: (packId, grant) =>
-        modulePacks.restoreGrantWithinExclusive(packId, grant),
+      restoreGrant: (packId, grant) => modulePacks.restoreGrantWithinExclusive(packId, grant),
     });
     try {
       await dataStore.ensure();
@@ -376,10 +415,7 @@ if (!primaryInstance) {
       // replace remove a pack from this registry live (M3c-1).
       const startupScan = await modulePacks.list();
       for (const warning of startupScan.warnings) console.warn('modulepacks:', warning);
-      modulePackRegistry = createModulePackRegistry(
-        startupScan.packs,
-        categoryDirs.modulepacks,
-      );
+      modulePackRegistry = createModulePackRegistry(startupScan.packs, categoryDirs.modulepacks);
       const registry = modulePackRegistry;
       await protocol.handle(MODULEPACK_PROTOCOL_SCHEME, async (request) => {
         try {
@@ -388,10 +424,10 @@ if (!primaryInstance) {
             method: request.method,
             headers: Object.fromEntries(request.headers.entries()),
           });
-          return new Response(
-            response.body === null ? null : new Uint8Array(response.body),
-            { status: response.status, headers: response.headers },
-          );
+          return new Response(response.body === null ? null : new Uint8Array(response.body), {
+            status: response.status,
+            headers: response.headers,
+          });
         } catch (error) {
           console.warn('modulepacks: protocol request failed', error);
           return new Response('Internal Server Error\n', {
@@ -549,8 +585,7 @@ if (!primaryInstance) {
         const packs = await Promise.all(
           scan.packs.map(async (pack) => {
             const servedThisLaunch =
-              pack.manifest !== undefined &&
-              modulePackRegistry?.has(pack.manifest.id) === true;
+              pack.manifest !== undefined && modulePackRegistry?.has(pack.manifest.id) === true;
             if (pack.manifest !== undefined && pack.permissions.includes('storage')) {
               return {
                 ...pack,

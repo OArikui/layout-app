@@ -38,17 +38,23 @@ LangString DATADIR_FIELD_HINT 1033 "Data is saved in the folder above. It is kep
 LangString DATADIR_FIELD_HINT 1041 "データは上のフォルダに保存され、アンインストールしても残ります。"
 LangString DATADIR_LATER 1033 "Customize individual folders later in Settings"
 LangString DATADIR_LATER 1041 "個別のフォルダは後で設定画面から変更できます"
+LangString DATADIR_RISK 1033 "Problem with the data location$\r$\n$\r$\nThe data folder overlaps the application folder, so an update or reinstall may delete your data. Other unexpected problems can also follow from where data is placed.$\r$\n$\r$\nKeep using this location? Choose No to pick a different folder (recommended)."
+LangString DATADIR_RISK 1041 "データの保存先に問題があります$\r$\n$\r$\n保存先がアプリ本体のフォルダと重なっているため、アップデートや再インストールでデータが消える可能性があります。その他、保存先の配置によっては予期しない問題が起きる場合があります。$\r$\n$\r$\nこのまま使いますか?「いいえ」で別のフォルダを選べます（推奨）。"
+LangString DATADIR_NO_SPACE 1033 "There is not enough free disk space to install layout-app in the chosen folder. Free up space or choose a different folder, then try again. Nothing has been written yet."
+LangString DATADIR_NO_SPACE 1041 "選択したフォルダにインストールするための空き容量が不足しています。空きを増やすか別のフォルダを選んで、もう一度お試しください。まだ何も書き込んでいません。"
 
 Var DataDir
 Var DataDirDefault
 Var DataDirField
 Var DataDirBrowseButton
 Var DataDirChanged
+Var DataDirAck
 
 !macro customInit
   StrCpy $DataDirDefault "$APPDATA\${APP_FILENAME}"
   StrCpy $DataDir "$DataDirDefault"
   StrCpy $DataDirChanged "0"
+  StrCpy $DataDirAck "0"
 
   ${GetParameters} $R0
   ${GetOptions} $R0 "/DATADIR=" $R1
@@ -59,7 +65,81 @@ Var DataDirChanged
       StrCpy $DataDirChanged "1"
     ${EndIf}
   ${EndIf}
+
+  ; Silent installs get no page to warn on: check free space before anything
+  ; is written and stop with an error level instead of a partial install.
+  ; A risky /DATADIR is left for the app's startup warning, which can offer
+  ; the resolve/keep choice interactively.
+  ${If} ${Silent}
+    Call CheckInstallSpace
+    ${If} $R9 == "0"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  ${EndIf}
 !macroend
+
+; Sets $R9 to "1" when $DataDir overlaps $INSTDIR (inside, equal, or
+; containing it), comparing case-insensitively with a separator boundary so
+; "C:\app2" does not match "C:\app".
+Function CheckDataDirRisk
+  StrCpy $R9 "0"
+  StrCpy $0 "$DataDir"
+  StrCpy $1 "$INSTDIR"
+  ; Strip one trailing separator (drive roots keep theirs and simply will
+  ; not prefix-match a longer path without the boundary check below).
+  StrLen $2 $0
+  IntOp $2 $2 - 1
+  StrCpy $3 $0 1 $2
+  ${If} $3 == "\"
+    StrCpy $0 $0 $2
+  ${EndIf}
+  StrLen $2 $1
+  IntOp $2 $2 - 1
+  StrCpy $3 $1 1 $2
+  ${If} $3 == "\"
+    StrCpy $1 $1 $2
+  ${EndIf}
+  ${StrCase} $0 $0 "L"
+  ${StrCase} $1 $1 "L"
+  ${If} $0 == $1
+    StrCpy $R9 "1"
+    Return
+  ${EndIf}
+  ; DataDir inside INSTDIR?
+  StrLen $2 $1
+  StrCpy $3 $0 $2
+  ${If} $3 == $1
+    StrCpy $4 $0 1 $2
+    ${If} $4 == "\"
+      StrCpy $R9 "1"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ; INSTDIR inside DataDir?
+  StrLen $2 $0
+  StrCpy $3 $1 $2
+  ${If} $3 == $0
+    StrCpy $4 $1 1 $2
+    ${If} $4 == "\"
+      StrCpy $R9 "1"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; Sets $R9 to "1" when the install drive has room for the estimated size
+; (ESTIMATED_SIZE is in KB, defined by electron-builder). Without the define
+; the check passes: a missing estimate must not block installs.
+Function CheckInstallSpace
+  StrCpy $R9 "1"
+  !ifdef ESTIMATED_SIZE
+    ${DriveSpace} "$INSTDIR" "/D=F /S=K" $0
+    ${If} $0 != ""
+    ${AndIf} $0 < ${ESTIMATED_SIZE}
+      StrCpy $R9 "0"
+    ${EndIf}
+  !endif
+FunctionEnd
 
 Function DataDirPageShow
   !insertmacro MUI_HEADER_TEXT "$(DATADIR_PAGE_TITLE)" "$(DATADIR_PAGE_SUBTITLE)"
@@ -111,6 +191,24 @@ Function DataDirPageLeave
   ${Else}
     StrCpy $DataDirChanged "1"
   ${EndIf}
+
+  ; Free-space preflight before the install section writes anything.
+  Call CheckInstallSpace
+  ${If} $R9 == "0"
+    MessageBox MB_OK|MB_ICONSTOP "$(DATADIR_NO_SPACE)"
+    Abort
+  ${EndIf}
+
+  ; Warn (not refuse) when the data folder overlaps the application folder;
+  ; keeping it records the acknowledgement in location.json.
+  StrCpy $DataDirAck "0"
+  Call CheckDataDirRisk
+  ${If} $R9 == "1"
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION "$(DATADIR_RISK)" IDYES dataDirKeepRisk
+    Abort
+    dataDirKeepRisk:
+    StrCpy $DataDirAck "1"
+  ${EndIf}
 FunctionEnd
 
 !macro customPageAfterChangeDir
@@ -119,6 +217,7 @@ FunctionEnd
 
 !macro customInstall
   ${If} $DataDirChanged == "1"
+  ${OrIf} $DataDirAck == "1"
     CreateDirectory "$DataDir"
     CreateDirectory "$APPDATA\${APP_FILENAME}"
     ; JSON accepts forward slashes; this avoids escaping every backslash.
@@ -130,7 +229,13 @@ FunctionEnd
       FileWriteByte $R3 254
       FileWriteUTF16LE $R3 '{"version":1,"base":"'
       FileWriteUTF16LE $R3 $R2
-      FileWriteUTF16LE $R3 '"}'
+      ${If} $DataDirAck == "1"
+        FileWriteUTF16LE $R3 '","riskAcknowledgedFor":["'
+        FileWriteUTF16LE $R3 $R2
+        FileWriteUTF16LE $R3 '"]}'
+      ${Else}
+        FileWriteUTF16LE $R3 '"}'
+      ${EndIf}
       FileClose $R3
     locationWriteDone:
   ${EndIf}

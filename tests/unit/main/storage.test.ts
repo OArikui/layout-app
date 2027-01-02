@@ -57,12 +57,16 @@ describe('validateStoragePath', () => {
     expect((await validateStoragePath(file)).error).toContain('not a folder');
   });
 
-  it('rejects paths inside the application folder', async () => {
+  it('warns instead of rejecting paths inside, equal to, or containing the application folder', async () => {
     const installDir = join(root, 'app');
-    const inside = join(installDir, 'data');
-    const result = await validateStoragePath(inside, { installDir });
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain('application folder');
+    for (const candidate of [join(installDir, 'data'), installDir, root]) {
+      const result = await validateStoragePath(candidate, { installDir });
+      expect(result.ok, candidate).toBe(true);
+      expect(result.placementRisk, candidate).toBe(true);
+      expect(result.warnings.join(' '), candidate).toContain('application folder');
+    }
+    const safe = await validateStoragePath(join(root, 'elsewhere'), { installDir });
+    expect(safe).toMatchObject({ ok: true, placementRisk: false });
   });
 
   it('rejects illegal Windows characters on Windows', async () => {
@@ -288,6 +292,69 @@ describe('storage controller', () => {
     const result = await controller.setStorage({ overrides: { presets: newPresets } });
     expect(result.ok).toBe(false);
     expect(result.error).toContain('--data-dir');
+  });
+
+  it('flags a base inside the install dir and records intentional continuation', async () => {
+    const installDir = join(root, 'app');
+    const riskyBase = join(installDir, 'userdata');
+    await writeFile(locationPath, JSON.stringify({ version: 1, base: riskyBase }), 'utf8');
+    const make = (): ReturnType<typeof createStorageController> =>
+      createStorageController({
+        env: {},
+        argv: [],
+        userData,
+        locationPath,
+        installDir,
+        warn: () => undefined,
+      });
+    const controller = make();
+    expect(controller.getInfo().placementRisk).toEqual({
+      paths: [riskyBase],
+      acknowledged: false,
+    });
+
+    await controller.acknowledgePlacementRisk();
+    expect(controller.getInfo().placementRisk?.acknowledged).toBe(true);
+    // A fresh controller (next launch) does not warn again for the same base.
+    expect(make().getInfo().placementRisk?.acknowledged).toBe(true);
+
+    // Moving the base re-judges: a different risky base is not covered.
+    const otherRisky = join(installDir, 'other-data');
+    const moved = await make().setStorage({ base: otherRisky }, { acknowledgeRisk: true });
+    expect(moved.ok).toBe(true);
+    expect(moved.info.placementRisk).toEqual({ paths: [otherRisky], acknowledged: true });
+  });
+
+  it('requires acknowledgement before applying a risky storage change', async () => {
+    const installDir = join(root, 'app');
+    const riskyBase = join(installDir, 'userdata');
+    const controller = createStorageController({
+      env: {},
+      argv: [],
+      userData,
+      locationPath,
+      installDir,
+      warn: () => undefined,
+    });
+    const preview = await controller.preview({ base: riskyBase });
+    expect(preview.ok).toBe(true);
+    expect(preview.placementRisk).toEqual({ paths: [riskyBase], acknowledged: false });
+
+    const refused = await controller.setStorage({ base: riskyBase });
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain('acknowledg');
+    expect(existsSync(locationPath)).toBe(false);
+
+    const applied = await controller.setStorage({ base: riskyBase }, { acknowledgeRisk: true });
+    expect(applied.ok).toBe(true);
+    expect(applied.info.placementRisk?.acknowledged).toBe(true);
+
+    // Returning to a safe base clears the recorded acknowledgement.
+    const safe = await controller.setStorage({ base: null });
+    expect(safe.ok).toBe(true);
+    expect(safe.info.placementRisk).toBeNull();
+    const written = JSON.parse(await readFile(locationPath, 'utf8')) as Record<string, unknown>;
+    expect(written['riskAcknowledgedFor']).toBeUndefined();
   });
 
   it('reset base removes the location base instead of pinning the default', async () => {

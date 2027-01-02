@@ -90,7 +90,10 @@ export interface StorageSectionOptions {
 }
 
 /** Renders the T13 storage editor into its own element. */
-export function createStorageSection(host: HostAPI, options: StorageSectionOptions): StorageSection {
+export function createStorageSection(
+  host: HostAPI,
+  options: StorageSectionOptions,
+): StorageSection {
   const el = h('div', 'settings-storage');
   el.append(h('div', 'settings-section-title', t('settings.storage')));
   const body = h('div', 'dlg-storage');
@@ -308,6 +311,15 @@ export function createStorageSection(host: HostAPI, options: StorageSectionOptio
       rows.push(row);
     }
 
+    if (nextInfo.placementRisk) {
+      const risk = h('div', 'storage-warnings');
+      risk.append(
+        h('div', 'storage-warning', t('settings.storage.riskCurrent')),
+        h('div', 'storage-warning', t('settings.storage.riskBody')),
+        ...nextInfo.placementRisk.paths.map((path) => h('div', 'storage-warning', path)),
+      );
+      body.append(risk);
+    }
     body.append(h('div', 'storage-hint', t('settings.storage.pathHint')));
     if (nextInfo.warnings.length > 0) {
       const list = h('div', 'storage-warnings');
@@ -353,12 +365,18 @@ export function createStorageSection(host: HostAPI, options: StorageSectionOptio
   function conflictList(conflicts: StorageConflict[]): HTMLElement {
     const list = h('div', 'dlg-conflicts');
     for (const conflict of conflicts) {
-      list.append(h('div', 'dlg-conflict', `${categoryLabel(conflict.category)} / ${conflict.name}`));
+      list.append(
+        h('div', 'dlg-conflict', `${categoryLabel(conflict.category)} / ${conflict.name}`),
+      );
     }
     return list;
   }
 
-  function askOverwrite(request: StorageChangeRequest, preview: StoragePreview): void {
+  function askOverwrite(
+    request: StorageChangeRequest,
+    preview: StoragePreview,
+    acknowledgeRisk: boolean,
+  ): void {
     clearActions();
     message.textContent = t('settings.storage.conflictTitle');
     message.classList.add('is-error');
@@ -372,13 +390,17 @@ export function createStorageSection(host: HostAPI, options: StorageSectionOptio
     const overwrite = createButton({
       label: t('settings.storage.overwrite'),
       variant: 'danger',
-      onClick: () => void askMove(request, true),
+      onClick: () => void askMove(request, true, acknowledgeRisk),
     });
     actionWidgets.push(cancel, overwrite);
     actions.append(cancel.el, overwrite.el);
   }
 
-  function askMove(request: StorageChangeRequest, overwrite: boolean): void {
+  function askMove(
+    request: StorageChangeRequest,
+    overwrite: boolean,
+    acknowledgeRisk: boolean,
+  ): void {
     clearActions();
     message.textContent = t('settings.storage.moveTitle');
     message.classList.remove('is-error');
@@ -391,26 +413,73 @@ export function createStorageSection(host: HostAPI, options: StorageSectionOptio
     const move = createButton({
       label: t('settings.storage.move'),
       variant: 'primary',
-      onClick: () => void commit(request, 'move', overwrite),
+      onClick: () => void commit(request, 'move', overwrite, acknowledgeRisk),
     });
     const copy = createButton({
       label: t('settings.storage.copy'),
-      onClick: () => void commit(request, 'copy', overwrite),
+      onClick: () => void commit(request, 'copy', overwrite, acknowledgeRisk),
     });
     const none = createButton({
       label: t('settings.storage.dontMove'),
-      onClick: () => void commit(request, 'none', overwrite),
+      onClick: () => void commit(request, 'none', overwrite, acknowledgeRisk),
     });
     actionWidgets.push(cancel, move, copy, none);
     actions.append(cancel.el, move.el, copy.el, none.el);
+  }
+
+  function askRisk(request: StorageChangeRequest, preview: StoragePreview): void {
+    clearActions();
+    message.textContent = t('settings.storage.riskTitle');
+    message.classList.add('is-error');
+    const detail = h('div', 'dlg-conflicts');
+    detail.append(h('div', 'dlg-conflict', t('settings.storage.riskBody')));
+    for (const path of preview.placementRisk?.paths ?? []) {
+      detail.append(h('div', 'dlg-conflict', path));
+    }
+    body.append(detail);
+    const resolve = createButton({
+      label: t('settings.storage.riskResolve'),
+      variant: 'primary',
+      onClick: () => {
+        if (info) render(info);
+      },
+    });
+    const keep = createButton({
+      label: t('settings.storage.riskKeep'),
+      variant: 'danger',
+      onClick: () => continueApply(request, preview, true),
+    });
+    actionWidgets.push(resolve, keep);
+    actions.append(resolve.el, keep.el);
+  }
+
+  function continueApply(
+    request: StorageChangeRequest,
+    preview: StoragePreview,
+    acknowledgeRisk: boolean,
+  ): void {
+    if (preview.conflicts.length > 0) {
+      askOverwrite(request, preview, acknowledgeRisk);
+      return;
+    }
+    if (preview.files > 0 && preview.changes.length > 0) {
+      askMove(request, false, acknowledgeRisk);
+      return;
+    }
+    void commit(request, 'none', false, acknowledgeRisk);
   }
 
   async function commit(
     request: StorageChangeRequest,
     move: StorageMoveMode,
     overwrite: boolean,
+    acknowledgeRisk: boolean,
   ): Promise<void> {
-    const result: StorageChangeResult = await host.setStorage(request, { move, overwrite });
+    const result: StorageChangeResult = await host.setStorage(request, {
+      move,
+      overwrite,
+      acknowledgeRisk,
+    });
     if (disposed) return;
     if (!result.ok) {
       if (result.conflicts.length > 0 && !overwrite) {
@@ -463,15 +532,18 @@ export function createStorageSection(host: HostAPI, options: StorageSectionOptio
       showError(preview.error ?? t('settings.storage.error.invalid'));
       return;
     }
-    if (preview.conflicts.length > 0) {
-      askOverwrite(request, preview);
+    const risk = preview.placementRisk;
+    const currentPaths = new Set(info.placementRisk?.paths ?? []);
+    const isNewRisk =
+      risk !== null &&
+      !risk.acknowledged &&
+      (risk.paths.length !== currentPaths.size ||
+        risk.paths.some((path) => !currentPaths.has(path)));
+    if (isNewRisk) {
+      askRisk(request, preview);
       return;
     }
-    if (preview.files > 0 && preview.changes.length > 0) {
-      askMove(request, false);
-      return;
-    }
-    await commit(request, 'none', false);
+    continueApply(request, preview, false);
   }
 
   void host

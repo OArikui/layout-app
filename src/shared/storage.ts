@@ -32,6 +32,19 @@ export interface StorageCategoryInfo {
   override: string | null;
 }
 
+/**
+ * Data placement that overlaps the installed application folder (inside it,
+ * equal to it, or containing it). Updates/reinstalls replace that folder, so
+ * co-located data can be deleted; intentional expert use is allowed after an
+ * explicit acknowledgement (Issue #51).
+ */
+export interface StoragePlacementRisk {
+  /** Risky configured paths (base and/or category overrides). */
+  paths: string[];
+  /** True when the user chose to keep this exact placement. */
+  acknowledged: boolean;
+}
+
 export interface StorageInfo {
   /** Fixed bootstrap file (`userData/location.json` or `portableDir/data/location.json`). */
   locationPath: string;
@@ -43,12 +56,19 @@ export interface StorageInfo {
   warnings: string[];
   /** True when location.json differs from what this process loaded at startup. */
   restartRequired: boolean;
+  /** Overlap with the application folder, or null when placement is safe. */
+  placementRisk: StoragePlacementRisk | null;
 }
 
 export interface StorageLocation {
   version: 1;
   base?: string;
   overrides?: Partial<Record<StorageCategory, string>>;
+  /**
+   * Risky paths the user explicitly chose to keep. Re-judged whenever the
+   * configured placement changes; a different risky path is not covered.
+   */
+  riskAcknowledgedFor?: string[];
 }
 
 export interface StorageLocationParseResult {
@@ -61,6 +81,8 @@ export type StorageMoveMode = 'move' | 'copy' | 'none';
 export interface StorageApplyOptions {
   move?: StorageMoveMode;
   overwrite?: boolean;
+  /** Required to apply a change whose placement overlaps the app folder. */
+  acknowledgeRisk?: boolean;
 }
 
 /** A partial update. `null` removes a base/override. */
@@ -87,6 +109,8 @@ export interface StoragePreview {
   restartRequired: boolean;
   /** Number of existing files that would be copied/moved. */
   files: number;
+  /** Placement risk of the configuration after this change, if any. */
+  placementRisk: StoragePlacementRisk | null;
 }
 
 export interface StorageChangeResult {
@@ -139,11 +163,26 @@ export function parseStorageLocation(text: string): StorageLocationParseResult {
     for (const [key, value] of Object.entries(o.overrides)) {
       if (!isStorageCategory(key)) continue;
       if (typeof value !== 'string' || value.trim().length === 0) {
-        return { location: null, error: `location.json override for ${key} must be a non-empty string` };
+        return {
+          location: null,
+          error: `location.json override for ${key} must be a non-empty string`,
+        };
       }
       overrides[key] = value;
     }
     if (Object.keys(overrides).length > 0) result.overrides = overrides;
+  }
+
+  if (o.riskAcknowledgedFor !== undefined) {
+    if (
+      !Array.isArray(o.riskAcknowledgedFor) ||
+      o.riskAcknowledgedFor.some((value) => typeof value !== 'string' || value.trim().length === 0)
+    ) {
+      return { location: null, error: 'location.json riskAcknowledgedFor must be a string array' };
+    }
+    if (o.riskAcknowledgedFor.length > 0) {
+      result.riskAcknowledgedFor = [...(o.riskAcknowledgedFor as string[])];
+    }
   }
 
   return { location: result, error: null };

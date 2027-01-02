@@ -65,6 +65,7 @@ function browserStorageInfo(): StorageInfo {
     categories,
     warnings: ['storage locations are not configurable in a plain browser'],
     restartRequired: false,
+    placementRisk: null,
   };
 }
 
@@ -241,6 +242,7 @@ export class BrowserHost implements HostAPI {
       conflicts: [],
       restartRequired: false,
       files: 0,
+      placementRisk: null,
     };
   }
 
