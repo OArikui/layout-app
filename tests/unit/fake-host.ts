@@ -21,6 +21,7 @@ function fakeStorageInfo(): StorageInfo {
     categories,
     warnings: [],
     restartRequired: false,
+    placementRisk: null,
   };
 }
 
@@ -76,6 +77,7 @@ export function createFakeHost(overrides: Partial<HostAPI> = {}): HostAPI {
       conflicts: [],
       restartRequired: false,
       files: 0,
+      placementRisk: null,
     }),
     setStorage: async () => ({
       ok: true,

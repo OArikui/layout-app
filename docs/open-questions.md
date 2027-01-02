@@ -644,3 +644,23 @@ Append entries as `- YYYY-MM-DD (who): question / assumption taken`. The owner o
     Electron ^45.5.0, Node v24.18.1,
     `PROBE-RESULT hostResponsive=true evaluateMs=4`. If the host stops
     responding, stronger isolation is required before widening the API.
+
+- 2027-01-02 (v0.5.0 stage 1, Issue #51 + reserved save names): data
+  placement overlapping the application folder now warns with a
+  resolve/keep choice at startup, in Settings, and on the installer's
+  Data folder page; keeping it records `riskAcknowledgedFor` in
+  `location.json` for exactly that path set, and any placement change
+  re-judges. Assumptions: an env/argv base never warns (operator decision
+  outside the app, nothing to record against); startup "resolve" moves
+  base and overrides to the default location and relaunches, and a failed
+  move (for example conflicts) leaves the warning for the next launch;
+  Settings "resolve" cancels the edit instead of applying it. Still open:
+  a silent install with a risky `/DATADIR=` gets no installer prompt (the
+  app's startup warning covers it) — should scripted installs instead
+  fail, or record the acknowledgement? The free-space preflight compares
+  the install drive against electron-builder's `ESTIMATED_SIZE` only;
+  temp-extraction space on another drive and the portable build's silent
+  extraction failure are not covered. A base inside an *old* install
+  folder unrelated to the current one still cannot be detected.
+  `files` save refuses reserved device names in main (`path-denied`);
+  opening an existing `CON.txt` chosen in the dialog is still allowed.

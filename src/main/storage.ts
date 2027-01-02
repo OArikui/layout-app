@@ -6,13 +6,7 @@
  * ignored with one warning; startup never depends on it being valid.
  */
 import { randomUUID } from 'node:crypto';
-import {
-  mkdirSync,
-  readFileSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type {
@@ -22,6 +16,7 @@ import type {
   StorageInfo,
   StorageLocation,
   StorageMoveMode,
+  StoragePlacementRisk,
   StoragePreview,
 } from '../shared/storage';
 import { STORAGE_CATEGORIES, parseStorageLocation } from '../shared/storage';
@@ -48,7 +43,11 @@ export interface StorageControllerOptions {
   readonly argv: readonly string[];
   readonly userData: string;
   readonly portableDir?: string | undefined;
-  /** Installed application directory; storage inside it is rejected. */
+  /**
+   * Installed application directory. Storage overlapping it (inside, equal,
+   * or containing it) warns and needs acknowledgement, not a hard refusal:
+   * intentional co-location exists (Issue #51). Undefined for portable/dev.
+   */
   readonly installDir?: string | undefined;
   /** Test override: use this location.json instead of discovering one. */
   readonly locationPath?: string | undefined;
@@ -62,6 +61,8 @@ export interface ValidatedStoragePath {
   readonly path: string | null;
   readonly error: string | null;
   readonly warnings: string[];
+  /** True when the path overlaps the application folder. */
+  readonly placementRisk: boolean;
 }
 
 export interface StorageController {
@@ -71,8 +72,13 @@ export interface StorageController {
   preview(request: StorageChangeRequest): Promise<StoragePreview>;
   setStorage(
     request: StorageChangeRequest,
-    options?: { move?: StorageMoveMode; overwrite?: boolean },
+    options?: { move?: StorageMoveMode; overwrite?: boolean; acknowledgeRisk?: boolean },
   ): Promise<StorageChangeResult>;
+  /**
+   * Records that the user chose to keep the current risky placement, so the
+   * startup warning does not repeat until the placement changes.
+   */
+  acknowledgePlacementRisk(): Promise<StorageInfo>;
 }
 
 function isNotFound(error: unknown): boolean {
@@ -148,7 +154,10 @@ export function readLocationFile(path: string): ReadLocationResult {
       : bytes.toString('utf8');
   const parsed = parseStorageLocation(text);
   if (parsed.location === null) {
-    return { location: null, warning: `${path}: ${parsed.error ?? 'invalid location.json'}; using defaults` };
+    return {
+      location: null,
+      warning: `${path}: ${parsed.error ?? 'invalid location.json'}; using defaults`,
+    };
   }
   return { location: parsed.location, warning: null };
 }
@@ -173,10 +182,23 @@ async function writeLocationFile(path: string, location: StorageLocation): Promi
 function isInside(child: string, parent: string): boolean {
   // Windows paths are case-insensitive, so compare them that way before deciding
   // whether a storage path would live inside the installed application folder.
-  const fold = (path: string): string =>
-    process.platform === 'win32' ? path.toLowerCase() : path;
+  const fold = (path: string): string => (process.platform === 'win32' ? path.toLowerCase() : path);
   const rel = relative(fold(resolve(parent)), fold(resolve(child)));
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+/**
+ * True when a data path overlaps the application folder in either direction:
+ * inside it, equal to it, or containing it. All three put user data in the
+ * tree an update/reinstall replaces (or the app inside the data tree).
+ */
+export function overlapsInstallDir(path: string, installDir: string): boolean {
+  return isInside(path, installDir) || isInside(installDir, path);
+}
+
+function foldPath(path: string): string {
+  const resolved = resolve(path);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 function hasIllegalWindowsCharacter(text: string): boolean {
@@ -196,25 +218,53 @@ function networkOrRemovableWarning(path: string): string | null {
   return null;
 }
 
-/** Async path validation: absolute, legal, not a file, writable, not in install dir. */
+/**
+ * Async path validation: absolute, legal, not a file, writable. Overlap with
+ * the application folder is a warning (`placementRisk`), not a refusal; the
+ * caller decides through the acknowledgement flow (Issue #51).
+ */
 export async function validateStoragePath(
   raw: unknown,
   options: { installDir?: string | undefined; label?: string } = {},
 ): Promise<ValidatedStoragePath> {
   const label = options.label ?? 'storage path';
   if (typeof raw !== 'string' || raw.trim().length === 0) {
-    return { ok: false, path: null, error: `${label} must be a non-empty string`, warnings: [] };
+    return {
+      ok: false,
+      path: null,
+      error: `${label} must be a non-empty string`,
+      warnings: [],
+      placementRisk: false,
+    };
   }
   const text = raw.trim();
   if (text.includes('\u0000')) {
-    return { ok: false, path: null, error: `${label} contains a NUL character`, warnings: [] };
+    return {
+      ok: false,
+      path: null,
+      error: `${label} contains a NUL character`,
+      warnings: [],
+      placementRisk: false,
+    };
   }
   if (process.platform === 'win32' && hasIllegalWindowsCharacter(text)) {
-    return { ok: false, path: null, error: `${label} contains an illegal character`, warnings: [] };
+    return {
+      ok: false,
+      path: null,
+      error: `${label} contains an illegal character`,
+      warnings: [],
+      placementRisk: false,
+    };
   }
   const normalized = absolutePath(text);
   if (normalized === null) {
-    return { ok: false, path: null, error: `${label} must be an absolute path`, warnings: [] };
+    return {
+      ok: false,
+      path: null,
+      error: `${label} must be an absolute path`,
+      warnings: [],
+      placementRisk: false,
+    };
   }
   // The app creates this final folder (and `<final>/<category>` below it).
   // Reject names Windows cannot create even when running on Linux.
@@ -225,21 +275,25 @@ export async function validateStoragePath(
       path: null,
       error: `${label} ends with a name Windows cannot create: "${segment}"`,
       warnings: [],
+      placementRisk: false,
     };
   }
-  if (options.installDir && isInside(normalized, options.installDir)) {
-    return {
-      ok: false,
-      path: null,
-      error: `${label} is inside the application folder (it is replaced on update)`,
-      warnings: [],
-    };
-  }
+  const placementRisk =
+    options.installDir !== undefined && overlapsInstallDir(normalized, options.installDir);
+  const riskWarnings = placementRisk
+    ? [`${label} overlaps the application folder, which is replaced on update: ${normalized}`]
+    : [];
 
   try {
     const info = statSync(normalized);
     if (!info.isDirectory()) {
-      return { ok: false, path: null, error: `${label} is not a folder`, warnings: [] };
+      return {
+        ok: false,
+        path: null,
+        error: `${label} is not a folder`,
+        warnings: riskWarnings,
+        placementRisk,
+      };
     }
   } catch (error) {
     if (!isNotFound(error)) {
@@ -247,7 +301,8 @@ export async function validateStoragePath(
         ok: false,
         path: null,
         error: `${label} cannot be inspected: ${error instanceof Error ? error.message : String(error)}`,
-        warnings: [],
+        warnings: riskWarnings,
+        placementRisk,
       };
     }
   }
@@ -263,12 +318,19 @@ export async function validateStoragePath(
       ok: false,
       path: null,
       error: `${label} is not writable: ${error instanceof Error ? error.message : String(error)}`,
-      warnings: [],
+      warnings: riskWarnings,
+      placementRisk,
     };
   }
 
   const warning = networkOrRemovableWarning(normalized);
-  return { ok: true, path: normalized, error: null, warnings: warning ? [warning] : [] };
+  return {
+    ok: true,
+    path: normalized,
+    error: null,
+    warnings: [...riskWarnings, ...(warning ? [warning] : [])],
+    placementRisk,
+  };
 }
 
 function defaultMoveFs(): StorageMoveFs {
@@ -305,7 +367,53 @@ function cloneLocation(location: StorageLocation): StorageLocation {
   const result: StorageLocation = { version: 1 };
   if (location.base !== undefined) result.base = location.base;
   if (location.overrides !== undefined) result.overrides = { ...location.overrides };
+  if (location.riskAcknowledgedFor !== undefined) {
+    result.riskAcknowledgedFor = [...location.riskAcknowledgedFor];
+  }
   return result;
+}
+
+/**
+ * Placement risk of a resolved configuration: the base when it overlaps the
+ * application folder, plus any category override that overlaps on its own
+ * (an override under an already-flagged base adds nothing). Acknowledgement
+ * covers exactly this path set, so any placement change re-judges.
+ */
+function placementRiskFor(
+  resolved: ResolvedStorage,
+  location: StorageLocation,
+  installDir: string | undefined,
+): StoragePlacementRisk | null {
+  if (installDir === undefined) return null;
+  // An explicit env/argv base is an operator decision made outside the app;
+  // there is no dialog to record an acknowledgement against.
+  if (resolved.baseSource === 'env' || resolved.baseSource === 'argv') return null;
+  const paths: string[] = [];
+  if (overlapsInstallDir(resolved.base, installDir)) paths.push(resolved.base);
+  for (const category of STORAGE_CATEGORIES) {
+    const override = resolved.categories[category].override;
+    if (override === null) continue;
+    if (!overlapsInstallDir(override, installDir)) continue;
+    if (paths.some((path) => isInside(override, path))) continue;
+    if (!paths.some((path) => foldPath(path) === foldPath(override))) paths.push(override);
+  }
+  if (paths.length === 0) return null;
+  const acknowledgedFor = new Set(
+    (location.riskAcknowledgedFor ?? [])
+      .map((value) => absolutePath(value))
+      .filter((value): value is string => value !== null)
+      .map(foldPath),
+  );
+  const acknowledged =
+    acknowledgedFor.size === paths.length &&
+    paths.every((path) => acknowledgedFor.has(foldPath(path)));
+  return { paths, acknowledged };
+}
+
+function sameRiskPaths(a: StoragePlacementRisk | null, b: StoragePlacementRisk | null): boolean {
+  if (a === null || b === null) return a === b;
+  const left = new Set(a.paths.map(foldPath));
+  return left.size === b.paths.length && b.paths.every((path) => left.has(foldPath(path)));
 }
 
 interface PreparedChange {
@@ -315,6 +423,7 @@ interface PreparedChange {
   warnings: string[];
   error: string | null;
   restartRequired: boolean;
+  placementRisk: StoragePlacementRisk | null;
 }
 
 export function createStorageController(options: StorageControllerOptions): StorageController {
@@ -363,10 +472,14 @@ export function createStorageController(options: StorageControllerOptions): Stor
       categories: configured.categories,
       warnings: [...new Set([...extraWarnings, ...configured.warnings])],
       restartRequired,
+      placementRisk: placementRiskFor(configured, configuredLocation, options.installDir),
     };
   }
 
-  async function prepare(request: StorageChangeRequest): Promise<PreparedChange> {
+  async function prepare(
+    request: StorageChangeRequest,
+    acknowledgeRisk = false,
+  ): Promise<PreparedChange> {
     const warnings: string[] = [];
     const nextLocation = cloneLocation(configuredLocation);
     const explicitBase = (): boolean =>
@@ -380,6 +493,7 @@ export function createStorageController(options: StorageControllerOptions): Stor
         warnings,
         error: 'storage is fixed by LAYOUTAPP_DATA or --data-dir',
         restartRequired: getInfo().restartRequired,
+        placementRisk: getInfo().placementRisk,
       };
     }
 
@@ -400,6 +514,7 @@ export function createStorageController(options: StorageControllerOptions): Stor
             warnings,
             error: checked.error,
             restartRequired: getInfo().restartRequired,
+            placementRisk: getInfo().placementRisk,
           };
         }
         nextLocation.base = checked.path;
@@ -428,6 +543,7 @@ export function createStorageController(options: StorageControllerOptions): Stor
               warnings,
               error: checked.error,
               restartRequired: getInfo().restartRequired,
+              placementRisk: getInfo().placementRisk,
             };
           }
           overrides[category] = checked.path;
@@ -467,6 +583,7 @@ export function createStorageController(options: StorageControllerOptions): Stor
           warnings,
           error: checked.error,
           restartRequired: getInfo().restartRequired,
+          placementRisk: placementRiskFor(next, nextLocation, options.installDir),
         };
       }
     }
@@ -476,6 +593,13 @@ export function createStorageController(options: StorageControllerOptions): Stor
       const from = configured.categories[category].path;
       const to = next.categories[category].path;
       if (from !== to) requests.push({ category, from, to });
+    }
+    const placementRisk = placementRiskFor(next, nextLocation, options.installDir);
+    if (placementRisk === null) {
+      delete nextLocation.riskAcknowledgedFor;
+    } else if (acknowledgeRisk) {
+      nextLocation.riskAcknowledgedFor = [...placementRisk.paths];
+      placementRisk.acknowledged = true;
     }
     const plan = await planStorageMove(requests, moveFs);
     const restartRequired = STORAGE_CATEGORIES.some(
@@ -488,6 +612,7 @@ export function createStorageController(options: StorageControllerOptions): Stor
       warnings: [...new Set(warnings)],
       error: null,
       restartRequired,
+      placementRisk,
     };
   }
 
@@ -506,19 +631,39 @@ export function createStorageController(options: StorageControllerOptions): Stor
       conflicts: prepared.plan.conflicts,
       restartRequired: prepared.restartRequired,
       files: prepared.plan.files.length,
+      placementRisk: prepared.placementRisk,
     };
   }
 
   async function setStorage(
     request: StorageChangeRequest,
-    setOptions: { move?: StorageMoveMode; overwrite?: boolean } = {},
+    setOptions: { move?: StorageMoveMode; overwrite?: boolean; acknowledgeRisk?: boolean } = {},
   ): Promise<StorageChangeResult> {
-    const prepared = await prepare(request);
+    const prepared = await prepare(request, setOptions.acknowledgeRisk ?? false);
     const info = getInfo();
     if (prepared.error !== null) {
       return {
         ok: false,
         error: prepared.error,
+        warnings: prepared.warnings,
+        conflicts: [],
+        files: 0,
+        restartRequired: info.restartRequired,
+        info,
+      };
+    }
+    // A newly risky placement needs the explicit keep choice. Keeping the
+    // exact placement that is already configured (for example while fixing
+    // an unrelated category) does not re-ask here; startup/settings surface
+    // the warning for the existing configuration.
+    if (
+      prepared.placementRisk !== null &&
+      !prepared.placementRisk.acknowledged &&
+      !sameRiskPaths(prepared.placementRisk, info.placementRisk)
+    ) {
+      return {
+        ok: false,
+        error: 'storage placement overlaps the application folder and was not acknowledged',
         warnings: prepared.warnings,
         conflicts: [],
         files: 0,
@@ -607,11 +752,22 @@ export function createStorageController(options: StorageControllerOptions): Stor
     };
   }
 
+  async function acknowledgePlacementRisk(): Promise<StorageInfo> {
+    const risk = placementRiskFor(configured, configuredLocation, options.installDir);
+    if (risk === null || risk.acknowledged) return getInfo();
+    const nextLocation = cloneLocation(configuredLocation);
+    nextLocation.riskAcknowledgedFor = [...risk.paths];
+    await writeLocationFile(bootstrap.path, nextLocation);
+    configuredLocation = nextLocation;
+    return getInfo();
+  }
+
   return {
     getInfo,
     getRuntime: () => runtime,
     getLocationPath: () => bootstrap.path,
     preview,
     setStorage,
+    acknowledgePlacementRisk,
   };
 }

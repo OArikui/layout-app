@@ -136,6 +136,12 @@ const ja = {
   'settings.storage.error.invalid': '保存先が正しくありません。',
   'settings.storage.error.conflicts': '移動先のファイルを確認してください。',
   'settings.storage.error.moveFailed': 'データを移動できませんでした。元のデータは残っています。',
+  'settings.storage.riskTitle': 'データの保存先に問題があります',
+  'settings.storage.riskBody':
+    '保存先がアプリ本体のフォルダと重なっているため、アップデートや再インストールでデータが消える可能性があります。その他、保存先の配置によっては予期しない問題が起きる場合があります。',
+  'settings.storage.riskResolve': '解決する（推奨）',
+  'settings.storage.riskKeep': 'このまま使う',
+  'settings.storage.riskCurrent': '現在の保存先はアプリ本体のフォルダと重なっています。',
 
   'settings.search': '設定を検索',
   'settings.searchPlaceholder': '設定を検索…',
@@ -603,6 +609,12 @@ const en: Record<Key, string> = {
   'settings.storage.error.invalid': 'The storage path is not valid.',
   'settings.storage.error.conflicts': 'Review the files in the destination.',
   'settings.storage.error.moveFailed': 'Could not move the data. The original data is still in place.',
+  'settings.storage.riskTitle': 'Problem with the data location',
+  'settings.storage.riskBody':
+    'The data location overlaps the application folder, so an update or reinstall may delete your data. Other unexpected problems can also follow from where data is placed.',
+  'settings.storage.riskResolve': 'Resolve (recommended)',
+  'settings.storage.riskKeep': 'Keep using it',
+  'settings.storage.riskCurrent': 'The current data location overlaps the application folder.',
 
   'settings.search': 'Search settings',
   'settings.searchPlaceholder': 'Search settings…',

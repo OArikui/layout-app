@@ -575,7 +575,7 @@ describe('modulepack files (M3c-5)', () => {
     expect(h.fs.content('/work/out.txt')).toBe('original');
   });
 
-  it('denies executable save extensions, ADS names and trimmed names', async () => {
+  it('denies executable save extensions, ADS, trimmed and reserved names', async () => {
     const h = makeHarness();
     for (const name of [
       'evil.exe',
@@ -605,12 +605,24 @@ describe('modulepack files (M3c-5)', () => {
       'a.txt:stream',
       'name.',
       'name ',
+      // Windows reserved device names, with or without an extension.
+      // CON.txt was observed saving successfully on a real machine
+      // (2027-01-02 GUI check); the dialog does not refuse it.
+      'CON',
+      'CON.txt',
+      'prn.md',
+      'AUX',
+      'nul.json',
+      'COM1.txt',
+      'com9',
+      'LPT1.txt',
+      'lpt9',
     ]) {
       h.saveQueue.push({ canceled: false, filePath: `/work/${name}` });
       expect(reasonOf(await h.save()), name).toBe('path-denied');
       h.advance(7_000); // stay under the per-minute dialog budget
     }
-    for (const name of ['evil.exe.txt', 'a.txt', 'README']) {
+    for (const name of ['evil.exe.txt', 'a.txt', 'README', 'console.txt', 'COM10.txt', 'com0.txt']) {
       h.saveQueue.push({ canceled: false, filePath: `/work/${name}` });
       await expect(h.save(), name).resolves.toMatchObject({ ok: true });
       h.advance(7_000);

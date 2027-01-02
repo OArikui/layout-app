@@ -299,6 +299,20 @@ done after the release （リリース後でよい）.
 - [ ] **Browse button keyboard access.** On the Data folder page, Tab to **Browse...**, activate it
       with Space and with Enter, choose a folder, and confirm the field updates. The folder picker
       must also work with the mouse.
+- [ ] **Data folder overlap warning (Issue #51, v0.5.0必須).** Install with the Data
+      folder inside the install folder: the installer warns and offers keep / choose
+      another folder; keeping it writes `riskAcknowledgedFor` to `location.json` and
+      the app does not warn at startup. Remove the acknowledgement (or point
+      `location.json` base inside the install folder by hand): startup warns with
+      resolve/keep; keep records the acknowledgement and the next launch is quiet;
+      resolve moves the data to the default location and relaunches. Changing the
+      base in Settings to a folder inside (or containing) the application folder
+      warns the same way, and Settings shows the current risky placement. A
+      different risky path warns again.
+- [ ] **Installer free-space preflight (Issue #51, v0.5.0必須).** With less free
+      space than the required size on the install drive, the GUI installer stops on
+      the Data folder page with a reason and writes nothing; a silent `/S` install
+      exits non-zero without a partial install.
 - [ ] **Uninstall keeps data.** Run the uninstaller, confirm the message says the data folder and
       `location.json` are kept, finish uninstalling, and verify the data folder still exists. A
       silent uninstall (`/S`) must not show the confirmation.

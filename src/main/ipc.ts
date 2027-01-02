@@ -107,6 +107,9 @@ function requireStorageOptions(value: unknown): StorageApplyOptions {
     options.move = raw.move;
   }
   if ('overwrite' in raw) options.overwrite = requireBoolean(raw.overwrite, 'overwrite');
+  if ('acknowledgeRisk' in raw) {
+    options.acknowledgeRisk = requireBoolean(raw.acknowledgeRisk, 'acknowledgeRisk');
+  }
   return options;
 }
 

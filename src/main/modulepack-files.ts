@@ -40,6 +40,7 @@ import type {
   ModulePackDialogOptions,
   ModulePackOpenDialogResult,
 } from './modulepack-dialog-guard';
+import { hasTrailingDotOrSpace, isWindowsReservedName } from '../shared/data-name';
 import { createModulePackPathComparator, resolveProtectedRoots } from './modulepack-paths';
 
 export const FILES_DIALOG_RATE_PER_MINUTE = DIALOG_RATE_PER_MINUTE;
@@ -416,8 +417,11 @@ export function createModulePackFiles(
   }
 
   function requireSaveNameAllowed(name: string): void {
-    // Alternate data streams and names Windows would silently trim.
-    if (name.includes(':') || name.endsWith('.') || name.endsWith(' ')) {
+    // Alternate data streams, names Windows would silently trim, and
+    // reserved device names (CON.txt etc.): the native save dialog lets
+    // reserved names through on current Windows, so refuse them here on
+    // every platform, matching the suggestedName validation.
+    if (name.includes(':') || hasTrailingDotOrSpace(name) || isWindowsReservedName(name)) {
       fail('path-denied', 'file name is not allowed');
     }
     const dot = name.lastIndexOf('.');
