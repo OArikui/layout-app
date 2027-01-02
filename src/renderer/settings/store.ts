@@ -178,6 +178,16 @@ export class SettingsStore {
     }
   }
 
+  /** Replaces editor setting lookups after live pack changes (v0.5.0). */
+  setEditorSections(
+    editorSections: Readonly<Record<string, ReadonlyArray<SettingSection>>>,
+  ): void {
+    this.editorLookups = new Map();
+    for (const [id, sections] of Object.entries(editorSections)) {
+      this.editorLookups.set(id, lookupOf(sections));
+    }
+  }
+
   get(key: string): unknown {
     return this.file.app[key] ?? this.appLookup.fields.get(key)?.default;
   }

@@ -28,6 +28,7 @@ import { comboFromEvent } from './keymap';
 import { isForwardedModuleKeyEvent } from './modulepack-runtime';
 import { FORWARDED_KEY_COMMANDS } from '../shared/keymap-defaults';
 import { computeRects, listAreas } from './layout/geometry';
+import { areaDisplayNames } from './layout/area-names';
 import {
   clampRatio,
   findArea,
@@ -281,7 +282,52 @@ export class Screen {
       v.hideBtn.el.setAttribute('aria-label', t('menu.headerHide'));
     }
     this.backBtn.textContent = t('btn.back');
+    this.applyAreaNames();
     this.updateStatus();
+  }
+
+  /**
+   * Unique area names in headers (v0.5.0): module name, duplicates
+   * numbered (2), (3)... within the workspace, renumbered on close.
+   * Derived from the tree + current language; never persisted.
+   */
+  private applyAreaNames(): void {
+    const lang = getLang();
+    const names = areaDisplayNames(
+      listAreas(this.store.root).map((area) => {
+        const editorId = storedEditorId(area.editor);
+        const def = getEditor(editorId);
+        return { id: area.id, baseLabel: def ? def.title[lang] : `⚠ ${editorId}` };
+      }),
+    );
+    for (const [id, view] of this.views) {
+      const name = names.get(id);
+      if (name !== undefined) {
+        view.editorSelect.setDisplayLabel(name);
+        view.el.dataset.areaName = name;
+      }
+    }
+  }
+
+  /**
+   * Live pack apply (v0.5.0): remount areas showing this pack with the
+   * newly registered editors and refresh every picker.
+   */
+  remountPack(packId: string): void {
+    this.syncStates();
+    const visibility = this.currentVisibility();
+    for (const area of listAreas(this.store.root)) {
+      const view = this.views.get(area.id);
+      if (!view) continue;
+      const editorId = storedEditorId(area.editor);
+      if (editorId.startsWith(`${packId}/`)) {
+        this.mountEditor(view, editorId, area.state, visibility.get(area.id) ?? false);
+      } else {
+        this.fillSelect(view, view.editorId);
+      }
+    }
+    this.applyAreaNames();
+    this.layout();
   }
 
   render(): void {
@@ -315,6 +361,7 @@ export class Screen {
         this.mountEditor(v, targetEditor, a.state, initial);
       }
     }
+    this.applyAreaNames();
     this.layout();
   }
 
@@ -769,17 +816,26 @@ export class Screen {
     const up = (): void => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancelDrag);
       this.cancelOp = null;
       cancelRaf();
       end();
       if (changed) this.store.commit(previewRoot);
     };
+    const cancelDrag = (): void => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancelDrag);
+      this.cancelOp?.();
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancelDrag);
     const baseCancel = this.cancelOp;
     this.cancelOp = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancelDrag);
       baseCancel?.();
     };
   }

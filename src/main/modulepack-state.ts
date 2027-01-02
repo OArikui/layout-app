@@ -361,6 +361,8 @@ export interface ModulePackController {
     packId: string,
     grant: ModulePackGrant | null,
   ): Promise<ModulePackSetEnabledResult>;
+  /** list() without taking the queue; caller must already hold it (v0.5.0). */
+  listWithinExclusive(): Promise<ModulePackScanResult>;
 }
 
 export interface ModulePackControllerOptions {
@@ -899,5 +901,6 @@ export function createModulePackController(options: ModulePackControllerOptions)
     clearGrantWithinExclusive: (packId) => clearGrantUnlocked(packId),
     snapshotGrantWithinExclusive: (packId) => snapshotGrantUnlocked(packId),
     restoreGrantWithinExclusive: (packId, grant) => restoreGrantUnlocked(packId, grant),
+    listWithinExclusive: () => listUnlocked(),
   };
 }

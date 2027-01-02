@@ -233,9 +233,9 @@ export type ModulePackImportCancelResult = { ok: true } | ModulePackImportFailur
 export type ModulePackUninstallResult = { ok: true; packId: string } | ModulePackImportFailure;
 
 /**
- * Why a running pack was stopped live (M3c-1). Granting consent, enabling,
- * and fresh imports still apply on the next launch; only these removals act
- * immediately, so side-effecting capabilities are usable only while granted.
+ * Why a running pack was stopped live (M3c-1). Removals act immediately so
+ * side-effecting capabilities are usable only while granted; grants,
+ * enables and imports also apply live since v0.5.0 (see apply event).
  */
 export type ModulePackUnloadReason = 'revoked' | 'disabled' | 'uninstalled' | 'replaced';
 
@@ -243,6 +243,18 @@ export type ModulePackUnloadReason = 'revoked' | 'disabled' | 'uninstalled' | 'r
 export interface ModulePackUnloadEvent {
   packId: string;
   reason: ModulePackUnloadReason;
+}
+
+/**
+ * Main -> renderer event (v0.5.0): a pack's live state was reconciled after
+ * grant/enable/import/replace/uninstall. `pack` is the fresh scan result
+ * with `servedThisLaunch` reflecting the live registry, or null when the
+ * pack no longer exists. Renderers re-register its editors and remount
+ * areas showing it, so changes apply without an app restart.
+ */
+export interface ModulePackApplyEvent {
+  packId: string;
+  pack: ModulePackLoadResult | null;
 }
 
 export type { ModulePackValidationError };

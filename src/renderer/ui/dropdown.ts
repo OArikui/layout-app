@@ -37,6 +37,11 @@ export interface Dropdown {
   /** Replace options. Passing `groups` switches to grouped rendering; omitting it is flat. */
   setOptions(options: DropdownOption[], groups?: DropdownGroup[]): void;
   setValue(value: string): void;
+  /**
+   * Overrides only the trigger text (area unique names, v0.5.0); option
+   * labels stay plain. Null clears. Survives setOptions/setValue.
+   */
+  setDisplayLabel(label: string | null): void;
   onChange(fn: (value: string) => void): void;
   isOpen(): boolean;
   destroy(): void;
@@ -113,9 +118,11 @@ export function createDropdown(options: DropdownOptions): Dropdown {
   let typeBuffer = '';
   let typeAt = 0;
   let destroyed = false;
+  let displayLabel: string | null = null;
 
   const renderLabel = (): void => {
-    trigger.textContent = model.options.find((o) => o.value === value)?.label ?? value;
+    trigger.textContent =
+      displayLabel ?? model.options.find((o) => o.value === value)?.label ?? value;
   };
   renderLabel();
 
@@ -328,6 +335,10 @@ export function createDropdown(options: DropdownOptions): Dropdown {
     setOptions(next: DropdownOption[], groups?: DropdownGroup[]): void {
       close(false);
       model = modelFor(next, groups);
+      renderLabel();
+    },
+    setDisplayLabel(label: string | null): void {
+      displayLabel = label;
       renderLabel();
     },
     setValue(next: string): void {

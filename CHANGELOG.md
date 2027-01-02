@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Unique area names in headers: the module name, with duplicates in one
+  workspace numbered `メモ`, `メモ (2)`, `メモ (3)`... Closing an area
+  renumbers the rest with no gaps; names follow the display language and
+  are derived at render time, not persisted.
+
 ### Fixed
+
+- Module pack changes apply live: granting consent, enabling, fresh
+  imports and replacements now take effect immediately (registry,
+  `lmpack://` serving, module picker, running areas), matching the
+  already-live revoke/disable/uninstall. No restart notice in Settings.
+- Replacement ordering is stop -> swap -> restart: the old version is
+  unloaded and unserved before any folder moves, so its iframe can never
+  fetch new files or use the new grant; a rolled-back replacement or
+  uninstall restarts the restored version. Registry snapshots carry a
+  fresh token per apply, and in-flight `lmpack://` requests that started
+  under a replaced snapshot are refused.
+- Boundary resize drags no longer freeze when the pointer crosses a
+  module pack iframe (reported as leftward drags not following): pack
+  iframes ignore pointer events while dragging, and `pointercancel`
+  ends the drag cleanly.
 
 - Data-folder placement warning (Issue #51): when the configured data
   location overlaps the installed application folder (inside it, equal to

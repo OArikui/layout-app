@@ -184,7 +184,7 @@ describe('loadDeclarativeModulePacks', () => {
     // Declarative restart placeholder, never an iframe.
     const instance = def?.create({} as never);
     expect(instance?.el.querySelector('iframe')).toBeNull();
-    expect(instance?.el.textContent).toContain('再起動');
+    expect(instance?.el.textContent).toContain('配信されていません');
     instance?.dispose?.();
   });
 });

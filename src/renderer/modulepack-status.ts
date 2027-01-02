@@ -28,6 +28,16 @@ export function setModulePackCatalog(packs: readonly ModulePackLoadResult[]): vo
   }
 }
 
+/** Inserts/replaces/removes one catalog entry (live apply, v0.5.0). */
+export function upsertModulePackCatalog(
+  packId: string,
+  pack: ModulePackLoadResult | null,
+): void {
+  if (catalog === null) catalog = new Map();
+  if (pack === null) catalog.delete(packId);
+  else catalog.set(packId, pack);
+}
+
 export function clearModulePackCatalog(): void {
   catalog = null;
 }

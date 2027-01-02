@@ -18,6 +18,7 @@ import {
   registerDeclarativePack,
   registerEditor,
   registerPack,
+  unregisterPack,
 } from './editors';
 import {
   createExecutableModuleEditor,
@@ -28,6 +29,7 @@ import {
   clearModulePackCatalog,
   setModulePackCatalog,
   setModulePackKeymapDiagnostics,
+  upsertModulePackCatalog,
 } from './modulepack-status';
 
 export interface ModulePackBootSummary {
@@ -138,6 +140,41 @@ export function registerExecutablePack(
     });
   }
   return diagnostics;
+}
+
+function globalCombosBase(): Set<string> {
+  const combos = new Set<string>();
+  for (const binding of GLOBAL_DEFAULTS) combos.add(normalizeCombo(binding.key));
+  for (const binding of TAB_DEFAULTS) combos.add(normalizeCombo(binding.key));
+  for (const combo of Object.values(BUILTIN_MODULE_SHORTCUTS)) {
+    combos.add(normalizeCombo(combo));
+  }
+  return combos;
+}
+
+/**
+ * Re-registers one pack from a live-apply event (v0.5.0): grant/enable/
+ * import/replace/uninstall without an app restart. Mirrors the boot
+ * registration decision for this single pack.
+ */
+export function applyModulePackResult(
+  host: HostAPI,
+  packId: string,
+  result: ModulePackLoadResult | null,
+): void {
+  upsertModulePackCatalog(packId, result);
+  unregisterPack(packId);
+  if (result === null || result.status !== 'ok' || !result.manifest) return;
+  if (result.enabled === false) return;
+  if (canRunThisLaunch(result)) {
+    const diagnostics = registerExecutablePack(host, result, globalCombosBase());
+    for (const diagnostic of diagnostics) console.warn(diagnostic);
+  } else {
+    registerDeclarativePack(
+      result.manifest,
+      isExecutablePackResult(result) ? 'restart' : 'consent',
+    );
+  }
 }
 
 const unloadSubscribedHosts = new WeakSet<HostAPI>();

@@ -224,7 +224,7 @@ describe('module packs settings section', () => {
     );
   });
 
-  it('persists toggles, keeps the stopped notice after re-enable, and restores on failure', async () => {
+  it('persists toggles with no restart notice (live apply) and restores on failure', async () => {
     const setModulePackEnabled = vi.fn(async () => ({ ok: true }) as const);
     const restart = vi.fn(async () => undefined);
     const host = createFakeHost({
@@ -242,21 +242,14 @@ describe('module packs settings section', () => {
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('acme.tools', false);
     expect(row('acme.tools').dataset.modulepackEnabled).toBe('false');
     expect(row('acme.tools').textContent).toContain('無効');
-    expect(notice?.textContent).toContain(
-      '実行中のモジュールは停止しました。再度有効にするには再起動が必要です',
-    );
-    const restartButton = notice?.querySelector<HTMLButtonElement>('button');
-    restartButton?.click();
-    expect(restart).toHaveBeenCalledTimes(1);
+    expect(notice?.textContent ?? '').toBe('');
+    expect(restart).not.toHaveBeenCalled();
 
     toggle('acme.tools').click();
     await flush();
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('acme.tools', true);
-    // M3c-1: disabling stopped the running module live, so re-enabling does
-    // not clear the notice — a restart is still needed to run it again.
-    expect(notice?.textContent).toContain(
-      '実行中のモジュールは停止しました。再度有効にするには再起動が必要です',
-    );
+    // v0.5.0: re-enabling applies live too; no restart notice.
+    expect(notice?.textContent ?? '').toBe('');
 
     // Keyboard (Space on role=switch) toggles without native click duplication.
     const exampleToggle = toggle('example.notes');
@@ -265,7 +258,7 @@ describe('module packs settings section', () => {
     );
     await flush();
     expect(setModulePackEnabled).toHaveBeenLastCalledWith('example.notes', true);
-    expect(notice?.textContent).toContain('再起動');
+    expect(notice?.textContent ?? '').toBe('');
   });
 
   it('rolls back a failed toggle and hides the restart notice when back at the initial state', async () => {
@@ -426,7 +419,7 @@ describe('module packs settings section', () => {
     enSection.dispose();
   });
 
-  it('shows import details and warnings, sends the token only after confirmation and requires restart', async () => {
+  it('shows import details and warnings, sends the token only after confirmation, no restart notice', async () => {
     const summary: ModulePackImportSummary = {
       token: 'secret-token-1',
       packId: 'new.pack',
@@ -489,7 +482,7 @@ describe('module packs settings section', () => {
     expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
       '「新しいパック」v1.0.0 をインポートしました',
     );
-    expect(document.querySelector('[data-modulepacks-restart]')?.textContent).toContain('再起動');
+    expect(document.querySelector('[data-modulepacks-restart]')?.textContent ?? '').toBe('');
     expect(rows().map((item) => item.dataset.modulepackId)).toEqual(['builtin', 'new.pack']);
   });
 
@@ -559,7 +552,7 @@ describe('module packs settings section', () => {
     expect(document.querySelector('[data-modulepack-import-confirm="true"]')).toBeNull();
   });
 
-  it('confirms uninstall, deletes only that pack settings namespace atomically and shows restart', async () => {
+  it('confirms uninstall, deletes only that pack settings namespace atomically, no restart notice', async () => {
     let packs = [validPack('acme.tools'), validPack('example.notes')];
     const load = vi.fn(async (name: string) =>
       name === 'settings'
@@ -628,7 +621,7 @@ describe('module packs settings section', () => {
     expect(document.querySelector('[data-modulepacks-message]')?.textContent).toContain(
       '「Acme ツール」をアンインストールしました',
     );
-    expect(document.querySelector('[data-modulepacks-restart]')?.textContent).toContain('再起動');
+    expect(document.querySelector('[data-modulepacks-restart]')?.textContent ?? '').toBe('');
   });
 
   it('deletes settings entries after dispose and disables controls while uninstalling', async () => {

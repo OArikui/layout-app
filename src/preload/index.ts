@@ -14,6 +14,7 @@ import type {
   ModulePackFilesResult,
   ModulePackFoldersResult,
   ModulePackStorageResult,
+  ModulePackApplyEvent,
   ModulePackUnloadEvent,
   ModulePackUnloadReason,
   ModulePackSecretHasResult,
@@ -39,6 +40,7 @@ const beforeQuitHandlers: Array<() => Promise<void> | void> = [];
 const flushHandlers: Array<() => Promise<void> | void> = [];
 const noticeHandlers: Array<(message: string) => void> = [];
 const modulePackUnloadHandlers: Array<(event: ModulePackUnloadEvent) => void> = [];
+const modulePackApplyHandlers: Array<(event: ModulePackApplyEvent) => void> = [];
 
 const MODULEPACK_UNLOAD_REASONS: readonly ModulePackUnloadReason[] = [
   'revoked',
@@ -112,6 +114,23 @@ ipcRenderer.on(IPC_CHANNELS.modulePackUnload, (_event, payload: unknown) => {
       handler(unloadEvent);
     } catch (error) {
       console.error('module pack unload handler failed', error);
+    }
+  }
+});
+
+ipcRenderer.on(IPC_CHANNELS.modulePackApply, (_event, payload: unknown) => {
+  if (typeof payload !== 'object' || payload === null) return;
+  const record = payload as Record<string, unknown>;
+  const packId = record['packId'];
+  if (typeof packId !== 'string' || packId.length === 0 || packId.length > 128) return;
+  const pack = record['pack'];
+  if (pack !== null && (typeof pack !== 'object' || pack === undefined)) return;
+  const applyEvent = { packId, pack } as ModulePackApplyEvent;
+  for (const handler of modulePackApplyHandlers) {
+    try {
+      handler(applyEvent);
+    } catch (error) {
+      console.error('module pack apply handler failed', error);
     }
   }
 });
@@ -224,6 +243,9 @@ const host: HostAPI = {
 
   onModulePackUnload: (handler) => {
     modulePackUnloadHandlers.push(handler);
+  },
+  onModulePackApply: (handler) => {
+    modulePackApplyHandlers.push(handler);
   },
 
   storageInfo: () => ipcRenderer.invoke(IPC_CHANNELS.storageInfo) as Promise<StorageInfo>,
