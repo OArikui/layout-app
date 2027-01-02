@@ -28,10 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unioned with the bundled roots) or `bundled`. Through a proxy, TLS is
   end-to-end to the origin with SNI/certificate verification by host
   name, but the proxy resolves the name and picks the final IP, so the
-  pinned-IP guarantee does not hold for the last hop (main's public-
-  address DNS check still runs). SOCKS proxies, proxy authentication,
-  and invalid proxy settings fail closed instead of silently going
-  direct.
+  pinned-IP guarantee does not hold for the last hop. For a named host
+  main does not consult local DNS on the proxied route, so fake-IP
+  proxies (local answers in e.g. 198.18.0.0/15) and split-DNS names
+  that only the proxy can resolve work; the proxy may therefore resolve
+  a granted name to a non-public address undetectably. IP-literal hosts
+  stay strict on both routes (a non-public literal is
+  `host-not-allowed`), and the direct route still requires every
+  locally resolved address to be public. SOCKS proxies, proxy
+  authentication, and invalid proxy settings fail closed instead of
+  silently going direct.
 
 - Unique area names in headers: the module name, with duplicates in one
   workspace numbered `メモ`, `メモ (2)`, `メモ (3)`... Closing an area

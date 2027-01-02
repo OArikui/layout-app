@@ -379,7 +379,12 @@ done after the release （リリース後でよい）.
       and confirm fetches fail with `network-error` and no direct traffic.
       With a corporate CA installed in the Windows certificate store and
       CA = system, a declared host served with that CA verifies; with
-      CA = bundled it must fail. Record the Electron/Node versions.
+      CA = bundled it must fail. Behind a fake-IP proxy (local DNS
+      answers in 198.18.0.0/15) or with a split-DNS declared host that
+      only the proxy resolves, the proxied fetch must still succeed,
+      while proxy = `off` to the same host fails; a fetch to a
+      non-public IP literal must fail with `host-not-allowed` on either
+      route. Record the Electron/Node versions.
 - [ ] **Uninstall keeps data.** Run the uninstaller, confirm the message says the data folder and
       `location.json` are kept, finish uninstalling, and verify the data folder still exists. A
       silent uninstall (`/S`) must not show the confirmation.

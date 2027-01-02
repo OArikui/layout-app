@@ -792,7 +792,7 @@ describe('address fallback', () => {
   }
 
   it('falls back to the next address on connect failure', async () => {
-    const seen: string[] = [];
+    const seen: Array<string | undefined> = [];
     const { network } = makeNetwork({
       resolve: threeAddresses,
       transport: async (request) => {
