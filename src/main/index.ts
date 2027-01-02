@@ -480,7 +480,17 @@ if (!primaryInstance) {
       // the registry is reconciled live on every pack change (v0.5.0).
       const startupScan = await modulePacks.list();
       for (const warning of startupScan.warnings) console.warn('modulepacks:', warning);
-      modulePackRegistry = createModulePackRegistry(startupScan.packs, categoryDirs.modulepacks);
+      modulePackRegistry = createModulePackRegistry(
+        startupScan.packs,
+        categoryDirs.modulepacks,
+        undefined,
+        {
+          // R1: intersect the snapshot with the current cap at check time,
+          // so narrowing applies immediately even if the re-snapshot fails.
+          currentModulePermissions: (packId, moduleId) =>
+            modulePacks.currentModuleGrantedPermissions(packId, moduleId),
+        },
+      );
       const registry = modulePackRegistry;
       await protocol.handle(MODULEPACK_PROTOCOL_SCHEME, async (request) => {
         try {

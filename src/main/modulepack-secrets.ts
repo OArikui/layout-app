@@ -55,16 +55,26 @@ export interface SafeStorageLike {
 }
 
 export type ModulePackSecretStoreResult =
-  | { ok: true; protection?: ModulePackSecretProtection }
-  | { ok: false; reason: 'invalid-params' | 'unavailable' | 'write-failed' };
+  | { ok: true; protection?: ModulePackSecretProtection; platform?: string }
+  | {
+      ok: false;
+      reason: 'invalid-params' | 'unavailable' | 'write-failed';
+      platform?: string;
+    };
 
 export type ModulePackSecretStoreStatusResult =
   | {
       ok: true;
       protection: ModulePackSecretProtection;
+      /** `process.platform`, for the Settings protection note wording. */
+      platform: string;
       secrets: Array<{ id: string; set: boolean; broken: boolean }>;
     }
-  | { ok: false; reason: 'invalid-params' | 'unavailable' | 'write-failed' };
+  | {
+      ok: false;
+      reason: 'invalid-params' | 'unavailable' | 'write-failed';
+      platform?: string;
+    };
 
 /**
  * Value rules enforced in main (the settings UI trims before sending):
@@ -329,7 +339,7 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
         return { ok: false, reason: 'invalid-params' };
       }
       const level = protection();
-      if (level === 'unavailable') return { ok: false, reason: 'unavailable' };
+      if (level === 'unavailable') return { ok: false, reason: 'unavailable', platform };
       const loaded = await loadEntries(packId);
       if (loaded.kind === 'error') return { ok: false, reason: 'write-failed' };
       if (loaded.kind === 'corrupt') {
@@ -340,6 +350,7 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
         return {
           ok: true,
           protection: level,
+          platform,
           secrets: declaredIds.map((id) => ({ id, set: false, broken: true })),
         };
       }
@@ -357,7 +368,7 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
         const written = await writeEntries(packId, entries);
         if (!written.ok) return written;
       }
-      return { ok: true, protection: level, secrets };
+      return { ok: true, protection: level, platform, secrets };
     },
 
     setWithinExclusive: async (packId, secretId, value) => {
@@ -365,7 +376,7 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
         return { ok: false, reason: 'invalid-params' };
       }
       const level = protection();
-      if (level === 'unavailable') return { ok: false, reason: 'unavailable' };
+      if (level === 'unavailable') return { ok: false, reason: 'unavailable', platform };
       const loaded = await loadEntries(packId);
       if (loaded.kind === 'error') return { ok: false, reason: 'write-failed' };
       const entries = loaded.kind === 'corrupt' ? {} : { ...loaded.entries };
@@ -385,7 +396,7 @@ export function createModulePackSecrets(options: ModulePackSecretsOptions): Modu
         writable: true,
       });
       const written = await writeEntries(packId, entries);
-      return written.ok ? { ok: true, protection: level } : written;
+      return written.ok ? { ok: true, protection: level, platform } : written;
     },
 
     clearWithinExclusive: async (packId, secretId) => {

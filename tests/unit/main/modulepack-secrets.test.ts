@@ -83,11 +83,13 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
       secrets: [{ id: 'api_key', set: false, broken: false }],
     });
     await expect(secrets.set('acme.tools', 'api_key', 'sk-live-123')).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
     });
     // Written immediately (no debounce) and never in plaintext.
     expect(text()).not.toBeNull();
@@ -97,6 +99,7 @@ describe('module pack secrets store (M4a-1)', () => {
     expect(status).toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
       secrets: [
         { id: 'api_key', set: true, broken: false },
         { id: 'other_key', set: false, broken: false },
@@ -128,10 +131,12 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.set('acme.tools', 'api_key', 'value-1')).resolves.toEqual({
       ok: false,
       reason: 'unavailable',
+      platform: 'win32',
     });
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: false,
       reason: 'unavailable',
+      platform: 'win32',
     });
     await expect(secrets.resolve('acme.tools', 'api_key')).resolves.toBeNull();
     expect(encryptString).not.toHaveBeenCalled();
@@ -140,6 +145,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.set('acme.tools', 'api_key', 'value-1')).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
     });
   });
 
@@ -148,6 +154,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(noEncryption.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: false,
       reason: 'unavailable',
+      platform: 'win32',
     });
     expect(noEncryption.text()).toBeNull();
 
@@ -158,12 +165,14 @@ describe('module pack secrets store (M4a-1)', () => {
       await expect(linux.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
         ok: true,
         protection: 'plaintext-equivalent',
+        platform: 'linux',
       });
       expect(linux.text()).not.toBeNull();
       expect(linux.text()).not.toContain('"v"');
       await expect(linux.secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
         ok: true,
         protection: 'plaintext-equivalent',
+        platform: 'linux',
         secrets: [{ id: 'api_key', set: true, broken: false }],
       });
       await expect(linux.secrets.has('acme.tools', 'api_key')).resolves.toBe(true);
@@ -184,6 +193,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(linuxNoBackend.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: false,
       reason: 'unavailable',
+      platform: 'linux',
     });
     expect(linuxNoBackend.text()).toBeNull();
 
@@ -191,6 +201,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(linuxOk.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'linux',
     });
 
     // The Linux backend is not consulted on other platforms.
@@ -200,6 +211,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(windows.secrets.set('acme.tools', 'api_key', 'v')).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
     });
   });
 
@@ -226,6 +238,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.set('acme.tools', 'api_key', 'x'.repeat(4096))).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
     });
     expect(isValidSecretValue('a b')).toBe(true);
     expect(isValidSecretValue('~!@#$%^&*()_+-=[]{}|;:,.<>?/`')).toBe(true);
@@ -252,6 +265,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
       secrets: [{ id: 'api_key', set: false, broken: true }],
     });
     expect(text()).toBeNull();
@@ -274,6 +288,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.status('acme.tools', ['api_key', 'other_key'])).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
       secrets: [
         { id: 'api_key', set: false, broken: true },
         { id: 'other_key', set: true, broken: false },
@@ -288,6 +303,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
       secrets: [{ id: 'api_key', set: false, broken: false }],
     });
   });
@@ -309,6 +325,7 @@ describe('module pack secrets store (M4a-1)', () => {
     await expect(secrets.status('acme.tools', ['api_key'])).resolves.toEqual({
       ok: true,
       protection: 'os-protected',
+      platform: 'win32',
       secrets: [{ id: 'api_key', set: false, broken: true }],
     });
     expect(text()).toBeNull();

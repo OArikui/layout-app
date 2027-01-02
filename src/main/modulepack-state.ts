@@ -426,10 +426,11 @@ export interface ModulePackController {
    * matches the request and a stale UI cannot silently widen/narrow.
    * Without a pack grant there is nowhere to store a cap
    * (`not-granted`); clearing without a grant is an idempotent no-op.
-   * An empty array means the module runs with no permissions. This only
-   * persists: live-applying the new cap to running instances (registry
-   * re-snapshot + apply event) is the caller's reconcile step, exactly
-   * like granting consent.
+   * An empty array means the module runs with no permissions. Persisting
+   * updates the grants cache immediately, and main's permission checks
+   * intersect the registry snapshot with that cache (R1), so narrowing
+   * applies at once even if the caller's reconcile (re-snapshot + apply
+   * event) fails; widening still needs the re-snapshot.
    */
   setModulePermissions(
     packId: string,

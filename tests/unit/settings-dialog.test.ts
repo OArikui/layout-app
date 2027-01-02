@@ -8,6 +8,7 @@ import { setLang } from '../../src/renderer/i18n';
 import { buildAppSections, storedAppSections } from '../../src/renderer/settings/app-sections';
 import { SettingsStore } from '../../src/renderer/settings/store';
 import { closeSettingsDialog, showSettingsDialog } from '../../src/renderer/settings';
+import { showConfirm } from '../../src/renderer/ui/confirm';
 
 const clockSections = [
   {
@@ -71,6 +72,29 @@ describe('settings dialog (jsdom)', () => {
     press(general as HTMLElement, 'Escape');
     expect(document.querySelector('[data-settings-dialog]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes on Escape even after focus is lost, but a nested confirm owns Escape first', async () => {
+    await open();
+    // A confirm stacked over Settings: Escape cancels only the confirm.
+    const confirmed = showConfirm({
+      title: '確認',
+      message: 'よいですか',
+      confirmLabel: 'はい',
+      cancelLabel: 'いいえ',
+    });
+    const cancel = document.querySelector<HTMLButtonElement>('[data-ui-confirm] button');
+    if (!cancel) throw new Error('missing confirm button');
+    press(cancel, 'Escape');
+    await expect(confirmed).resolves.toBe(false);
+    expect(document.querySelector('[data-settings-dialog]')).not.toBeNull();
+
+    // Focus lost to <body> (e.g. the focused control was removed): Escape
+    // must still close Settings.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    press(document.body, 'Escape');
+    expect(document.querySelector('[data-settings-dialog]')).toBeNull();
   });
 
   it('moves selection with arrow keys and renders schema rows', async () => {

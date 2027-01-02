@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registry snapshot. Caps survive re-grant/replacement (pruned to the
   new pack grant) and `modulepack.grants.json` is documented as a
   hand-editable host config (see `docs/module-api.md`); a cap beyond
-  the pack grant is rejected, never truncated.
+  the pack grant is rejected, never truncated. **Downgrading is not
+  supported**: once grants v2 has been written, v0.4.0 cannot read it
+  and every pack's consent is reset (re-consent required).
 - Module-pack network proxy/CA support: `network.fetch` now follows the
   new Settings > Network options. `network.proxy` defaults to `system`
   (OS/Chromium proxy configuration including PAC, resolved per hop via
@@ -31,7 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pinned-IP guarantee does not hold for the last hop (main's public-
   address DNS check still runs). SOCKS proxies, proxy authentication,
   and invalid proxy settings fail closed instead of silently going
-  direct.
+  direct. Note that trusting a corporate CA (`network.ca: system`, the
+  default) lets an intercepting proxy that can issue certificates from
+  it read the traffic, including injected secrets; Settings and
+  `docs/module-api.md` warn about this where the choice is made.
 
 - Unique area names in headers: the module name, with duplicates in one
   workspace numbered `メモ`, `メモ (2)`, `メモ (3)`... Closing an area
@@ -40,6 +45,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Per-module permission toggles in Settings are disabled while a cap
+  change is in flight: a rapid second click computed its cap from the
+  stale table and could silently lift the first restriction.
+- Narrowing a per-module cap now applies to main's permission checks
+  immediately (registry snapshot ∩ current grants), even if the
+  re-snapshot fails or a hand-edited grants file is only picked up by a
+  re-read; a module never keeps running with the old, wider permissions.
+  Widening still needs the re-snapshot/restart.
+- Settings closes on Escape even after focus is lost to the page body
+  (the listener moved to document capture; a dialog stacked over
+  Settings still owns Escape first).
+- The secret-protection note in Settings is split by platform and
+  state: it names the Windows account / macOS Keychain / Linux keyring
+  as appropriate, and no protection is claimed while encryption is
+  unavailable or the state is not yet known.
 - Module pack changes apply live: granting consent, enabling, fresh
   imports and replacements now take effect immediately (registry,
   `lmpack://` serving, module picker, running areas), matching the

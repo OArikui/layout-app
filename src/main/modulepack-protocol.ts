@@ -63,8 +63,11 @@ export interface ModulePackRegistryPack {
    * M4b) intersected with the pack grant and the user's per-module cap
    * (D6). Main checks every capability call against this snapshot, never
    * against renderer-supplied permission data, so a hand-edited manifest
-   * or grants file cannot widen a module mid-launch; a changed cap
-   * applies when the pack is re-snapshotted (live reconcile / restart).
+   * or grants file cannot widen a module mid-launch. At check time the
+   * snapshot is additionally intersected with the current cap from the
+   * live grants cache (R1, see `currentModulePermissions`), so narrowing
+   * a cap applies immediately even when the re-snapshot fails or has not
+   * run yet; widening still needs a re-snapshot.
    */
   readonly modulePermissions: ReadonlyMap<string, readonly PackPermission[]>;
 }
@@ -77,9 +80,10 @@ export interface ModulePackRegistry {
   declaredSecrets(packId: string): readonly ModulePackSecretGrant[];
   /**
    * Effective permissions of one module in the served snapshot (M4b+D6),
-   * or null when the pack is not served or the module id is unknown.
-   * Callers treat null as permission-denied. An empty array is a served
-   * module capped to no permissions; it still runs.
+   * intersected with the current cap when a live provider was supplied
+   * (R1), or null when the pack is not served or the module id is
+   * unknown. Callers treat null as permission-denied. An empty array is
+   * a served module capped to no permissions; it still runs.
    */
   modulePermissions(packId: string, moduleId: string): readonly PackPermission[] | null;
   /**
@@ -123,7 +127,22 @@ export function createModulePackRegistry(
   packs: readonly ModulePackLoadResult[],
   packsDir: string,
   grants?: Readonly<Record<string, ModulePackGrant>>,
-  options: { token?: () => string } = {},
+  options: {
+    token?: () => string;
+    /**
+     * Current per-module permission ceiling from the live grants cache
+     * (cap when set, otherwise the pack grant; empty without a grant).
+     * `modulePermissions()` intersects the snapshot with this at check
+     * time (R1): a narrowed cap — from Settings or a hand-edited grants
+     * file picked up by a re-read — takes effect immediately, so a
+     * failed or pending re-snapshot can never keep serving the old,
+     * wider permissions. It can only narrow, never widen the snapshot.
+     */
+    currentModulePermissions?: (
+      packId: string,
+      moduleId: string,
+    ) => readonly PackPermission[];
+  } = {},
 ): ModulePackRegistry {
   const registry = new Map<string, ModulePackRegistryPack>();
   const tokenFactory = options.token ?? (() => randomBytes(16).toString('hex'));
@@ -176,8 +195,13 @@ export function createModulePackRegistry(
     packs: registry,
     has: (packId) => registry.has(packId),
     declaredSecrets: (packId) => registry.get(packId)?.secrets ?? [],
-    modulePermissions: (packId, moduleId) =>
-      registry.get(packId)?.modulePermissions.get(moduleId) ?? null,
+    modulePermissions: (packId, moduleId) => {
+      const snapshot = registry.get(packId)?.modulePermissions.get(moduleId);
+      if (snapshot === undefined) return null;
+      const current = options.currentModulePermissions?.(packId, moduleId);
+      if (current === undefined) return snapshot;
+      return snapshot.filter((permission) => current.includes(permission));
+    },
     revoke: (packId) => registry.delete(packId),
     add: (pack, grant) => snapshot(pack, grant),
   };

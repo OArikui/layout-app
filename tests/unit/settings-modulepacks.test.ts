@@ -36,6 +36,10 @@ function validPack(
     storageBytes?: number;
     assetCount?: number;
     consent?: 'granted' | 'required';
+    moduleGrants?: Record<
+      string,
+      ('commands' | 'settings' | 'storage' | 'network' | 'files' | 'secrets')[]
+    >;
   } = {},
 ): ModulePackLoadResult {
   const permissions = options.permissions ?? [];
@@ -72,6 +76,7 @@ function validPack(
       ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
     },
     permissions,
+    ...(options.moduleGrants !== undefined ? { moduleGrants: options.moduleGrants } : {}),
     ...(options.storageBytes !== undefined ? { storageBytes: options.storageBytes } : {}),
     assetCount: options.assetCount ?? 0,
     errors: [],
@@ -896,6 +901,8 @@ describe('module packs settings section', () => {
     let isSet = false;
     const modulePackSecretStatus = vi.fn(async () => ({
       ok: true as const,
+      protection: 'os-protected' as const,
+      platform: 'win32',
       secrets: [{ id: 'api_key', set: isSet }],
     }));
     const modulePackSecretSet = vi.fn(async () => {
@@ -965,6 +972,74 @@ describe('module packs settings section', () => {
     section.dispose();
   });
 
+  it('disables permission toggles while a cap change is in flight (M4)', async () => {
+    // A second click before the re-render would compute its cap from the
+    // stale table and silently undo the first restriction.
+    let resolveChange: (result: { ok: true }) => void = () => undefined;
+    const setModulePackModulePermissions = vi.fn(
+      () =>
+        new Promise<{ ok: true }>((resolve) => {
+          resolveChange = resolve;
+        }),
+    );
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: ['storage', 'network'],
+            networkHosts: ['api.example.com'],
+            consent: 'granted',
+          }),
+        ],
+        warnings: [],
+      }),
+      setModulePackModulePermissions,
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    const cell = (moduleId: string, permission: string): HTMLButtonElement => {
+      const found = row('acme.tools').querySelector<HTMLButtonElement>(
+        `[data-modulepack-permission-toggle="${moduleId}"][data-permission="${permission}"]`,
+      );
+      if (!found) throw new Error(`missing permission toggle ${moduleId}/${permission}`);
+      return found;
+    };
+    cell('scratchpad', 'storage').click();
+    expect(setModulePackModulePermissions).toHaveBeenCalledTimes(1);
+    expect(setModulePackModulePermissions).toHaveBeenCalledWith('acme.tools', 'scratchpad', [
+      'network',
+    ]);
+    const toggles = [
+      ...row('acme.tools').querySelectorAll<HTMLButtonElement>(
+        '[data-modulepack-permission-toggle]',
+      ),
+    ];
+    expect(toggles.length).toBeGreaterThan(1);
+    expect(toggles.every((toggleButton) => toggleButton.disabled)).toBe(true);
+    // Rapid second clicks (another cell, same cell) must not reach main.
+    cell('scratchpad', 'network').click();
+    cell('calendar', 'storage').click();
+    expect(setModulePackModulePermissions).toHaveBeenCalledTimes(1);
+
+    resolveChange({ ok: true });
+    await flush();
+    await flush();
+    await flush();
+    const refreshed = [
+      ...row('acme.tools').querySelectorAll<HTMLButtonElement>(
+        '[data-modulepack-permission-toggle]',
+      ),
+    ];
+    expect(refreshed.every((toggleButton) => !toggleButton.disabled)).toBe(true);
+    expect(setModulePackModulePermissions).toHaveBeenCalledTimes(1);
+    section.dispose();
+  });
+
   it('shows the unavailable reason and disables secret input (M4a-1)', async () => {
     const host = createFakeHost({
       kind: 'electron',
@@ -979,7 +1054,11 @@ describe('module packs settings section', () => {
         ],
         warnings: [],
       }),
-      modulePackSecretStatus: async () => ({ ok: false as const, reason: 'unavailable' as const }),
+      modulePackSecretStatus: async () => ({
+        ok: false as const,
+        reason: 'unavailable' as const,
+        platform: 'win32',
+      }),
     });
     const section = createModulePacksSection(host, {
       removeModulePackEntries: async () => undefined,
@@ -989,6 +1068,13 @@ describe('module packs settings section', () => {
     await flush();
     const packRow = row('acme.tools');
     expect(packRow.textContent).toContain('OSによる暗号化が利用できない');
+    // No "protected by your Windows account" claim while encryption is
+    // unavailable: the protection note is hidden in that state.
+    const protection = packRow.querySelector<HTMLElement>(
+      '[data-modulepack-secrets-protection="acme.tools"]',
+    );
+    expect(protection?.hidden).toBe(true);
+    expect(packRow.textContent).not.toContain('Windowsユーザーアカウントで保護');
     const input = packRow.querySelector<HTMLInputElement>(
       '[data-modulepack-secret-input="api_key"] input',
     );
@@ -1057,6 +1143,43 @@ describe('module packs settings section', () => {
     ).toContain('設定済み');
     // The warning stays visible after saving.
     expect(packRow.textContent).toContain('平文に近い形');
+    section.dispose();
+  });
+
+  it('names the OS protection by platform, not always Windows', async () => {
+    const host = createFakeHost({
+      kind: 'electron',
+      listModulePacks: async () => ({
+        packs: [
+          validPack('acme.tools', {
+            permissions: [...SECRET_PACK.permissions],
+            networkHosts: SECRET_PACK.networkHosts,
+            secrets: SECRET_PACK.secrets,
+            consent: 'granted',
+          }),
+        ],
+        warnings: [],
+      }),
+      modulePackSecretStatus: async () => ({
+        ok: true as const,
+        protection: 'os-protected' as const,
+        platform: 'linux',
+        secrets: [{ id: 'api_key', set: false, broken: false }],
+      }),
+    });
+    const section = createModulePacksSection(host, {
+      removeModulePackEntries: async () => undefined,
+    });
+    document.body.append(section.el);
+    await flush();
+    await flush();
+    const packRow = row('acme.tools');
+    const protection = packRow.querySelector<HTMLElement>(
+      '[data-modulepack-secrets-protection="acme.tools"]',
+    );
+    expect(protection?.hidden).toBe(false);
+    expect(protection?.textContent).toContain('キーリング');
+    expect(protection?.textContent).not.toContain('Windows');
     section.dispose();
   });
 

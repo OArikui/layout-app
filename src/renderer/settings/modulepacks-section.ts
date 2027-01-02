@@ -199,6 +199,7 @@ export function createModulePacksSection(
   let uninstallInProgress = false;
   let consentInProgress = false;
   let secretInProgress = false;
+  let modulePermissionsInProgress = false;
 
   openFolder.el.disabled = host.kind === 'browser';
 
@@ -224,7 +225,12 @@ export function createModulePacksSection(
 
   function isBusy(): boolean {
     return (
-      loading || importInProgress || uninstallInProgress || consentInProgress || secretInProgress
+      loading ||
+      importInProgress ||
+      uninstallInProgress ||
+      consentInProgress ||
+      secretInProgress ||
+      modulePermissionsInProgress
     );
   }
 
@@ -241,6 +247,14 @@ export function createModulePacksSection(
     for (const button of deleteDataButtons.values()) button.setDisabled(disabled);
     for (const [id, toggle] of toggles) {
       toggle.el.disabled = disabled || !toggleableIds.has(id);
+    }
+    // Per-module permission toggles (M4): disabled while busy, above all
+    // while a cap change is in flight — a second click would compute its
+    // cap from the stale table and could undo the first restriction.
+    for (const button of el.querySelectorAll<HTMLButtonElement>(
+      '[data-modulepack-permission-toggle]',
+    )) {
+      button.disabled = disabled;
     }
     for (const section of secretSections.values()) {
       for (const row of section.rows.values()) {
@@ -394,6 +408,37 @@ export function createModulePacksSection(
     updateRestartNotice();
   }
 
+  async function changeModulePermissions(
+    packId: string,
+    moduleId: string,
+    cap: PackPermission[],
+  ): Promise<void> {
+    // M4: one cap change at a time. The table computes each cap from the
+    // last rendered state, so a rapid second click would be based on a
+    // stale cap and could silently lift the first restriction. The
+    // toggles are disabled while this runs (syncBusyControls); this guard
+    // also covers clicks already queued before the disable landed.
+    if (disposed || isBusy()) return;
+    modulePermissionsInProgress = true;
+    syncBusyControls();
+    showMessage('', false);
+    try {
+      let result;
+      try {
+        result = await host.setModulePackModulePermissions(packId, moduleId, cap);
+      } catch (error) {
+        result = { ok: false as const, reason: 'write-failed' as const };
+        console.warn('module pack permission change failed', error);
+      }
+      if (disposed) return;
+      if (result.ok) await reloadPacks(false, true);
+      else showMessage(reasonText(result.reason), true);
+    } finally {
+      modulePermissionsInProgress = false;
+      if (!disposed) syncBusyControls();
+    }
+  }
+
   async function startImport(kind: 'archive' | 'folder'): Promise<void> {
     if (disposed || importInProgress || uninstallInProgress || loading) return;
     importInProgress = true;
@@ -468,16 +513,39 @@ export function createModulePacksSection(
     row.status.dataset.secretBroken = String(broken);
   }
 
-  /** Shows the abstract risk warning while plaintext-equivalent (D5). */
+  /**
+   * Protection note, split by state and platform: the abstract risk
+   * warning while plaintext-equivalent (D5), the OS protection named for
+   * main's platform while os-protected (never a blanket "Windows
+   * account" claim), and hidden while unavailable or not yet known —
+   * claiming protection then would be false.
+   */
   function setSecretProtection(
     section: SecretSectionState,
     protection: string | undefined,
+    platform?: string,
   ): void {
     section.plaintext = protection === 'plaintext-equivalent';
-    section.protectionNote.textContent = section.plaintext
-      ? t('settings.modulepacks.secretsPlaintextWarning')
-      : t('settings.modulepacks.secretsProtection');
-    section.protectionNote.dataset.secretProtection = protection ?? 'os-protected';
+    if (protection === 'plaintext-equivalent') {
+      section.protectionNote.textContent = t('settings.modulepacks.secretsPlaintextWarning');
+      section.protectionNote.hidden = false;
+    } else if (protection === 'os-protected') {
+      section.protectionNote.textContent = t(
+        platform === 'win32'
+          ? 'settings.modulepacks.secretsProtectionWindows'
+          : platform === 'darwin'
+            ? 'settings.modulepacks.secretsProtectionDarwin'
+            : platform === 'linux'
+              ? 'settings.modulepacks.secretsProtectionLinux'
+              : 'settings.modulepacks.secretsProtectionGeneric',
+      );
+      section.protectionNote.hidden = false;
+    } else {
+      section.protectionNote.textContent = '';
+      section.protectionNote.hidden = true;
+    }
+    section.protectionNote.dataset.secretProtection = protection ?? 'unknown';
+    if (platform !== undefined) section.protectionNote.dataset.secretPlatform = platform;
   }
 
   async function loadSecretStatus(
@@ -493,7 +561,7 @@ export function createModulePacksSection(
     }
     if (disposed || generation !== renderGeneration) return;
     if (result.ok) {
-      setSecretProtection(section, result.protection);
+      setSecretProtection(section, result.protection, result.platform);
       for (const entry of result.secrets) {
         const row = section.rows.get(entry.id);
         if (row) setSecretStatus(row, entry.set, entry.broken === true);
@@ -502,6 +570,7 @@ export function createModulePacksSection(
     }
     if (result.reason === 'unavailable') {
       section.unavailable = true;
+      setSecretProtection(section, 'unavailable', result.platform);
       section.note.textContent = t('settings.modulepacks.secretsUnavailable');
       section.note.hidden = false;
     } else {
@@ -541,7 +610,9 @@ export function createModulePacksSection(
     }
     if (disposed) return;
     if (result.ok) {
-      if (result.protection !== undefined) setSecretProtection(section, result.protection);
+      if (result.protection !== undefined) {
+        setSecretProtection(section, result.protection, result.platform);
+      }
       setSecretStatus(row, true);
       showMessage(
         t(
@@ -553,6 +624,7 @@ export function createModulePacksSection(
       );
     } else if (result.reason === 'unavailable') {
       section.unavailable = true;
+      setSecretProtection(section, 'unavailable', result.platform);
       section.note.textContent = t('settings.modulepacks.secretsUnavailable');
       section.note.hidden = false;
       syncBusyControls();
@@ -918,11 +990,10 @@ export function createModulePacksSection(
         note.hidden = true;
       }
       secretsEl.append(note);
-      const protectionNote = h(
-        'div',
-        'modulepack-secrets-protection',
-        t('settings.modulepacks.secretsProtection'),
-      );
+      // Filled in by setSecretProtection once main reports the state;
+      // hidden until then so no protection is claimed sight unseen.
+      const protectionNote = h('div', 'modulepack-secrets-protection');
+      protectionNote.hidden = true;
       protectionNote.dataset.modulepackSecretsProtection = id;
       const section: SecretSectionState = {
         eligible,
@@ -1007,12 +1078,7 @@ export function createModulePacksSection(
             consent === 'granted'
               ? {
                   onToggle: (moduleId, cap) => {
-                    void (async () => {
-                      const result = await host.setModulePackModulePermissions(id, moduleId, cap);
-                      if (disposed) return;
-                      if (result.ok) await reloadPacks(false, true);
-                      else showMessage(reasonText(result.reason), true);
-                    })();
+                    void changeModulePermissions(id, moduleId, cap);
                   },
                 }
               : {},

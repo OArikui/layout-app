@@ -157,6 +157,32 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     if (e.target === backdrop) closeSettingsDialog();
   });
 
+  // Escape closes Settings, listened for on document (capture) rather
+  // than on the dialog box: when focus is lost to <body> (the focused
+  // control was removed/disabled), a box listener would never fire.
+  // A modal stacked over Settings (confirm / consent / import dialogs,
+  // all `.dlg-backdrop`) owns Escape first, and text fields keep their
+  // own Escape handling (revert / onCancel).
+  const onEscapeKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || e.isComposing || dialogClosed) return;
+    const target = e.target;
+    const inField =
+      target instanceof HTMLElement &&
+      (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    if (inField) return;
+    const inside = target instanceof Node && backdrop.contains(target);
+    const focusLost = target === document.body || target === document.documentElement;
+    if (!inside && !focusLost) return;
+    const stacked = [...document.querySelectorAll('.dlg-backdrop')].some(
+      (el) => el !== backdrop,
+    );
+    if (stacked) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeSettingsDialog();
+  };
+  document.addEventListener('keydown', onEscapeKeyDown, true);
+
   const header = h('div', 'settings-header');
   const title = h('div', 'dlg-title', t('settings.title'));
   title.id = titleId;
@@ -189,6 +215,7 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
   const dialogWidgets: Array<{ destroy: () => void }> = [search, closeBtn];
   disposeDialog = () => {
     dialogClosed = true;
+    document.removeEventListener('keydown', onEscapeKeyDown, true);
     destroyPane();
     for (const widget of dialogWidgets) widget.destroy();
   };
@@ -747,17 +774,8 @@ export async function showSettingsDialog(host: HostAPI, deps: SettingsDialogDeps
     pane.append(storageSection.el);
   }
 
+  // Tab trap only; Escape is handled on document (see onEscapeKeyDown).
   const onKeyDown = (e: KeyboardEvent): void => {
-    const target = e.target;
-    const inField =
-      target instanceof HTMLElement &&
-      (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-    if (e.key === 'Escape' && !e.isComposing && !inField) {
-      e.preventDefault();
-      e.stopPropagation();
-      closeSettingsDialog();
-      return;
-    }
     if (e.key !== 'Tab' || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();

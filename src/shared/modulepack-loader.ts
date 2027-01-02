@@ -473,13 +473,19 @@ export type ModulePackSecretStatusResult =
       ok: true;
       /** Protection level in effect; Settings warns on plaintext-equivalent. */
       protection?: ModulePackSecretProtection;
+      /**
+       * Main's `process.platform` (e.g. `win32`, `darwin`, `linux`), so
+       * Settings can name the OS protection correctly instead of always
+       * saying "Windows account".
+       */
+      platform?: string;
       secrets: ModulePackSecretStatusEntry[];
     }
-  | { ok: false; reason: ModulePackSecretErrorReason };
+  | { ok: false; reason: ModulePackSecretErrorReason; platform?: string };
 
 export type ModulePackSecretWriteResult =
-  | { ok: true; protection?: ModulePackSecretProtection }
-  | { ok: false; reason: ModulePackSecretErrorReason };
+  | { ok: true; protection?: ModulePackSecretProtection; platform?: string }
+  | { ok: false; reason: ModulePackSecretErrorReason; platform?: string };
 
 /**
  * Pack-facing presence check (M4a-2, bridge `secrets.has`). `value` is true

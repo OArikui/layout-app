@@ -186,7 +186,7 @@ const ja = {
     'system = OS のプロキシ設定を使う (既定)。off = 常に直接接続。http://host:port 形式で明示指定も可 (認証付き・SOCKS は未対応)。不正な値は接続を失敗させます。',
   'settings.network.ca': '証明書ストア',
   'settings.network.caDesc':
-    'モジュールパックの HTTPS 検証に使う CA。システムは OS の証明書ストア (社内 CA を含む) と同梱ルートの和集合です。',
+    'モジュールパックの HTTPS 検証に使う CA。システムは OS の証明書ストア (社内 CA を含む) と同梱ルートの和集合です。社内 CA を信頼すると、その CA で証明書を発行できる傍受プロキシが通信内容 (注入されたシークレットを含む) を読み取れるようになります。',
   'settings.network.ca.system': 'システム (OS)',
   'settings.network.ca.bundled': '同梱のみ',
   'settings.resources': 'リソース',
@@ -411,8 +411,14 @@ const ja = {
   'settings.modulepacks.secretsPlaceholder': '値を入力',
   'settings.modulepacks.secretsSave': '保存',
   'settings.modulepacks.secretsClear': '削除',
-  'settings.modulepacks.secretsProtection':
+  'settings.modulepacks.secretsProtectionWindows':
     'このPCのWindowsユーザーアカウントで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
+  'settings.modulepacks.secretsProtectionDarwin':
+    'このMacのキーチェーンで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
+  'settings.modulepacks.secretsProtectionLinux':
+    'このPCのキーリング（Secret Service）で保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
+  'settings.modulepacks.secretsProtectionGeneric':
+    'このPCのOSアカウントで保護されます。同じアカウントで動く他のプログラムからは取り出せる場合があります。',
   'settings.modulepacks.secretsUnavailable':
     'この環境ではOSによる暗号化が利用できないため、シークレットを保存できません。',
   'settings.modulepacks.secretsPlaintextWarning':
@@ -678,7 +684,7 @@ const en: Record<Key, string> = {
     'system = use the OS proxy configuration (default). off = always direct. Or an explicit http://host:port URL (proxy auth and SOCKS are unsupported). An invalid value fails fetches instead of rerouting.',
   'settings.network.ca': 'Certificate store',
   'settings.network.caDesc':
-    'CA roots verifying module-pack HTTPS. System is the OS certificate store (including corporate CAs) unioned with the bundled roots.',
+    'CA roots verifying module-pack HTTPS. System is the OS certificate store (including corporate CAs) unioned with the bundled roots. Trusting a corporate CA lets an intercepting proxy that can issue certificates from it read the traffic, including injected secrets.',
   'settings.network.ca.system': 'System (OS)',
   'settings.network.ca.bundled': 'Bundled only',
   'settings.resources': 'Resources',
@@ -902,8 +908,14 @@ const en: Record<Key, string> = {
   'settings.modulepacks.secretsPlaceholder': 'Enter value',
   'settings.modulepacks.secretsSave': 'Save',
   'settings.modulepacks.secretsClear': 'Delete',
-  'settings.modulepacks.secretsProtection':
+  'settings.modulepacks.secretsProtectionWindows':
     "Protected by this PC's Windows user account. Other programs running under the same account may be able to extract the values.",
+  'settings.modulepacks.secretsProtectionDarwin':
+    "Protected by this Mac's Keychain. Other programs running under the same account may be able to extract the values.",
+  'settings.modulepacks.secretsProtectionLinux':
+    "Protected by this PC's keyring (Secret Service). Other programs running under the same account may be able to extract the values.",
+  'settings.modulepacks.secretsProtectionGeneric':
+    "Protected by this PC's OS account. Other programs running under the same account may be able to extract the values.",
   'settings.modulepacks.secretsUnavailable':
     'OS-backed encryption is unavailable in this environment, so secrets cannot be stored.',
   'settings.modulepacks.secretsPlaintextWarning':
